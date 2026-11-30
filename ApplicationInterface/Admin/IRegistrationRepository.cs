@@ -13,6 +13,8 @@ namespace ApplicationInterface.SuperAdmin
 
         public Task<string> AddStudentRegistration(RegistrationModal res);
         public Task<IEnumerable<RegistrationDto>> SearchAsync(RegistrationSearchDto search);
+        // registrations of the session that were sent a message (Usp_GetMessageSentRegistrationIds)
+        public Task<IEnumerable<long>> GetMessageSentRegistrationIds(string groupCode, string branchCode, long sessionId);
         public Task<string> RegistrationChildDetails(ChildDetails dto);
         public Task<ParentsDetails> GetRegistrationParentsChildById(string groupCode, string branchCode, long sessionId, long registrationId);
         public Task<string> RegistrationAddressInformation(AddressDetails add);

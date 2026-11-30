@@ -1,3 +1,4 @@
+using DomainModel.Admin;
 using ApplicationInterface.FinanceMNGT.FeeMNGT;
 using ApplicationInterface.GenerateFile;
 using DomainModel.FinanceMNGT;
@@ -363,6 +364,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
         }
 
+        [global::ServerWebAPI.Authorization.ActivityLog("RECEIPT_CANCELLED", "Receipt Cancelled", ActivityLogEntity.Receipt, SuccessStatus = ActivityLogStatus.Cancelled)]
         [HttpPost("CancelStudentReceipt")]
         public async Task<IActionResult> CancelStudentReceipt([FromBody] CancelStudentReceiptRequest request)
         {
@@ -631,6 +633,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
         }
 
+        [global::ServerWebAPI.Authorization.ActivityLog("RECEIPT_EDITED", "Receipt Edited", ActivityLogEntity.Receipt)]
         [HttpPost("EditStudentReceipt")]
         public async Task<IActionResult> EditStudentReceipt([FromBody] EditStudentReceiptRequest request)
         {

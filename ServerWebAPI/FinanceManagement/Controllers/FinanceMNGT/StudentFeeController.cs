@@ -118,6 +118,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
         }
 
+        [global::ServerWebAPI.Authorization.ActivityLog("FEE_PAID", "Fee Paid", ActivityLogEntity.Student)]
         [HttpPost("AdjustStudentFeeCollection")]
         public async Task<IActionResult> AdjustStudentFeeHeadWiseData([FromBody] AdjustStudentFeeHeadWiseRequest request)
         {

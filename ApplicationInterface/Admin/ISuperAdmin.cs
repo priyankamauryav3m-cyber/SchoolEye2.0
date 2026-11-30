@@ -32,5 +32,11 @@ namespace ApplicationInterface.SuperAdmin
         public Task<int> ResetRoleMenuOrder(int roleId);
         // 1 = inserted, 0 = duplicate name, -1 = DB error, -2 = feature not found
         public Task<int> InsertMstActivityListNew(ActivityCreateRequest activity, string createdBy);
+        // Activity page grid (Usp_GetMstActivityList)
+        public Task<IEnumerable<ActivityListItem>> GetMstActivityList(ActivityListSearch search);
+        // 2 = updated, 0 = same name already active in this feature, -1 = not found, -2 = feature not found, -99 = error
+        public Task<int> UpdateMstActivityList(ActivityCreateRequest activity);
+        // 1 = changed, -1 = not found, -4 = same name already active in this feature
+        public Task<int> ActiveDeactiveMstActivity(ActivityStatusRequest request);
     }
 }

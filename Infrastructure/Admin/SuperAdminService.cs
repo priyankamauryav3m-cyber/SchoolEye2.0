@@ -486,6 +486,84 @@ namespace Infrastructure.SuperAdmin
             }
         }
 
+        public async Task<IEnumerable<ActivityListItem>> GetMstActivityList(ActivityListSearch search)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                return await con.QueryAsync<ActivityListItem>("Usp_GetMstActivityList",
+                    new { search.ModuleId, search.FeatureId, ActivityName = search.ActivityName?.Trim() ?? "", search.Valid },
+                    commandType: CommandType.StoredProcedure);
+            }
+            catch (Exception ex)
+            {
+                throw new Exception("Error occurred while fetching activities.", ex);
+            }
+        }
+
+        // Usp_UpdateMstActivityList answers through its RETURN value (same as the insert SP)
+        public async Task<int> UpdateMstActivityList(ActivityCreateRequest activity)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+
+                bool featureExists = await con.ExecuteScalarAsync<int>(
+                    "SELECT COUNT(1) FROM MstFeaturesList WHERE FeatureId = @FeatureId",
+                    new { activity.FeatureId }) > 0;
+                if (!featureExists)
+                    return -2;
+
+                var parameters = new DynamicParameters();
+                parameters.Add("@ActivityId", activity.ActivityId);
+                parameters.Add("@ActivityName", activity.ActivityName?.Trim());
+                parameters.Add("@DisplayName", activity.DisplayName?.Trim());
+                parameters.Add("@DisplayOrder", activity.DisplayOrder);
+                parameters.Add("@IsValid", activity.IsValid ? 1 : 0);
+                parameters.Add("@FeatureId", activity.FeatureId);
+                parameters.Add("@IsAdd", activity.IsAdd ? 1 : 0);
+                parameters.Add("@IsModifiy", activity.IsModifiy ? 1 : 0);
+                parameters.Add("@IsPrint", activity.IsPrint ? 1 : 0);
+                parameters.Add("@IsExportToExcel", activity.IsExportToExcel ? 1 : 0);
+                parameters.Add("@IsPII", activity.IsPII ? 1 : 0);
+                parameters.Add("@Action1", activity.Action1 ? 1 : 0);
+                parameters.Add("@Action1Desc", activity.Action1 ? activity.Action1Desc?.Trim() : null);
+                parameters.Add("@Action2", activity.Action2 ? 1 : 0);
+                parameters.Add("@Action2Desc", activity.Action2 ? activity.Action2Desc?.Trim() : null);
+                parameters.Add("@Action3", activity.Action3 ? 1 : 0);
+                parameters.Add("@Action3Desc", activity.Action3 ? activity.Action3Desc?.Trim() : null);
+                parameters.Add("@URL", activity.URL?.Trim());
+                parameters.Add("@ModuleLebal", string.IsNullOrWhiteSpace(activity.ModuleLebal) ? null : activity.ModuleLebal.Trim());
+                parameters.Add("@LabelIcon", string.IsNullOrWhiteSpace(activity.LabelIcon) ? null : activity.LabelIcon.Trim());
+                parameters.Add("@ReturnValue", dbType: DbType.Int32, direction: ParameterDirection.ReturnValue);
+
+                await con.ExecuteAsync("Usp_UpdateMstActivityList", parameters, commandType: CommandType.StoredProcedure);
+                return parameters.Get<int>("@ReturnValue");
+            }
+            catch (Exception ex)
+            {
+                throw new Exception("Error occurred while updating activity.", ex);
+            }
+        }
+
+        public async Task<int> ActiveDeactiveMstActivity(ActivityStatusRequest request)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                var parameters = new DynamicParameters();
+                parameters.Add("@ActivityId", request.ActivityId);
+                parameters.Add("@IsValid", request.IsValid);
+                parameters.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
+                await con.ExecuteAsync("Usp_ActiveDeactiveMstActivityList", parameters, commandType: CommandType.StoredProcedure);
+                return parameters.Get<int?>("@Result") ?? -1;
+            }
+            catch (Exception ex)
+            {
+                throw new Exception("Error occurred while changing the activity status.", ex);
+            }
+        }
+
         public async Task<int> ResetRoleMenuOrder(int roleId)
         {
             try

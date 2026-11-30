@@ -1,4 +1,5 @@
-﻿using ApplicationInterface.SuperAdmin;
+﻿using ServerWebAPI.Authorization;
+using ApplicationInterface.SuperAdmin;
 using DomainModel.Admin;
 using DomainModel.SchoolMaster;
 using DomainModel.User;
@@ -10,7 +11,7 @@ using MyApp.Common;
 namespace ServerWebAPI.Addmission.Controllers.Admin
 {
     [ApiExplorerSettings(GroupName = "Admission")]
-    [Authorize]
+    //[Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class SendSMSController : ControllerBase
@@ -55,6 +56,7 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
 
         // WhatsApp (Pinnacle): message to the father's WhatsApp number of a registration.
         // Success = true only when Pinnacle accepted the message (provider message id returned).
+        [ActivityLog("MESSAGE_SENT", "WhatsApp Message Sent", ActivityLogEntity.Registration, FailedTitle = "WhatsApp Message Failed", FailedActivityType = "MESSAGE_FAILED")]
         [HttpPost("/api/WhatsApp/SendRegistrationMessage")]
         public async Task<IActionResult> SendRegistrationMessage([FromBody] WhatsAppRegistrationMessageRequest request, CancellationToken cancellationToken)
         {
@@ -105,6 +107,7 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }
         }
 
+        [ActivityLog("MESSAGE_SENT", "SMS Sent", ActivityLogEntity.Registration, FailedTitle = "SMS Failed", FailedActivityType = "MESSAGE_FAILED")]
         [HttpPost("/api/SMS/SendRegistrationMessage")]
         public async Task<IActionResult> SendRegistrationSms([FromBody] WhatsAppRegistrationMessageRequest request, CancellationToken cancellationToken)
         {

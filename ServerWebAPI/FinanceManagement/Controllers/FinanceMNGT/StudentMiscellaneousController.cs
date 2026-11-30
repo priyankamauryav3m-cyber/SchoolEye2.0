@@ -1,3 +1,4 @@
+using DomainModel.Admin;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -259,6 +260,7 @@ namespace SchoolEye.ServerWebAPI.Addmission.Controllers.Admin
             }
         }
 
+        [global::ServerWebAPI.Authorization.ActivityLog("MISC_FEE_PAID", "Miscellaneous Fee Paid", ActivityLogEntity.Student)]
         [HttpPost("GenerateMiscellaneousReceipt")]
         public async Task<IActionResult> GenerateMiscellaneousReceipt([FromBody] GenerateMiscReceiptRequest request)
         {

@@ -27,8 +27,12 @@ namespace Infrastructure.SchoolAdmin
         private readonly IUser _user;
         private readonly IReportHeaderService _header;
 
-        public SummerActivityRegistrationService(IConfiguration configuration, IUser user, IReportHeaderService header)
+        private readonly ApplicationInterface.Admin.IActivityLog _activityLog;
+
+        public SummerActivityRegistrationService(IConfiguration configuration, IUser user, IReportHeaderService header,
+            ApplicationInterface.Admin.IActivityLog activityLog)
         {
+            _activityLog = activityLog;
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
             _user = user;
@@ -219,6 +223,20 @@ namespace Infrastructure.SchoolAdmin
                 // same as the old SaveFormData: key of the saved registration (G|B|Session|OAId) for the payment step
                 if (result.RegistrationId > 0)
                     result.PaymentKey = _user.EncryptPassword($"{k.GroupCode}|{k.BranchCode}|{k.SessionId}|{result.RegistrationId}", true).Replace("+", "V3M");
+
+                await _activityLog.LogAsync(new DomainModel.Admin.ActivityLogEntry
+                {
+                    GroupCode = k.GroupCode,
+                    BranchCode = k.BranchCode,
+                    ActivityType = "SUMMER_REGISTRATION",
+                    Title = "Summer Activity Registration",
+                    Reference = $"Reg. No. {result.RegistrationId}",
+                    ClassName = $"{activity.ActivityName} - {slot.SlotName}",
+                    PerformedBy = "Online",
+                    Status = DomainModel.Admin.ActivityLogStatus.InProgress,
+                    EntityType = DomainModel.Admin.ActivityLogEntity.SummerActivity,
+                    EntityId = result.RegistrationId
+                });
             }
             return result;
         }
@@ -331,10 +349,30 @@ namespace Infrastructure.SchoolAdmin
 
             var code = param.Get<int?>("@Result") ?? -99;
             if (code != 1)
+            {
+                if (code is -3 or -99)
+                    await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Failed", DomainModel.Admin.ActivityLogStatus.Failed);
                 return (code, null);
+            }
             payment.IsFeePaid = true;
+            await LogPaymentAsync(k, payment, "SUMMER_PAYMENT", "Summer Activity Fee Paid (UPI)", DomainModel.Admin.ActivityLogStatus.Completed);
             return (1, await GetReceiptAsync(k, payment));
         }
+
+        private Task LogPaymentAsync(LinkKey k, SummerActivityPaymentInfo payment, string type, string title, string status) =>
+            _activityLog.LogAsync(new DomainModel.Admin.ActivityLogEntry
+            {
+                GroupCode = k.GroupCode,
+                BranchCode = k.BranchCode,
+                ActivityType = type,
+                Title = title,
+                Reference = $"Reg. No. {payment.RegistrationId} - {payment.TotalAmount:N2}",
+                ClassName = $"{payment.ActivityName} - {payment.SlotName}",
+                PerformedBy = "Online",
+                Status = status,
+                EntityType = DomainModel.Admin.ActivityLogEntity.SummerActivity,
+                EntityId = payment.RegistrationId
+            });
 
         // receipt of a paid registration (values saved in OtherActivities by the payment)
         private async Task<SummerActivityPaymentReceipt?> GetReceiptAsync(LinkKey k, SummerActivityPaymentInfo payment)

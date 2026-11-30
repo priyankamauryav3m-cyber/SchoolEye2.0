@@ -1,4 +1,5 @@
-﻿using ApplicationInterface.FinanceMNGT.FeeMNGT;
+﻿using DomainModel.Admin;
+using ApplicationInterface.FinanceMNGT.FeeMNGT;
 using ApplicationInterface.GenerateFile;
 using DomainModel.FinanceMNGT;
 using Microsoft.AspNetCore.Authorization;
@@ -60,6 +61,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
 
             }
         }
+        [global::ServerWebAPI.Authorization.ActivityLog("INVOICE_GENERATED", "Invoice Generated", ActivityLogEntity.Student)]
         [HttpPost("StudentChallanGenerate")]
         public async Task<IActionResult> SaveStudentChallanGenerate([FromBody] StudentInvoice request)
         {
@@ -774,6 +776,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
         }
 
+        [global::ServerWebAPI.Authorization.ActivityLog("INVOICE_CANCELLED", "Invoice Cancelled", ActivityLogEntity.Invoice, SuccessStatus = ActivityLogStatus.Cancelled)]
         [HttpPost("CancelGeneratedStudentChallan")]
         public async Task<IActionResult> CancelGeneratedStudentChallan([FromBody] CancelGeneratedStudentChallanRequest request)
         {

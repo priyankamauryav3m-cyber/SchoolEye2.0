@@ -23,6 +23,14 @@ namespace Infrastructure.SuperAdmin
         {
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString") ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
         }
+        public async Task<IEnumerable<long>> GetMessageSentRegistrationIds(string groupCode, string branchCode, long sessionId)
+        {
+            using var connection = new SqlConnection(_connectionString);
+            return await connection.QueryAsync<long>("Usp_GetMessageSentRegistrationIds",
+                new { GroupCode = groupCode, BranchCode = branchCode, SessionId = sessionId },
+                commandType: CommandType.StoredProcedure);
+        }
+
         public async Task<IEnumerable<RegistrationDto>> SearchAsync(RegistrationSearchDto search)
         {
             try
