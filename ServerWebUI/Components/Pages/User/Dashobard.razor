@@ -39,10 +39,7 @@
         color: #64748b
     }
 
-    .quickgrid[theme="default"] > tbody > tr > td {
-        border: none;
-    }
-
+  
     .quickgrid tbody, td, tfoot, th, thead, tr {
         border-style: solid;
         border-width: 0;
@@ -490,7 +487,7 @@
             </div>
 
             <!-- Recent Activity -->
-            <div class="card-custom">
+            <div class="card-custom h-auto">
                 <div class="card-header-custom">
                     <div>
                         <h3 class="card-title-custom">Recent Activity</h3>
@@ -498,49 +495,44 @@
                     </div>
                     <a href="#" class="view-link">View full activity →</a>
                 </div>
-                <div class="table-responsive">
-                    <table class="activity-table">
-                        <thead>
-                            <tr>
-                                <th>Time</th>
-                                <th>Activity</th>
-                                <th>Student / Reference</th>
-                                <th>Class / Category</th>
-                                <th>Performed By</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody id="activityBody">
-                            @if (activityLoading && recentActivities.Count == 0)
-                            {
-                                <tr><td colspan="6" class="text-center text-muted py-3">Loading recent activity...</td></tr>
-                            }
-                            else if (recentActivities.Count == 0)
-                            {
-                                <tr><td colspan="6" class="text-center text-muted py-3">No activity yet. Fee, receipt, invoice, message and admission actions will show here.</td></tr>
-                            }
-                            else
-                            {
-                                @foreach (var act in recentActivities)
-                                {
-                                    var look = ActivityLook(act);
-                                    <tr>
-                                        <td style="white-space:nowrap;">@ActivityTime(act.CreatedOn)</td>
-                                        <td>
-                                            <div class="act-cell">
-                                                <div class="act-icon @look.Color"><i class="@look.Icon"></i></div>@act.Title
-                                            </div>
-                                        </td>
-                                        <td>@(string.IsNullOrWhiteSpace(act.Reference) ? "-" : act.Reference)</td>
-                                        <td>@(string.IsNullOrWhiteSpace(act.ClassName) ? "-" : act.ClassName)</td>
-                                        <td>@act.PerformedBy</td>
-                                        <td><span class="status-badge @StatusClass(act.Status)">@StatusText(act.Status)</span></td>
-                                    </tr>
-                                }
-                            }
-                        </tbody>
-                    </table>
-                </div>
+                @if (activityLoading && recentActivities.Count == 0)
+                {
+                    <div class="text-center text-muted py-3">Loading recent activity...</div>
+                }
+                else if (recentActivities.Count == 0)
+                {
+                    <div class="text-center text-muted py-3">No activity yet. Fee, receipt, invoice, message and admission actions will show here.</div>
+                }
+                else
+                {
+                    <div class="quick-main">
+                        <div class="grid-box">
+                            <QuickGrid Items="@recentActivities.AsQueryable()" Class="table">
+                                <TemplateColumn Title="Time" Align="Align.Left">
+                                    <span style="white-space:nowrap;">@ActivityTime(context.CreatedOn)</span>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Activity" Align="Align.Left">
+                                    @{ var look = ActivityLook(context); }
+                                    <div class="act-cell">
+                                        <div class="act-icon @look.Color"><i class="@look.Icon"></i></div>@context.Title
+                                    </div>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Student / Reference" Align="Align.Left">
+                                    @(string.IsNullOrWhiteSpace(context.Reference) ? "-" : context.Reference)
+                                </TemplateColumn>
+                                <TemplateColumn Title="Class / Category" Align="Align.Left">
+                                    @(string.IsNullOrWhiteSpace(context.ClassName) ? "-" : context.ClassName)
+                                </TemplateColumn>
+                                <TemplateColumn Title="Performed By" Align="Align.Left">
+                                    @context.PerformedBy
+                                </TemplateColumn>
+                                <TemplateColumn Title="Status" Align="Align.Center" Class="text-center">
+                                    <span class="status-badge @StatusClass(context.Status)">@StatusText(context.Status)</span>
+                                </TemplateColumn>
+                            </QuickGrid>
+                        </div>
+                    </div>
+                }
                 <div class="act-footer">
                     <div>
                         <i class="fas fa-info-circle"></i> Showing latest @ActivityTop activities. Updates every minute.

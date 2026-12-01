@@ -30,3 +30,10 @@ GO
 
 DROP PROCEDURE IF EXISTS [dbo].[Alert_Usp_GetRecipientMessageHistory];
 GO
+
+-- 05 / 06: registration contact + provider settings (read-only SPs)
+DROP PROCEDURE IF EXISTS [dbo].[Alert_Usp_GetRegistrationMessageContact];
+GO
+
+DROP PROCEDURE IF EXISTS [dbo].[Alert_Usp_GetMessageProviderSettings];
+GO

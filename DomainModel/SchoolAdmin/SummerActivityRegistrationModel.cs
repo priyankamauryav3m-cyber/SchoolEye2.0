@@ -105,6 +105,8 @@ namespace DomainModel.SchoolAdmin
         public int SecondsLeft { get; set; }
         // local test payment is on (no money is charged)
         public bool IsTestMode { get; set; }
+        // "PHONEPE" = pay on the PhonePe page; "TEST" = local test payment
+        public string Gateway { get; set; } = "TEST";
         // filled when the fee is already paid
         public SummerActivityPaymentReceipt? Receipt { get; set; }
     }
@@ -124,6 +126,31 @@ namespace DomainModel.SchoolAdmin
         [StringLength(100, ErrorMessage = "Please enter a valid UPI ID.")]
         [RegularExpression(@"^[A-Za-z0-9][A-Za-z0-9.\-_]{1,255}@[A-Za-z][A-Za-z0-9]{1,63}$", ErrorMessage = "Please enter a valid UPI ID (e.g. name@okbank).")]
         public string? UpiId { get; set; }
+    }
+
+    // PhonePe: start (Key only) / verify on return (Key + OrderId)
+    public class SummerActivityGatewayRequest
+    {
+        [Required(ErrorMessage = "This payment link is not valid.")]
+        [StringLength(500, ErrorMessage = "This payment link is not valid.")]
+        public string? Key { get; set; }
+
+        [StringLength(100, ErrorMessage = "Order was not found.")]
+        [RegularExpression(@"^[A-Za-z0-9_\-]+$", ErrorMessage = "Order was not found.")]
+        public string? OrderId { get; set; }
+    }
+
+    public class SummerActivityGatewayStart
+    {
+        // PhonePe pay page
+        public string? RedirectUrl { get; set; }
+    }
+
+    // PhonePe return: Status PAID (Receipt set) / PENDING / FAILED
+    public class SummerActivityGatewayResult
+    {
+        public string Status { get; set; } = "PENDING";
+        public SummerActivityPaymentReceipt? Receipt { get; set; }
     }
 
     public class SummerActivityPaymentReceipt

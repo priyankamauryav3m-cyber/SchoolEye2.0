@@ -174,13 +174,18 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }
         }
 
-        // SMS balance of the Pinnacle account (credentials from appsettings SmsSettings)
+        // SMS balance of the branch's Pinnacle account (credentials from DefaultSettings)
         [HttpGet("GetSmsBalance")]
-        public async Task<IActionResult> GetSmsBalance(CancellationToken cancellationToken)
+        public async Task<IActionResult> GetSmsBalance([FromQuery] string groupCode, [FromQuery] string branchCode, CancellationToken cancellationToken)
         {
+            if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode) || groupCode.Length > 10 || branchCode.Length > 10)
+            {
+                return BadRequest(ApiResponse<SmsBalanceResult>.Fail("GroupCode and BranchCode are required."));
+            }
+
             try
             {
-                var result = await _service.GetSmsBalanceAsync(cancellationToken);
+                var result = await _service.GetSmsBalanceAsync(groupCode, branchCode, cancellationToken);
                 // not available: HTTP 200 + Success=false so the UI can show the reason
                 return Ok(new ApiResponse<SmsBalanceResult>
                 {

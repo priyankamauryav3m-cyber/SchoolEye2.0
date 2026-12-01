@@ -5,19 +5,19 @@ namespace DomainModel.SchoolMaster
     #region -------------------------- WhatsApp (Pinnacle / Pinbot) -------------
 
 
+    // appsettings: only the endpoint / timeout. Credentials come from DefaultSettings (MessageProviderSettings).
     public class WhatsAppSettings
     {
         public const string SectionName = "WhatsAppSettings";
         public const string HttpClientName = "PinnacleWhatsApp";
         public string BaseUrl { get; set; } = "";
-        public string? Token { get; set; }
-        public string? ApiKey { get; set; }
         public string ApiKeyHeaderName { get; set; } = "apikey";
         public int TimeoutSeconds { get; set; } = 30;
         public string CountryCode { get; set; } = "91";
         public string TemplateLanguageCode { get; set; } = "en";
     }
 
+    // appsettings: only the urls / timeout. Credentials come from DefaultSettings (MessageProviderSettings).
     public class SmsSettings
     {
         public const string SectionName = "SmsSettings";
@@ -25,10 +25,6 @@ namespace DomainModel.SchoolMaster
 
         public string Url { get; set; } = "";
         public string BalanceUrl { get; set; } = "";
-        public string? Provider { get; set; }
-        public string? UserName { get; set; }
-        public string? Password { get; set; }
-        public string? SenderId { get; set; }
         public int TimeoutSeconds { get; set; } = 30;
         public string CountryCode { get; set; } = "91";
         public bool MobileWithCountryCode { get; set; }
@@ -43,18 +39,17 @@ namespace DomainModel.SchoolMaster
         public string? Message { get; set; }
     }
 
-    public class SmsProviderSettings
+    // WhatsApp + SMS credentials of a group / branch (DefaultSettings, Alert_Usp_GetMessageProviderSettings).
+    // Never returned by the API.
+    public class MessageProviderSettings
     {
-        public string? Provider { get; set; }
-        public string? UserName { get; set; }
-        public string? Password { get; set; }
-        public string? SenderId { get; set; }
-    }
-    public class WhatsAppProviderSettings
-    {
-        public string? Provider { get; set; }
-        public string? Token { get; set; }
-        public string? ApiKey { get; set; }
+        public string? WhatsAppProvider { get; set; }
+        public string? WhatsAppToken { get; set; }
+        public string? WhatsAppApiKey { get; set; }
+        public string? SmsProvider { get; set; }
+        public string? SmsUserName { get; set; }
+        public string? SmsPassword { get; set; }
+        public string? SmsSenderId { get; set; }
     }
 
     public class WhatsAppRegistrationMessageRequest

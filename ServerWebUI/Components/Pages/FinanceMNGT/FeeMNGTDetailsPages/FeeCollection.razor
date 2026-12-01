@@ -428,79 +428,126 @@
                 </div>
             </div>
 
-            <div class="card">
+            <div class="card pay-card">
                 <div class="card-body">
-                    <div class="fee-head-title mb-3" style="font-size:15px;">Payment details</div>
+                    <div class="pay-card-head">
+                        <div class="fee-head-title" style="font-size:15px;">Payment details</div>
+                        <span class="pay-ready"><span class="ready-dot"></span> Ready to collect</span>
+                    </div>
 
-                    <label class="fee-head-sub d-block mb-2">Payment mode</label>
-                    <div class="d-flex gap-2 mb-3">
-                        <button type="button" class="payment-mode-btn @(SelectedPaymentMode == "Cash" ? "active" : "")" @onclick='() => SelectPaymentMode("Cash")'>
-                            Cash
-                        </button>
-
-                        <button type="button" class="payment-mode-btn @(SelectedPaymentMode == "UPI" ? "active" : "")" @onclick='() => SelectPaymentMode("UPI")'>
-                            UPI
-                        </button>
-                        <button type="button" class="payment-mode-btn @(SelectedPaymentMode == "Cheque" ? "active" : "")" @onclick='() => SelectPaymentMode("Cheque")'>
-                            Cheque
-                        </button>
+                    @* payment mode: segmented switch (Cash / Online / Cheque) *@
+                    <div class="pay-mode-tabs" role="tablist" aria-label="Payment mode">
+                        @foreach (var mode in PaymentModes)
+                        {
+                            <button type="button" role="tab"
+                                    class="pay-mode-tab @(SelectedPaymentMode == mode.Name ? "active" : "")"
+                                    aria-selected="@(SelectedPaymentMode == mode.Name)"
+                                    @onclick="() => SelectPaymentMode(mode.Name)">
+                                <i class="bi @mode.Icon"></i>
+                                <span>@mode.Name</span>
+                            </button>
+                        }
                     </div>
 
                     @if (SelectedPaymentMode == "Cash")
                     {
-                        <div class="form-box-group mb-3">
-                            <input type="number"
-                                   class="floating-input"
-                                   min="0.01"
-                                   step="0.01"
-                                   @bind="@CashPaymentAmount"
-                                   @bind:event="oninput"
-                                   @onchange="ValidateCashPaymentAmount"
-                                   placeholder="Optional for cash payment" />
-                            <label class="floating-label">Paying</label>
-                            @if (IsStudentSelected && CashPaymentAmount > MaxCashPayable && allFeeCollectionDues.Count > 0)
-                            {
-                                @* paying more than the total due: the extra is kept as the student's advance *@
-                                <div class="text-success small mt-1">
-                                    <i class="bi bi-info-circle"></i>
-                                    Total due is @Money(MaxCashPayable). Extra @Money(CashPaymentAmount - MaxCashPayable) will be added to the student's advance.
+                        <div class="row g-2 mb-2">
+                            <div class="col-12">
+                                <div class="form-box-group mb-0">
+                                    <input type="number"
+                                           class="floating-input"
+                                           min="0.01"
+                                           step="0.01"
+                                           @bind="@CashPaymentAmount"
+                                           @bind:event="oninput"
+                                           @onchange="ValidateCashPaymentAmount"
+                                           placeholder="Optional for cash payment" />
+                                    <label class="floating-label">Paying</label>
                                 </div>
-                            }
+                                @if (IsStudentSelected && CashPaymentAmount > MaxCashPayable && allFeeCollectionDues.Count > 0)
+                                {
+                                    @* paying more than the total due: the extra is kept as the student's advance *@
+                                    <div class="text-success small mt-1">
+                                        <i class="bi bi-info-circle"></i>
+                                        Total due is @Money(MaxCashPayable). Extra @Money(CashPaymentAmount - MaxCashPayable) will be added to the student's advance.
+                                    </div>
+                                }
+                            </div>
+                            <div class="col-6">
+                                <div class="form-box-group static-label mb-2">
+                                    <input type="text" class="floating-input" value="08-09-2026" />
+                                    <label class="floating-label">Payment date</label>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="form-box-group static-label mb-0">
+                                    <select class="floating-input">
+                                        <option>Accounts Desk</option>
+                                    </select>
+                                    <label class="floating-label">Received by</label>
+                                </div>
+                            </div>
                         </div>
                     }
                     else
                     {
-                        <div class="form-box-group mb-3">
-                            <input type="text"
-                                   class="floating-input"
-                                   placeholder="Enter reference / transaction no." />
-
-                            <label class="floating-label">Reference / transaction no.</label>
+                        @* online / cheque: NEFT / cheque details, no., date and bank are mandatory *@
+                        <div class="pay-cheque-box">
+                            <div class="pay-cheque-title">
+                                <i class="bi @(SelectedPaymentMode == "Cheque" ? "bi-bank" : "bi-phone")"></i>
+                                @(SelectedPaymentMode == "Cheque" ? "Cheque details" : "Online / NEFT details")
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <div class="form-box-group static-label mb-2">
+                                        <input type="text" class="floating-input" maxlength="50" placeholder="Enter no." @bind="ChequeNo" />
+                                        <label class="floating-label">NEFT / Cheque No. <span class="required">*</span></label>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="form-box-group static-label mb-2">
+                                        <InputDate class="floating-input" @bind-Value="ChequeDate" />
+                                        <label class="floating-label">NEFT / Cheque Date <span class="required">*</span></label>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="form-box-group static-label mb-2">
+                                        <InputSelect class="floating-input" @bind-Value="SelectedBankId">
+                                            <option value="0">Select</option>
+                                            @foreach (var data in bankList.Where(x => x.IsValid))
+                                            {
+                                                <option value="@data.BankId">@data.BankName</option>
+                                            }
+                                        </InputSelect>
+                                        <label class="floating-label">Bank <span class="required">*</span></label>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="form-box-group static-label mb-2">
+                                        <InputSelect class="floating-input" @bind-Value="SelectedChequeTypeId">
+                                            <option value="0">Select</option>
+                                            @foreach (var data in chequeTypeList.Where(x => x.IsValid))
+                                            {
+                                                <option value="@data.Sid">@data.ChequeTypeName</option>
+                                            }
+                                        </InputSelect>
+                                        <label class="floating-label">Cheque Type</label>
+                                    </div>
+                                </div>
+                                <div class="col-12">
+                                    <div class="form-box-group static-label mb-0">
+                                        <input type="text" class="floating-input" maxlength="100" placeholder="Bank branch (optional)" @bind="BankBranch" />
+                                        <label class="floating-label">Branch</label>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     }
 
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <div class="form-box-group static-label mb-0">
-                                <input type="text" class="floating-input" value="08-09-2026" />
-                                <label class="floating-label">Payment date</label>
-                            </div>
-                        </div>
-                        <div class="col-6">
-                            <div class="form-box-group static-label mb-0">
-                                <select class="floating-input">
-                                    <option>Accounts Desk</option>
-                                </select>
-                                <label class="floating-label">Received by</label>
-                            </div>
-                        </div>
-                    </div>
+                    <InputTextArea class="fee-remark" @bind-Value="adjustStudentFeeHeadWise.Remark" rows="1" placeholder="Remark * (internal note)"></InputTextArea>
 
-                    <label class="form-label d-block mb-2">Remark</label>
-                    <InputTextArea class="fee-remark" @bind-Value="adjustStudentFeeHeadWise.Remark" rows="2" placeholder="Add an internal note (optional)"></InputTextArea>
-                    <div class="row g-2 mt-3">
+                    <div class="row g-2 mt-2">
                         <div class="col-4">
-
                             <div class="form-box">
                                 <button class="ui fade op-1 animated button form-btn w-100" tabindex="0" @onclick="OpenReceiptPreview">
                                     <div class="visible content justify-content-center">Preview</div>
@@ -508,12 +555,9 @@
                                         <i class="bi bi-eye"></i>
                                     </div>
                                 </button>
-
                             </div>
                         </div>
                         <div class="col-8">
-
-
                             <button class="ui fade op-1 animated button form-btn w-100" tabindex="0" @onclick="OnSaveFeeCollection">
                                 <div class="visible content justify-content-center">Collect @Money(PayingAmount)</div>
                                 <div class="hidden content">
@@ -521,16 +565,6 @@
                                 </div>
                             </button>
                         </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card mt-2">
-                <div class="card-body d-flex align-items-start gap-2">
-                    <span class="ready-dot mt-1"></span>
-                    <div>
-                        <div class="fee-head-title">Ready to collect</div>
-                        <div class="fee-head-sub">All required details are complete.</div>
                     </div>
                 </div>
             </div>
@@ -973,7 +1007,7 @@
                                         <label>Payment mode</label>
                                         <div class="d-flex gap-2">
                                             <button type="button" class="payment-mode-btn @(AdvancePaymentMode == "Cash" ? "active" : "")" @onclick='() => AdvancePaymentMode = "Cash"'>Cash</button>
-                                            <button type="button" class="payment-mode-btn @(AdvancePaymentMode == "UPI" ? "active" : "")" @onclick='() => AdvancePaymentMode = "UPI"'>UPI</button>
+                                            <button type="button" class="payment-mode-btn @(AdvancePaymentMode == "Online" ? "active" : "")" @onclick='() => AdvancePaymentMode = "Online"'>Online</button>
                                             <button type="button" class="payment-mode-btn @(AdvancePaymentMode == "Cheque" ? "active" : "")" @onclick='() => AdvancePaymentMode = "Cheque"'>Cheque</button>
                                         </div>
                                     </div>
@@ -1225,12 +1259,39 @@ else
 @code {
 
     private string SelectedPaymentMode { get; set; } = "Cash";
+    private static readonly (string Name, string Icon)[] PaymentModes =
+    {
+        ("Cash", "bi-cash-stack"),
+        ("Online", "bi-phone"),
+        ("Cheque", "bi-bank")
+    };
     private decimal CashPaymentAmount { get; set; }
     private CustomAlert customAlert;
     private void SelectPaymentMode(string mode)
     {
         SelectedPaymentMode = mode;
+        if (mode == "Cash")
+            ClearChequeDetails();
         StateHasChanged();
+    }
+
+    // NEFT / cheque details (Online / Cheque only): no., date and bank are mandatory, cheque type / branch optional
+    private List<ChequeTypeModel> chequeTypeList = new();
+    private List<BankModel> bankList = new();
+    private int SelectedChequeTypeId;
+    private int SelectedBankId;
+    private string ChequeNo = "";
+    private DateTime? ChequeDate = DateTime.Today;
+    private string BankBranch = "";
+    private bool IsChequeDetailsEnabled => SelectedPaymentMode != "Cash";
+
+    private void ClearChequeDetails()
+    {
+        SelectedChequeTypeId = 0;
+        ChequeNo = "";
+        ChequeDate = DateTime.Today;
+        SelectedBankId = 0;
+        BankBranch = "";
     }
     private bool ShowReceiptPreview = false;
     private string AdvancePaymentMode = "Cash";
@@ -2169,6 +2230,8 @@ else
         classlist = await httpService.Get<List<BranchClassModel>>("BranchClass/GetClassCode") ?? new();
         string ApiUri1 = "Month/GetMonth";
         MonthList = await httpService.Get<List<MonthModel>>(ApiUri1) ?? new();
+        chequeTypeList = await httpService.Get<List<ChequeTypeModel>>("ChequeType/GetChecktype") ?? new();
+        bankList = await httpService.Get<List<BankModel>>("Finance/GetBank") ?? new();
     }
     protected override async Task OnInitializedAsync()
     {
@@ -2306,7 +2369,7 @@ else
     private decimal AdvanceAdjusted => Math.Min(AdvanceAvailable, TotalWithLateFee);
     private decimal NetPayable => TotalWithLateFee - AdvanceAdjusted;
 
-    // paying = the cash amount entered (UPI / cheque pay the full payable); balance = payable - paying
+    // paying = the cash amount entered (online / cheque pay the full payable); balance = payable - paying
     private decimal PayingAmount => SelectedPaymentMode == "Cash" ? CashPaymentAmount : NetPayable;
     private decimal RemainingBalance => Math.Max(0, NetPayable - PayingAmount);
 
@@ -2387,6 +2450,7 @@ else
         SelectedTillMonth = 4;
         CashPaymentAmount = 0;
         adjustStudentFeeHeadWise = new();
+        ClearChequeDetails();
         pendingConcession = null;
         studentMappedConcessions = new();
         StateHasChanged();
@@ -2442,8 +2506,29 @@ else
         StateHasChanged();
     }
 
-    // counter receipt is saved as cash (same value goes on the printed receipt)
-    private const string CounterPaymentMode = "Cash";
+    // Online / Cheque: NEFT / cheque no., date and bank are mandatory
+    private async Task<bool> ValidateChequeDetails()
+    {
+        if (!IsChequeDetailsEnabled)
+            return true;
+
+        if (string.IsNullOrWhiteSpace(ChequeNo))
+        {
+            await Alert.ShowWarning("Please enter NEFT / cheque no.");
+            return false;
+        }
+        if (ChequeDate == null)
+        {
+            await Alert.ShowWarning("Please select NEFT / cheque date.");
+            return false;
+        }
+        if (SelectedBankId <= 0)
+        {
+            await Alert.ShowWarning("Please select bank.");
+            return false;
+        }
+        return true;
+    }
 
     private async Task OnSaveFeeCollection()
     {
@@ -2479,6 +2564,8 @@ else
                 StateHasChanged();
                 return;
             }
+            if (!await ValidateChequeDetails())
+                return;
 
             var allocation = GetPayingAllocation();
             var paidDues = allocation.Where(x => x.Value > 0).ToList();
@@ -2536,18 +2623,18 @@ else
             // receipt master Total = total dues before this receipt + late fee charged now; the late fee SP adds the
             // late fee to the receipt's PaidAmount, so Total - Paid = Balance stays true on the receipt
             adjustStudentFeeHeadWise.ReceiptTotalAmount = duesBefore + lateFee;
-            adjustStudentFeeHeadWise.PaymentMode = CounterPaymentMode;
-            adjustStudentFeeHeadWise.ChequeNo = "";
-            adjustStudentFeeHeadWise.ChequeDate = null;
-            adjustStudentFeeHeadWise.ChequeBank = "";
-            adjustStudentFeeHeadWise.ChequeType = "";
+            adjustStudentFeeHeadWise.PaymentMode = SelectedPaymentMode;
+            adjustStudentFeeHeadWise.ChequeNo = IsChequeDetailsEnabled ? ChequeNo.Trim() : "";
+            adjustStudentFeeHeadWise.ChequeDate = IsChequeDetailsEnabled ? ChequeDate : null;
+            adjustStudentFeeHeadWise.ChequeBank = IsChequeDetailsEnabled ? bankList.FirstOrDefault(x => x.BankId == SelectedBankId)?.BankName ?? "" : "";
+            adjustStudentFeeHeadWise.ChequeType = IsChequeDetailsEnabled ? chequeTypeList.FirstOrDefault(x => x.Sid == SelectedChequeTypeId)?.ChequeTypeName ?? "" : "";
             adjustStudentFeeHeadWise.LateFee = lateFee;
             adjustStudentFeeHeadWise.PreviousBalance = selectedStudent.PreviousBalance;
             adjustStudentFeeHeadWise.SocietyId = 0;
             adjustStudentFeeHeadWise.CreatedBy = UserName;
             adjustStudentFeeHeadWise.ReceiptDate = studentDetailsForFeeRequest.ReceiptDate;
             adjustStudentFeeHeadWise.BankAccountId = 1;
-            adjustStudentFeeHeadWise.BankBranch = "";
+            adjustStudentFeeHeadWise.BankBranch = IsChequeDetailsEnabled ? BankBranch.Trim() : "";
             // only the rows this payment reaches; a partly paid row keeps its balance for the next receipt
             adjustStudentFeeHeadWise.FeeHeadDetails = paidDues
               .Select(p => new FeeHeadDetailModel
@@ -2580,6 +2667,7 @@ else
 
                 await Alert.ShowSuccess($"Fee collected successfully. Receipt No: {response.Data.StudentReceiptNo}");
                 adjustStudentFeeHeadWise = new();
+                ClearChequeDetails();
                 // student's balance / advance changed with this receipt: reload them so the next receipt
                 // for the same student does not use the old values
                 await RefreshSelectedStudentBalance();
@@ -2658,7 +2746,7 @@ else
             ClassName = selectedStudent.ClassName,
             SessionName = selectedStudent.SessionName,
             PeriodName = months.Count switch { 0 => "", 1 => months[0], _ => $"{months[0]} To {months[^1]}" },
-            PaymentMode = CounterPaymentMode,
+            PaymentMode = SelectedPaymentMode,
             // PDF prints Payable = TotalAmount - Concession, then Paid and Balance
             TotalAmount = payable,
             Concession = 0,
