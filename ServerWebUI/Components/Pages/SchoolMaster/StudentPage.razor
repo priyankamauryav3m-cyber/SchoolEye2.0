@@ -1,114 +1,511 @@
 ﻿@page "/student"
-@using System.ComponentModel.DataAnnotations
-@using DomainModel.Admin
-@using Microsoft.AspNetCore.Authorization
 @using ServerWebUI.Components.Pages.CommonPages
-@inject IHttpClientFactory ClientFactory
-@using DomainModel.SchoolMaster
-@using Microsoft.AspNetCore.Components.QuickGrid
-@using Microsoft.AspNetCore.Components.Forms
-@using System.Net
-@using System.Net.Http.Headers
-@using System.Text.Json
-@inject ICommonMethod CommonMethod
-@inject IStringLocalizer<Resource> Localizer
-@using MyApp.Common
+@inject SecureUrlService SecureUrl
+@inject MenuState MenuState
+@inject NavigationManager Nav
 @inject IJSRuntime JS
-@inject Shared.IHttpService httpService
-@inject HttpClient Http
-@inject SweetAlertService Alert
 @rendermode InteractiveServer
 <style>
- 
-    .main-container.not-found-page-wrap {
+    .main-container.uc-page-wrap {
         display: flex;
         flex-direction: column;
         min-height: calc(100vh - 65px);
     }
 
-    .not-found-page-wrap .main-row {
+    .uc-page-wrap .main-row {
         flex: 1;
         display: flex;
     }
 
-        .not-found-page-wrap .main-row > div {
+        .uc-page-wrap .main-row > div {
             display: flex;
         }
 
-    .not-found-page-wrap .card {
+    .uc-page-wrap .card {
         flex: 1;
         display: flex;
         flex-direction: column;
+        overflow: hidden;
     }
 
-    .not-found-page-wrap .card-body {
+    .uc-page-wrap .card-body {
         flex: 1;
         display: flex;
+        position: relative;
     }
 
-    .not-found-wrap {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        padding: 60px 20px;
+    .uc-wrap {
+        position: relative;
         flex: 1;
         width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 20px;
+        overflow: hidden;
+        background: radial-gradient(circle at 15% 20%, #e8f1fb 0, transparent 45%), radial-gradient(circle at 85% 80%, #e3f5f3 0, transparent 45%);
     }
 
-    .not-found-icon {
-        width: 84px;
-        height: 84px;
+    .uc-blob {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(2px);
+        opacity: .5;
+        animation: uc-float 9s ease-in-out infinite;
+        pointer-events: none;
+    }
+
+    .uc-blob-1 {
+        width: 220px;
+        height: 220px;
+        top: -60px;
+        left: -50px;
+        background: linear-gradient(135deg, #cfe2f7, #e8f1fb);
+    }
+
+    .uc-blob-2 {
+        width: 260px;
+        height: 260px;
+        bottom: -90px;
+        right: -70px;
+        background: linear-gradient(135deg, #c9ede9, #e3f5f3);
+        animation-delay: -4s;
+    }
+
+    .uc-content {
+        position: relative;
+        z-index: 1;
+        max-width: 560px;
+        text-align: center;
+        animation: uc-rise .6s ease-out both;
+    }
+
+    .uc-art {
+        position: relative;
+        width: 132px;
+        height: 132px;
+        margin: 0 auto 22px;
+    }
+
+    .uc-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 2px dashed #9cc3ea;
+        animation: uc-spin 18s linear infinite;
+    }
+
+    .uc-core {
+        position: absolute;
+        inset: 16px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #123d78 0%, #1e6fb3 60%, #1fa19a 100%);
+        box-shadow: 0 16px 34px rgba(18, 61, 120, .28);
         display: grid;
         place-items: center;
-        border-radius: 50%;
-        background: linear-gradient(135deg, #e8f2fb, #f4eefc);
-        color: #1e8fd3;
-        font-size: 34px;
-        margin-bottom: 18px;
+        color: #fff;
     }
 
-    .not-found-code {
-        font-size: 13px;
-        font-weight: 700;
+    .uc-gear {
+        position: absolute;
+        line-height: 1;
+    }
+
+    .uc-gear-lg {
+        font-size: 44px;
+        animation: uc-spin 6s linear infinite;
+        margin: -8px 0 0 -10px;
+    }
+
+    .uc-gear-sm {
+        font-size: 24px;
+        right: 18px;
+        bottom: 16px;
+        opacity: .9;
+        animation: uc-spin-rev 4s linear infinite;
+    }
+
+    .uc-dot {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #1fa19a;
+        top: -2px;
+        left: 50%;
+        margin-left: -5px;
+        box-shadow: 0 0 0 4px rgba(31, 161, 154, .18);
+    }
+
+    .uc-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: #e8f1fb;
+        color: #123d78;
+        font-size: 11px;
+        font-weight: 800;
         letter-spacing: .12em;
         text-transform: uppercase;
-        color: #a855f7;
+        margin-bottom: 12px;
+    }
+
+    .uc-pulse {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #f59e0b;
+        animation: uc-pulse 1.6s ease-out infinite;
+    }
+
+    .uc-title {
+        font-size: 24px;
+        font-weight: 800;
+        color: #0b1f45;
+        margin: 0 0 10px;
+        letter-spacing: -.01em;
+    }
+
+    .uc-desc {
+        font-size: 13.5px;
+        color: #5b6b7d;
+        line-height: 1.7;
+        margin: 0 auto 22px;
+        max-width: 470px;
+    }
+
+    .uc-progress {
+        max-width: 420px;
+        margin: 0 auto 8px;
+        text-align: left;
+    }
+
+    .uc-progress-top {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 700;
+        color: #334155;
         margin-bottom: 6px;
     }
 
-    .not-found-title {
-        font-size: 20px;
-        font-weight: 700;
-        color: #1e293b;
-        margin: 0 0 8px;
+        .uc-progress-top span:last-child {
+            color: #1e6fb3;
+        }
+
+    .uc-track {
+        height: 10px;
+        border-radius: 999px;
+        background: #e6edf5;
+        overflow: hidden;
     }
 
-    .not-found-desc {
+    .uc-bar {
+        position: relative;
+        height: 100%;
+        width: 70%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #123d78, #1e6fb3, #1fa19a);
+        animation: uc-fill 1.6s ease-out both;
+        overflow: hidden;
+    }
+
+        .uc-bar::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, .45) 50%, transparent 80%);
+            animation: uc-shine 2s linear infinite;
+        }
+
+    .uc-steps {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        list-style: none;
+        padding: 0;
+        margin: 22px 0 26px;
+    }
+
+        .uc-steps li {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 14px;
+            border-radius: 10px;
+            border: 1px solid #e2e8f0;
+            background: #fff;
+            font-size: 12px;
+            font-weight: 650;
+            color: #64748b;
+            animation: uc-rise .5s ease-out both;
+        }
+
+            .uc-steps li:nth-child(2) {
+                animation-delay: .12s;
+            }
+
+            .uc-steps li:nth-child(3) {
+                animation-delay: .24s;
+            }
+
+            .uc-steps li i {
+                font-size: 14px;
+            }
+
+            .uc-steps li.done {
+                color: #15803d;
+                border-color: #bbf7d0;
+                background: #f0fdf4;
+            }
+
+            .uc-steps li.now {
+                color: #1e6fb3;
+                border-color: #bfdbfe;
+                background: #eff6ff;
+            }
+
+                .uc-steps li.now i {
+                    animation: uc-spin 1.4s linear infinite;
+                }
+
+    .uc-actions {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .uc-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 40px;
+        padding: 0 18px;
+        border-radius: 10px;
         font-size: 13px;
-        color: #66798c;
-        max-width: 360px;
-        margin: 0 auto;
-        line-height: 1.6;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+    }
+
+    .uc-btn-primary {
+        border: 0;
+        color: #fff;
+        background: linear-gradient(100deg, #123d78, #1e6fb3);
+        box-shadow: 0 10px 22px rgba(30, 111, 179, .25);
+    }
+
+        .uc-btn-primary:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 14px 26px rgba(30, 111, 179, .32);
+        }
+
+    .uc-btn-light {
+        border: 1px solid #cbd5e1;
+        color: #123d78;
+        background: #fff;
+    }
+
+        .uc-btn-light:hover {
+            background: #f1f5f9;
+        }
+
+    .uc-note {
+        margin-top: 18px;
+        font-size: 11.5px;
+        color: #94a3b8;
+    }
+
+    html.dark-mode .uc-wrap {
+        background: radial-gradient(circle at 15% 20%, rgba(30, 111, 179, .16) 0, transparent 45%), radial-gradient(circle at 85% 80%, rgba(31, 161, 154, .14) 0, transparent 45%);
+    }
+
+    html.dark-mode .uc-blob {
+        opacity: .12;
+    }
+
+    html.dark-mode .uc-title {
+        color: #e2e8f0;
+    }
+
+    html.dark-mode .uc-desc,
+    html.dark-mode .uc-progress-top {
+        color: #a8b6c6;
+    }
+
+    html.dark-mode .uc-pill {
+        background: rgba(30, 111, 179, .2);
+        color: #9cc3ea;
+    }
+
+    html.dark-mode .uc-track {
+        background: #22324a;
+    }
+
+    html.dark-mode .uc-steps li,
+    html.dark-mode .uc-btn-light {
+        background: #1b2638;
+        border-color: #2c3b52;
+        color: #a8b6c6;
+    }
+
+        html.dark-mode .uc-steps li.done {
+            color: #4ade80;
+            border-color: #1f5135;
+            background: #13291d;
+        }
+
+        html.dark-mode .uc-steps li.now {
+            color: #7cb7ef;
+            border-color: #1e3f66;
+            background: #142338;
+        }
+
+    @@keyframes uc-spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    @@keyframes uc-spin-rev {
+        to {
+            transform: rotate(-360deg);
+        }
+    }
+
+    @@keyframes uc-float {
+        0%, 100% {
+            transform: translateY(0);
+        }
+
+        50% {
+            transform: translateY(14px);
+        }
+    }
+
+    @@keyframes uc-rise {
+        from {
+            opacity: 0;
+            transform: translateY(12px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    @@keyframes uc-fill {
+        from {
+            width: 0;
+        }
+    }
+
+    @@keyframes uc-shine {
+        from {
+            transform: translateX(-100%);
+        }
+
+        to {
+            transform: translateX(100%);
+        }
+    }
+
+    @@keyframes uc-pulse {
+        0% {
+            box-shadow: 0 0 0 0 rgba(245, 158, 11, .55);
+        }
+
+        100% {
+            box-shadow: 0 0 0 9px rgba(245, 158, 11, 0);
+        }
+    }
+
+    @@media (prefers-reduced-motion: reduce) {
+        .uc-page-wrap *, .uc-page-wrap *::before, .uc-page-wrap *::after {
+            animation: none !important;
+        }
+    }
+
+    @@media (max-width: 575px) {
+        .uc-title {
+            font-size: 20px;
+        }
+
+        .uc-art {
+            width: 110px;
+            height: 110px;
+        }
     }
 </style>
 
-<div class="main-container not-found-page-wrap">
+<div class="main-container uc-page-wrap">
     <div class="row m-0 main-row">
         <div class="col-12 p-1">
             <div class="card w-100">
-                <div class="card-body table-card p-0 scrollbar-thin">
-                    <div class="not-found-wrap">
-                        <div class="not-found-icon">
-                            <i class="fa-solid fa-magnifying-glass"></i>
+                <div class="card-body table-card p-0">
+                    <div class="uc-wrap">
+                        <span class="uc-blob uc-blob-1"></span>
+                        <span class="uc-blob uc-blob-2"></span>
+
+                        <div class="uc-content">
+                            <div class="uc-art" aria-hidden="true">
+                                <div class="uc-ring"><span class="uc-dot"></span></div>
+                                <div class="uc-core">
+                                    <i class="fa-solid fa-gear uc-gear uc-gear-lg"></i>
+                                    <i class="fa-solid fa-gear uc-gear uc-gear-sm"></i>
+                                </div>
+                            </div>
+
+                            <div class="uc-pill"><span class="uc-pulse"></span> Work in progress</div>
+                            <h1 class="uc-title">This page is coming soon</h1>
+                            <p class="uc-desc">
+                                We are building this screen for you right now. It will be ready shortly with all its features.
+                                Meanwhile, you can carry on with your work from the dashboard.
+                            </p>
+
+                            <div class="uc-progress" role="progressbar" aria-label="Page progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
+                                <div class="uc-progress-top">
+                                    <span>Building this page</span>
+                                    <span>In progress</span>
+                                </div>
+                                <div class="uc-track"><div class="uc-bar"></div></div>
+                            </div>
+
+                            <ul class="uc-steps">
+                                <li class="done"><i class="bi bi-check-circle-fill"></i> Planning</li>
+                                <li class="now"><i class="bi bi-arrow-repeat"></i> Development</li>
+                                <li><i class="bi bi-hourglass-split"></i> Testing &amp; Release</li>
+                            </ul>
+
+                            <div class="uc-actions">
+                                <button type="button" class="uc-btn uc-btn-primary" @onclick="GoToDashboard">
+                                    <i class="bi bi-house-door"></i> Go to Dashboard
+                                </button>
+                                <button type="button" class="uc-btn uc-btn-light" @onclick="GoBack">
+                                    <i class="bi bi-arrow-left"></i> Go Back
+                                </button>
+                            </div>
+
+                            <p class="uc-note">Thank you for your patience. — Team SchoolEye</p>
                         </div>
-                        <div class="not-found-code">404 · Not Found</div>
-                        <h5 class="not-found-title">We couldn't find this page</h5>
-                        <p class="not-found-desc">The page you're looking for doesn't exist or may have been moved. Please check the URL or go back.</p>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 </div>
+
+@code {
+    private void GoToDashboard()
+    {
+        var url = string.IsNullOrWhiteSpace(MenuState.DashboardUrl) ? "/" : MenuState.DashboardUrl;
+        Nav.NavigateTo(SecureUrl.ToSecure(url));
+    }
+
+    private async Task GoBack() => await JS.InvokeVoidAsync("history.back");
+}
