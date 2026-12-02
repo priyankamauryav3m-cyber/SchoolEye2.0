@@ -1,4 +1,5 @@
-﻿using ApplicationInterface.SuperAdmin;
+﻿using ServerWebAPI.Authorization;
+using ApplicationInterface.SuperAdmin;
 using DomainModel.Admin;
 using DomainModel.SchoolMaster;
 using DomainModel.User;
@@ -10,7 +11,7 @@ using MyApp.Common;
 namespace ServerWebAPI.Addmission.Controllers.Admin
 {
     [ApiExplorerSettings(GroupName = "Admission")]
-    [Authorize]
+    //[Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class SendSMSController : ControllerBase
@@ -55,6 +56,7 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
 
         // WhatsApp (Pinnacle): message to the father's WhatsApp number of a registration.
         // Success = true only when Pinnacle accepted the message (provider message id returned).
+        [ActivityLog("MESSAGE_SENT", "WhatsApp Message Sent", ActivityLogEntity.Registration, FailedTitle = "WhatsApp Message Failed", FailedActivityType = "MESSAGE_FAILED")]
         [HttpPost("/api/WhatsApp/SendRegistrationMessage")]
         public async Task<IActionResult> SendRegistrationMessage([FromBody] WhatsAppRegistrationMessageRequest request, CancellationToken cancellationToken)
         {
@@ -105,6 +107,7 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }
         }
 
+        [ActivityLog("MESSAGE_SENT", "SMS Sent", ActivityLogEntity.Registration, FailedTitle = "SMS Failed", FailedActivityType = "MESSAGE_FAILED")]
         [HttpPost("/api/SMS/SendRegistrationMessage")]
         public async Task<IActionResult> SendRegistrationSms([FromBody] WhatsAppRegistrationMessageRequest request, CancellationToken cancellationToken)
         {
@@ -171,13 +174,18 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }
         }
 
-        // SMS balance of the Pinnacle account (credentials from appsettings SmsSettings)
+        // SMS balance of the branch's Pinnacle account (credentials from DefaultSettings)
         [HttpGet("GetSmsBalance")]
-        public async Task<IActionResult> GetSmsBalance(CancellationToken cancellationToken)
+        public async Task<IActionResult> GetSmsBalance([FromQuery] string groupCode, [FromQuery] string branchCode, CancellationToken cancellationToken)
         {
+            if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode) || groupCode.Length > 10 || branchCode.Length > 10)
+            {
+                return BadRequest(ApiResponse<SmsBalanceResult>.Fail("GroupCode and BranchCode are required."));
+            }
+
             try
             {
-                var result = await _service.GetSmsBalanceAsync(cancellationToken);
+                var result = await _service.GetSmsBalanceAsync(groupCode, branchCode, cancellationToken);
                 // not available: HTTP 200 + Success=false so the UI can show the reason
                 return Ok(new ApiResponse<SmsBalanceResult>
                 {

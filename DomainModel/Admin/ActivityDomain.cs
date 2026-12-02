@@ -9,6 +9,10 @@ namespace DomainModel.Admin
     // and again on the server (ModelState).
     public class ActivityCreateRequest : IValidatableObject
     {
+        // 0 = new activity (InsertMstActivityListNew); > 0 = edit (UpdateMstActivityList)
+        [Range(0, int.MaxValue)]
+        public int ActivityId { get; set; }
+
         [Range(1, int.MaxValue, ErrorMessage = "Please select a module.")]
         public int ModuleId { get; set; }   // filters the feature dropdown
 
@@ -71,6 +75,60 @@ namespace DomainModel.Admin
             if (Action3 && string.IsNullOrWhiteSpace(Action3Desc))
                 yield return new ValidationResult("Action 3 description is required when Action 3 is enabled.", new[] { nameof(Action3Desc) });
         }
+    }
+
+    // grid row of the Activity page (Usp_GetMstActivityList)
+    public class ActivityListItem
+    {
+        public int ActivityId { get; set; }
+        public string? ActivityName { get; set; }
+        public string? DisplayName { get; set; }
+        public int DisplayOrder { get; set; }
+        public bool IsValid { get; set; }
+        public int FeatureId { get; set; }
+        public string? FeaturesName { get; set; }
+        public int ModuleId { get; set; }
+        public string? ModuleName { get; set; }
+        public bool IsAdd { get; set; }
+        public bool IsModifiy { get; set; }
+        public bool IsPrint { get; set; }
+        public bool IsExportToExcel { get; set; }
+        public bool IsPII { get; set; }
+        public bool Action1 { get; set; }
+        public string? Action1Desc { get; set; }
+        public bool Action2 { get; set; }
+        public string? Action2Desc { get; set; }
+        public bool Action3 { get; set; }
+        public string? Action3Desc { get; set; }
+        public string? URL { get; set; }
+        public string? ModuleLebal { get; set; }
+        public string? LabelIcon { get; set; }
+        public System.DateTime? CreatedDate { get; set; }
+    }
+
+    public class ActivityListSearch
+    {
+        // 0 = all
+        [Range(0, int.MaxValue)]
+        public int ModuleId { get; set; }
+
+        [Range(0, int.MaxValue)]
+        public int FeatureId { get; set; }
+
+        [StringLength(50)]
+        public string? ActivityName { get; set; }
+
+        [Range(-1, 1, ErrorMessage = "Status must be 1 (active), 0 (deactive) or -1 (all).")]
+        public int Valid { get; set; } = 1;
+    }
+
+    public class ActivityStatusRequest
+    {
+        [Range(1, int.MaxValue, ErrorMessage = "Invalid activity.")]
+        public int ActivityId { get; set; }
+
+        // true = activate, false = deactivate
+        public bool IsValid { get; set; }
     }
     #endregion
 }

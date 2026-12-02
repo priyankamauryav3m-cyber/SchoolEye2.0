@@ -160,6 +160,85 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
             }
         }
 
+        // PhonePe: makes a new order and returns the PhonePe pay page url
+        [EnableRateLimiting("V3MAPI_Call_Limit")]
+        [HttpPost("StartGatewayPayment")]
+        public async Task<IActionResult> StartGatewayPayment([FromBody] SummerActivityGatewayRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Key))
+                return BadRequest(ApiResponse<SummerActivityGatewayStart>.Fail("This payment link is not valid."));
+
+            try
+            {
+                var (code, start) = await _service.StartGatewayPaymentAsync(request.Key);
+                if (code == 1 && start != null)
+                    return Ok(ApiResponse<SummerActivityGatewayStart>.Ok(start, "Redirecting to PhonePe.", code: 1));
+
+                return Ok(new ApiResponse<SummerActivityGatewayStart>
+                {
+                    Success = false,
+                    Code = code,
+                    Status = code switch { 2 => 409, -1 => 404, -3 => 422, -4 => 403, -5 => 502, _ => 500 },
+                    Message = code switch
+                    {
+                        2 => "Fee is already paid for this registration.",
+                        -1 => "Registration was not found for this payment link.",
+                        -3 => "There is no fee to pay for this registration.",
+                        -4 => "Online payment is not available yet. Please contact the school.",
+                        -5 => "PhonePe is not responding right now. Please try again after some time.",
+                        _ => "Unable to start the payment right now. Please try again."
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "SummerActivityRegistration StartGatewayPayment failed");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<SummerActivityGatewayStart>.Fail("Unable to start the payment right now. Please try again."));
+            }
+        }
+
+        // PhonePe return page: status of the order is taken from PhonePe (server to server), never from the browser
+        [EnableRateLimiting("V3MAPI_Call_Limit")]
+        [HttpPost("VerifyGatewayPayment")]
+        public async Task<IActionResult> VerifyGatewayPayment([FromBody] SummerActivityGatewayRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.Key) || string.IsNullOrWhiteSpace(request.OrderId))
+                return BadRequest(ApiResponse<SummerActivityGatewayResult>.Fail("This payment link is not valid."));
+
+            try
+            {
+                var (code, result) = await _service.VerifyGatewayPaymentAsync(request);
+                if (code == 1 && result != null)
+                    return Ok(ApiResponse<SummerActivityGatewayResult>.Ok(result, result.Status switch
+                    {
+                        "PAID" => "Payment successful.",
+                        "FAILED" => "Payment failed. No money was taken, or it will be refunded by PhonePe.",
+                        _ => "Payment is pending. Please check again in a moment."
+                    }, code: 1));
+
+                return Ok(new ApiResponse<SummerActivityGatewayResult>
+                {
+                    Success = false,
+                    Code = code,
+                    Status = code switch { -1 => 404, -4 => 403, -5 => 502, _ => 500 },
+                    Message = code switch
+                    {
+                        -1 => "Order was not found. Please start the payment again.",
+                        -4 => "Online payment is not available yet. Please contact the school.",
+                        -5 => "Payment status could not be checked right now. Please check again in a moment.",
+                        _ => "Payment status could not be checked. Please try again."
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "SummerActivityRegistration VerifyGatewayPayment failed");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<SummerActivityGatewayResult>.Fail("Payment status could not be checked. Please try again."));
+            }
+        }
+
         // saving is throttled (same limit as the online registration form)
         [EnableRateLimiting("V3MAPI_Call_Limit")]
         [HttpPost("Register")]

@@ -1,4 +1,6 @@
 using ApplicationInterface.GenerateFile;
+using ApplicationInterface.PaymentGateway;
+using DomainModel.PaymentGateway;
 using ApplicationInterface.SchoolAdmin;
 using ApplicationInterface.User;
 using Dapper;
@@ -27,8 +29,18 @@ namespace Infrastructure.SchoolAdmin
         private readonly IUser _user;
         private readonly IReportHeaderService _header;
 
-        public SummerActivityRegistrationService(IConfiguration configuration, IUser user, IReportHeaderService header)
+        private readonly ApplicationInterface.Admin.IActivityLog _activityLog;
+
+        private readonly IPhonePeService _phonePe;
+        private readonly string? _checkoutPageUrl;
+
+        public SummerActivityRegistrationService(IConfiguration configuration, IUser user, IReportHeaderService header,
+            ApplicationInterface.Admin.IActivityLog activityLog, IPhonePeService phonePe)
         {
+            _activityLog = activityLog;
+            _phonePe = phonePe;
+            // PhonePe sends the payer back here (?key=&order=); change per environment
+            _checkoutPageUrl = configuration.GetValue<string>("SummerActivity:CheckoutPageUrl")?.Trim().TrimEnd('/');
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
             _user = user;
@@ -80,7 +92,6 @@ namespace Infrastructure.SchoolAdmin
                 new { Valid = 1, ActivityId = k.SAId.ToString(), k.GroupCode, k.BranchCode, k.SessionId },
                 commandType: CommandType.StoredProcedure)).FirstOrDefault(x => x.SAId == k.SAId);
 
-        // registration is open till the end date of the activity
         private static bool IsClosed(SummerActivityModel activity) =>
             activity.EndDate.HasValue && activity.EndDate.Value.Date < DateTime.Today;
 
@@ -219,17 +230,31 @@ namespace Infrastructure.SchoolAdmin
                 // same as the old SaveFormData: key of the saved registration (G|B|Session|OAId) for the payment step
                 if (result.RegistrationId > 0)
                     result.PaymentKey = _user.EncryptPassword($"{k.GroupCode}|{k.BranchCode}|{k.SessionId}|{result.RegistrationId}", true).Replace("+", "V3M");
+
+                await _activityLog.LogAsync(new DomainModel.Admin.ActivityLogEntry
+                {
+                    GroupCode = k.GroupCode,
+                    BranchCode = k.BranchCode,
+                    ActivityType = "SUMMER_REGISTRATION",
+                    Title = "Summer Activity Registration",
+                    Reference = $"Reg. No. {result.RegistrationId}",
+                    ClassName = $"{activity.ActivityName} - {slot.SlotName}",
+                    PerformedBy = "Online",
+                    Status = DomainModel.Admin.ActivityLogStatus.InProgress,
+                    EntityType = DomainModel.Admin.ActivityLogEntity.SummerActivity,
+                    EntityId = result.RegistrationId
+                });
             }
             return result;
         }
-
-        // payment review: the saved registration of the key (G|B|Session|OAId); fee is the saved amount, never from the page
         public async Task<SummerActivityPaymentInfo?> GetPaymentAsync(string key)
         {
             var k = ReadKey(key);   // last part = OAId
-            if (k == null)
-                return null;
+            return k == null ? null : await GetPaymentInfoAsync(k);
+        }
 
+        private async Task<SummerActivityPaymentInfo?> GetPaymentInfoAsync(LinkKey k)
+        {
             using var con = new SqlConnection(_connectionString);
             var info = await con.QueryFirstOrDefaultAsync<SummerActivityPaymentInfo>(
                 @"SELECT oa.OAId AS RegistrationId, sa.ActivityName, oa.SlotName,
@@ -265,6 +290,12 @@ namespace Infrastructure.SchoolAdmin
                 return (-1, null);
             if (payment.IsFeePaid)
                 return (2, new SummerActivityCheckoutInfo { Payment = payment, Receipt = await GetReceiptAsync(k, payment) });
+
+            // PhonePe set up for the branch: the order is made when "Pay" is clicked (StartGatewayPaymentAsync)
+            if (payment.TotalAmount <= 0)
+                return (-3, null);
+            if (await _phonePe.GetSettingsAsync(k.GroupCode, k.BranchCode) != null)
+                return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateway = PhonePeOptions.GatewayName });
 
             using var con = new SqlConnection(_connectionString);
             var param = new DynamicParameters();
@@ -331,10 +362,220 @@ namespace Infrastructure.SchoolAdmin
 
             var code = param.Get<int?>("@Result") ?? -99;
             if (code != 1)
+            {
+                if (code is -3 or -99)
+                    await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Failed", DomainModel.Admin.ActivityLogStatus.Failed);
                 return (code, null);
+            }
             payment.IsFeePaid = true;
+            await LogPaymentAsync(k, payment, "SUMMER_PAYMENT", "Summer Activity Fee Paid (UPI)", DomainModel.Admin.ActivityLogStatus.Completed);
             return (1, await GetReceiptAsync(k, payment));
         }
+
+        // ---------------- PhonePe ----------------
+
+        // a PhonePe payment that is already taken is saved even after the checkout timer (PhonePe page is open 20 min)
+        private const int GatewayCompleteMinutes = 24 * 60;
+
+        private sealed class OnlineOrder
+        {
+            public string GroupCode { get; set; } = "";
+            public string BranchCode { get; set; } = "";
+            public long SessionId { get; set; }
+            public int OAId { get; set; }
+            public string RefNo { get; set; } = "";
+            public decimal Amount { get; set; }
+            public int Status { get; set; }
+        }
+
+        public async Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(string key)
+        {
+            var k = ReadKey(key);
+            if (k == null)
+                return (-1, null);
+            var payment = await GetPaymentAsync(key);
+            if (payment == null)
+                return (-1, null);
+            if (payment.IsFeePaid)
+                return (2, null);
+
+            var settings = await _phonePe.GetSettingsAsync(k.GroupCode, k.BranchCode);
+            if (settings == null)
+                return (-4, null);
+            if (string.IsNullOrWhiteSpace(_checkoutPageUrl))
+                return (-99, null);
+
+            // a new order id every time: PhonePe takes one merchant order id only once
+            using var con = new SqlConnection(_connectionString);
+            var param = new DynamicParameters();
+            param.Add("@GroupCode", k.GroupCode);
+            param.Add("@BranchCode", k.BranchCode);
+            param.Add("@SessionId", k.SessionId);
+            param.Add("@OAId", k.SAId);
+            param.Add("@PaymentGateway", PhonePeOptions.GatewayName);
+            param.Add("@ValidMinutes", 0);
+            param.Add("@RefNo", dbType: DbType.String, size: 100, direction: ParameterDirection.Output);
+            param.Add("@SecondsLeft", dbType: DbType.Int32, direction: ParameterDirection.Output);
+            param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
+            await con.ExecuteAsync("Usp_InitiateSummerActivityPayment", param, commandType: CommandType.StoredProcedure);
+
+            var code = param.Get<int?>("@Result") ?? -99;
+            var refNo = param.Get<string?>("@RefNo");
+            if (code == -2)
+                return (2, null);
+            if (code != 1 || string.IsNullOrWhiteSpace(refNo))
+                return (code, null);
+
+            // amount always from the saved registration, never from the page
+            var returnUrl = $"{_checkoutPageUrl}?key={Uri.EscapeDataString(key.Trim())}&order={Uri.EscapeDataString(refNo)}";
+            var order = await _phonePe.CreateOrderAsync(settings, refNo, payment.TotalAmount, returnUrl);
+            if (!order.Success)
+                return (-5, null);
+
+            return (1, new SummerActivityGatewayStart { RedirectUrl = order.RedirectUrl });
+        }
+
+        public async Task<(int Code, SummerActivityGatewayResult? Result)> VerifyGatewayPaymentAsync(SummerActivityGatewayRequest request)
+        {
+            var k = ReadKey(request.Key);
+            if (k == null || string.IsNullOrWhiteSpace(request.OrderId))
+                return (-1, null);
+            var payment = await GetPaymentAsync(request.Key!);
+            if (payment == null)
+                return (-1, null);
+
+            // the order must belong to the registration of the key
+            var order = await GetOnlineOrderAsync(request.OrderId.Trim());
+            if (order == null || order.OAId != k.SAId || order.SessionId != k.SessionId
+                || !string.Equals(order.GroupCode, k.GroupCode, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(order.BranchCode, k.BranchCode, StringComparison.OrdinalIgnoreCase))
+                return (-1, null);
+
+            if (payment.IsFeePaid)
+                return (1, new SummerActivityGatewayResult { Status = "PAID", Receipt = await GetReceiptAsync(k, payment) });
+
+            var settings = await _phonePe.GetSettingsAsync(k.GroupCode, k.BranchCode);
+            if (settings == null)
+                return (-4, null);
+
+            var status = await _phonePe.GetOrderStatusAsync(settings, order.RefNo);
+            if (status == null)
+                return (-5, null);
+
+            if (status.IsCompleted)
+            {
+                if (!await CompleteGatewayOrderAsync(order, status, payment))
+                    return (-5, null);
+                payment.IsFeePaid = true;
+                return (1, new SummerActivityGatewayResult { Status = "PAID", Receipt = await GetReceiptAsync(k, payment) });
+            }
+
+            if (status.IsFailed)
+            {
+                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Failed (PhonePe)", DomainModel.Admin.ActivityLogStatus.Failed);
+                return (1, new SummerActivityGatewayResult { Status = "FAILED" });
+            }
+
+            return (1, new SummerActivityGatewayResult { Status = "PENDING" });
+        }
+
+        public async Task<bool> HandlePhonePeWebhookAsync(string? authorization, string body)
+        {
+            string? merchantOrderId;
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                merchantOrderId = doc.RootElement.TryGetProperty("payload", out var payload)
+                                  && payload.TryGetProperty("merchantOrderId", out var id) && id.ValueKind == JsonValueKind.String
+                    ? id.GetString()
+                    : null;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(merchantOrderId) || merchantOrderId.Length > 100)
+                return false;
+
+            var order = await GetOnlineOrderAsync(merchantOrderId);
+            if (order == null)
+                return false;
+
+            var settings = await _phonePe.GetSettingsAsync(order.GroupCode, order.BranchCode);
+            if (settings == null || !_phonePe.IsValidWebhook(settings, authorization))
+                return false;
+
+            if (order.Status == 1)
+                return true;
+
+            // the webhook body is only a signal: the payment is confirmed with PhonePe's status api before saving
+            var status = await _phonePe.GetOrderStatusAsync(settings, order.RefNo);
+            if (status?.IsCompleted == true)
+            {
+                var k = new LinkKey(order.GroupCode, order.BranchCode, order.SessionId, order.OAId);
+                var payment = await GetPaymentInfoAsync(k);
+                if (payment != null && !payment.IsFeePaid)
+                    await CompleteGatewayOrderAsync(order, status, payment);
+            }
+            return true;
+        }
+
+        private async Task<OnlineOrder?> GetOnlineOrderAsync(string refNo)
+        {
+            using var con = new SqlConnection(_connectionString);
+            return await con.QueryFirstOrDefaultAsync<OnlineOrder>("Usp_GetSummerActivityOnlineOrder",
+                new { RefNo = refNo, PaymentGateway = PhonePeOptions.GatewayName },
+                commandType: CommandType.StoredProcedure);
+        }
+
+        // saves a payment PhonePe confirmed: amount must match the order, else it is not saved
+        private async Task<bool> CompleteGatewayOrderAsync(OnlineOrder order, PhonePeOrderStatus status, SummerActivityPaymentInfo payment)
+        {
+            var expectedPaise = (long)Math.Round(order.Amount * 100m, MidpointRounding.AwayFromZero);
+            var k = new LinkKey(order.GroupCode, order.BranchCode, order.SessionId, order.OAId);
+            if (status.AmountPaise != expectedPaise)
+            {
+                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Amount Mismatch (PhonePe)", DomainModel.Admin.ActivityLogStatus.Failed);
+                return false;
+            }
+
+            using var con = new SqlConnection(_connectionString);
+            var param = new DynamicParameters();
+            param.Add("@GroupCode", order.GroupCode);
+            param.Add("@BranchCode", order.BranchCode);
+            param.Add("@SessionId", order.SessionId);
+            param.Add("@OAId", order.OAId);
+            param.Add("@RefNo", order.RefNo);
+            param.Add("@ModeOfPayment", Truncate(status.PaymentMode ?? "PHONEPE", 20));
+            param.Add("@TransId", Truncate(status.TransactionId ?? order.RefNo, 200));
+            param.Add("@UTRNo", Truncate(status.Utr ?? "", 50));
+            param.Add("@ValidMinutes", GatewayCompleteMinutes);
+            param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
+            await con.ExecuteAsync("Usp_CompleteSummerActivityPayment", param, commandType: CommandType.StoredProcedure);
+
+            var code = param.Get<int?>("@Result") ?? -99;
+            if (code == 1)
+                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT", $"Summer Activity Fee Paid ({status.PaymentMode ?? "PhonePe"})", DomainModel.Admin.ActivityLogStatus.Completed);
+            // -2 = already saved (return page and webhook both came)
+            return code is 1 or -2;
+        }
+
+        private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
+
+        private Task LogPaymentAsync(LinkKey k, SummerActivityPaymentInfo payment, string type, string title, string status) =>
+            _activityLog.LogAsync(new DomainModel.Admin.ActivityLogEntry
+            {
+                GroupCode = k.GroupCode,
+                BranchCode = k.BranchCode,
+                ActivityType = type,
+                Title = title,
+                Reference = $"Reg. No. {payment.RegistrationId} - {payment.TotalAmount:N2}",
+                ClassName = $"{payment.ActivityName} - {payment.SlotName}",
+                PerformedBy = "Online",
+                Status = status,
+                EntityType = DomainModel.Admin.ActivityLogEntity.SummerActivity,
+                EntityId = payment.RegistrationId
+            });
 
         // receipt of a paid registration (values saved in OtherActivities by the payment)
         private async Task<SummerActivityPaymentReceipt?> GetReceiptAsync(LinkKey k, SummerActivityPaymentInfo payment)

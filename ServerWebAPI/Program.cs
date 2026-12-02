@@ -109,6 +109,11 @@ builder.Services.AddHttpClient(DomainModel.SchoolMaster.SmsSettings.HttpClientNa
 {
     client.Timeout = TimeSpan.FromSeconds(120);
 });
+// PhonePe: per-request timeout comes from PhonePe:TimeoutSeconds (PhonePeService)
+builder.Services.AddHttpClient(DomainModel.PaymentGateway.PhonePeOptions.HttpClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(120);
+});
 builder.Services.AddScoped<AuthenticationStateProvider, ServerAuthenticationStateProvider>();
 builder.Services.Configure<Infrastructure.User.SmtpSettings>(builder.Configuration.GetSection("Smtp"));
 #endregion

@@ -121,6 +121,7 @@ namespace SchoolEye.ServerWebAPI.Addmission.Controllers.Admin
                 });
             }
         }
+        [global::ServerWebAPI.Authorization.ActivityLog("ADMISSION_CONFIRMED", "New Admission Confirmed", ActivityLogEntity.Registration)]
         [HttpPost("AdmitChildWithReceipt")]
         public async Task<IActionResult> AdmitChildWithReceipt([FromBody] AdmitChildWithReceiptRequest request)
         {

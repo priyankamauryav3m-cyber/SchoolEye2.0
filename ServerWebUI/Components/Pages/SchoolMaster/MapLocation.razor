@@ -1,0 +1,339 @@
+@page "/MapLocation"
+@using System.Globalization
+@using ServerWebUI.Components.Pages.CommonPages
+@inject IJSRuntime JS
+@inject IConfiguration Configuration
+@inject SweetAlertService Alert
+@implements IAsyncDisposable
+@rendermode InteractiveServer
+
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1">
+            <PageHeading Tittle="Map Location" />
+        </div>
+
+        <div class="col-12 p-1">
+            <div class="ml-wrap">
+                @* ---------------- map ---------------- *@
+                <div class="ml-map-card">
+                    @if (string.IsNullOrWhiteSpace(apiKey))
+                    {
+                        <div class="ml-empty">
+                            <span class="ml-empty-icon"><i class="bi bi-key"></i></span>
+                            <h5>Google Maps key is not set</h5>
+                            <p>
+                                Add the browser key in <code>ServerWebUI/appsettings.json</code> →
+                                <code>"GoogleMaps": {{ "ApiKey": "..." }}</code> and restart the UI.<br />
+                                In Google Cloud enable <b>Maps JavaScript API</b>, <b>Places API</b> and <b>Geocoding API</b>,
+                                and allow only your sites (localhost:5219, seapp.schooleye.in).
+                            </p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div id="@MapId" class="ml-map"></div>
+                        @if (!mapReady && mapError == null)
+                        {
+                            <div class="ml-loading"><div class="ml-spinner"></div><span>Loading map...</span></div>
+                        }
+
+                        @* map type: 3 options *@
+                        <div class="ml-types">
+                            @foreach (var t in MapTypes)
+                            {
+                                <button type="button" class="ml-type @(mapType == t.Id ? "active" : "")" disabled="@(!mapReady)"
+                                        title="@t.Title" @onclick="() => SetMapType(t.Id)">
+                                    <i class="bi @t.Icon"></i><span>@t.Title</span>
+                                </button>
+                            }
+                            @if (mapType == "satellite")
+                            {
+                                <label class="ml-labels" title="Show road and place names on the satellite view">
+                                    <input type="checkbox" checked="@showLabels" @onchange="ToggleLabels" /> Labels
+                                </label>
+                            }
+                        </div>
+
+                        <div class="ml-zoom-chip"><i class="bi bi-zoom-in"></i> Zoom @zoom</div>
+                    }
+                </div>
+
+                @* ---------------- side panel ---------------- *@
+                <aside class="ml-panel">
+                    <div class="ml-section">
+                        <h6 class="ml-cap"><i class="bi bi-search"></i> Search place</h6>
+                        <div class="ml-search">
+                            <input id="@SearchId" type="text" class="form-input" placeholder="School, area, city..." autocomplete="off"
+                                   @bind="searchText" @onkeyup="OnSearchKeyUp" disabled="@(!mapReady)" />
+                            <button type="button" class="ml-icon-btn" title="Search" @onclick="Search" disabled="@(!mapReady)"><i class="bi bi-search"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="ml-section">
+                        <h6 class="ml-cap"><i class="bi bi-geo-alt"></i> Selected location</h6>
+                        <p class="ml-hint">Click on the map or drag the red pin. You can also type the values and press Go.</p>
+
+                        <div class="form-box-group static-label mb-3">
+                            <input type="text" class="floating-input" placeholder=" " inputmode="decimal" @bind="latText" @bind:event="oninput" />
+                            <label class="floating-label">Latitude</label>
+                            @if (latError != null) { <div class="validation-message">@latError</div> }
+                        </div>
+                        <div class="form-box-group static-label mb-2">
+                            <input type="text" class="floating-input" placeholder=" " inputmode="decimal" @bind="lngText" @bind:event="oninput" />
+                            <label class="floating-label">Longitude</label>
+                            @if (lngError != null) { <div class="validation-message">@lngError</div> }
+                        </div>
+
+                        <div class="ml-actions">
+                            <button type="button" class="ml-btn primary" @onclick="GoToTyped" disabled="@(!mapReady)"><i class="bi bi-cursor"></i> Go</button>
+                            <button type="button" class="ml-btn" @onclick="LocateMe" disabled="@(!mapReady)"><i class="bi bi-crosshair"></i> My Location</button>
+                        </div>
+                    </div>
+
+                    <div class="ml-section ml-result">
+                        <div class="ml-coords">
+                            <div>
+                                <small>Latitude, Longitude</small>
+                                <strong>@CoordText</strong>
+                            </div>
+                            <button type="button" class="ml-icon-btn" title="Copy" @onclick="CopyCoords"><i class="bi bi-clipboard"></i></button>
+                        </div>
+                        <div class="ml-address">
+                            <i class="bi bi-pin-map"></i>
+                            <span>@(string.IsNullOrWhiteSpace(address) ? "Address will show here" : address)</span>
+                        </div>
+                        <div class="ml-actions">
+                            <a class="ml-btn" href="@GoogleMapsLink" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open in Google Maps</a>
+                            <button type="button" class="ml-btn" @onclick="ResetToDefault" disabled="@(!mapReady)"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
+                        </div>
+                    </div>
+
+                    @if (mapError != null)
+                    {
+                        <div class="ml-error"><i class="bi bi-exclamation-triangle"></i> @mapError</div>
+                    }
+                </aside>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .ml-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; height: calc(100vh - 150px); min-height: 520px; }
+    .ml-map-card { position: relative; border-radius: 14px; overflow: hidden; background: #e8eef5; border: 1px solid #dfe6ee; box-shadow: 0 10px 30px -18px rgba(15, 37, 71, .35); }
+    .ml-map { position: absolute; inset: 0; }
+
+    .ml-types { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 4px; padding: 4px; background: #fff; border-radius: 12px; box-shadow: 0 6px 18px -6px rgba(15, 37, 71, .35); z-index: 2; }
+    .ml-type { border: none; background: transparent; border-radius: 9px; padding: 7px 12px; font-size: 13px; font-weight: 600; color: #475569; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, color .15s; }
+        .ml-type:hover:not(:disabled) { background: #f1f5f9; color: #0f2547; }
+        .ml-type.active { background: #1e8fd3; color: #fff; }
+        .ml-type:disabled { opacity: .5; }
+    .ml-labels { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: #334155; padding: 0 8px 0 6px; border-left: 1px solid #e2e8f0; margin: 0 0 0 2px; cursor: pointer; }
+
+    .ml-zoom-chip { position: absolute; left: 12px; bottom: 26px; background: rgba(255,255,255,.95); border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: #334155; box-shadow: 0 4px 12px -6px rgba(0,0,0,.4); z-index: 2; }
+
+    .ml-loading, .ml-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: #475569; padding: 24px; }
+    .ml-empty h5 { font-weight: 800; color: #0f2547; margin: 4px 0 0; }
+    .ml-empty p { max-width: 520px; font-size: 13.5px; line-height: 1.6; }
+    .ml-empty code { background: #fff; border-radius: 6px; padding: 1px 6px; color: #b4235a; }
+    .ml-empty-icon { width: 60px; height: 60px; border-radius: 50%; background: #fff; color: #1e8fd3; display: flex; align-items: center; justify-content: center; font-size: 26px; box-shadow: 0 8px 20px -10px rgba(15,37,71,.4); }
+    .ml-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #cfdbe8; border-top-color: #1e8fd3; animation: ml-spin .7s linear infinite; }
+    @@keyframes ml-spin { to { transform: rotate(360deg); } }
+
+    .ml-panel { background: #fff; border-radius: 14px; border: 1px solid #dfe6ee; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .ml-section + .ml-section { border-top: 1px solid #eef2f7; padding-top: 14px; }
+    .ml-cap { font-size: 12px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #64748b; margin: 0 0 10px; display: flex; align-items: center; gap: 6px; }
+    .ml-hint { font-size: 12.5px; color: #64748b; margin: -4px 0 12px; }
+    .ml-search { display: flex; gap: 6px; }
+        .ml-search .form-input { flex: 1; min-width: 0; }
+    .ml-icon-btn { flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; border: 1px solid #d5dfea; background: #f8fafc; color: #1e3a5f; display: inline-flex; align-items: center; justify-content: center; }
+        .ml-icon-btn:hover:not(:disabled) { background: #1e8fd3; color: #fff; border-color: #1e8fd3; }
+    .ml-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .ml-btn { border: 1px solid #d5dfea; background: #fff; color: #1e3a5f; border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+        .ml-btn:hover:not(:disabled) { border-color: #1e8fd3; color: #1e8fd3; }
+        .ml-btn.primary { background: #1e8fd3; border-color: #1e8fd3; color: #fff; }
+            .ml-btn.primary:hover:not(:disabled) { background: #146da3; color: #fff; }
+        .ml-btn:disabled { opacity: .55; }
+    .ml-result { background: #f6f9fc; border-radius: 12px; padding: 12px !important; border-top: none !important; }
+    .ml-coords { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .ml-coords small { display: block; font-size: 11.5px; color: #64748b; }
+        .ml-coords strong { font-size: 15px; color: #0f2547; font-variant-numeric: tabular-nums; }
+    .ml-address { display: flex; gap: 8px; margin-top: 10px; font-size: 13px; color: #334155; line-height: 1.45; }
+        .ml-address .bi { color: #dc2626; margin-top: 2px; }
+    .ml-error { background: #fdecec; color: #9b1c1c; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; }
+
+    @@media (max-width: 991px) {
+        .ml-wrap { grid-template-columns: 1fr; height: auto; }
+        .ml-map-card { height: 60vh; }
+    }
+</style>
+
+@code {
+    private const string MapId = "se-google-map";
+    private const string SearchId = "se-map-search";
+
+    private record MapTypeOption(string Id, string Title, string Icon);
+    private static readonly MapTypeOption[] MapTypes =
+    {
+        new("roadmap", "Map", "bi-map"),
+        new("satellite", "Satellite", "bi-globe-americas"),
+        new("terrain", "Terrain", "bi-triangle")
+    };
+
+    private string? apiKey;
+    private double defaultLat, defaultLng;
+    private int defaultZoom;
+
+    private double lat, lng;
+    private int zoom;
+    private string latText = "", lngText = "";
+    private string? latError, lngError;
+    private string? address, searchText, mapError;
+    private string mapType = "roadmap";
+    private bool showLabels = true, mapReady;
+    private DotNetObjectReference<MapLocation>? selfRef;
+
+    private string CoordText => $"{Fmt(lat)}, {Fmt(lng)}";
+    private string GoogleMapsLink => $"https://www.google.com/maps/search/?api=1&query={Fmt(lat)},{Fmt(lng)}";
+    private static string Fmt(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+
+    protected override void OnInitialized()
+    {
+        apiKey = Configuration["GoogleMaps:ApiKey"]?.Trim();
+        defaultLat = Configuration.GetValue("GoogleMaps:DefaultLatitude", 28.5355);
+        defaultLng = Configuration.GetValue("GoogleMaps:DefaultLongitude", 77.391);
+        defaultZoom = Configuration.GetValue("GoogleMaps:DefaultZoom", 14);
+        SetPoint(defaultLat, defaultLng);
+        zoom = defaultZoom;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || string.IsNullOrWhiteSpace(apiKey)) return;
+        selfRef = DotNetObjectReference.Create(this);
+        try
+        {
+            mapReady = await JS.InvokeAsync<bool>("seMap.init", MapId, SearchId, selfRef, apiKey, lat, lng, zoom);
+        }
+        catch (Exception)
+        {
+            mapError ??= "Google Maps could not be loaded.";
+        }
+        StateHasChanged();
+    }
+
+    private void SetPoint(double newLat, double newLng)
+    {
+        lat = newLat;
+        lng = newLng;
+        latText = Fmt(lat);
+        lngText = Fmt(lng);
+        latError = lngError = null;
+    }
+
+    // ---------------- called from googlemap.js ----------------
+    [JSInvokable]
+    public Task OnMapPicked(double newLat, double newLng)
+    {
+        SetPoint(newLat, newLng);
+        address = "Finding address...";
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnAddress(string text)
+    {
+        address = text;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnZoom(int newZoom)
+    {
+        zoom = newZoom;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public Task OnMapError(string message)
+    {
+        mapError = message;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    // ---------------- page actions ----------------
+    private async Task SetMapType(string type)
+    {
+        mapType = type;
+        await JS.InvokeVoidAsync("seMap.setType", mapType, showLabels);
+    }
+
+    private async Task ToggleLabels(ChangeEventArgs e)
+    {
+        showLabels = e.Value is bool b && b;
+        await JS.InvokeVoidAsync("seMap.setType", mapType, showLabels);
+    }
+
+    private async Task OnSearchKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await Search();
+    }
+
+    private async Task Search()
+    {
+        mapError = null;
+        if (string.IsNullOrWhiteSpace(searchText)) return;
+        await JS.InvokeVoidAsync("seMap.search", searchText.Trim());
+    }
+
+    private async Task GoToTyped()
+    {
+        latError = lngError = null;
+        var okLat = double.TryParse(latText?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var newLat) && newLat is >= -90 and <= 90;
+        var okLng = double.TryParse(lngText?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var newLng) && newLng is >= -180 and <= 180;
+        if (!okLat) latError = "Enter a latitude between -90 and 90.";
+        if (!okLng) lngError = "Enter a longitude between -180 and 180.";
+        if (!okLat || !okLng) return;
+
+        mapError = null;
+        await JS.InvokeVoidAsync("seMap.goTo", newLat, newLng, Math.Max(zoom, 16));
+    }
+
+    private async Task LocateMe()
+    {
+        mapError = null;
+        await JS.InvokeVoidAsync("seMap.locateMe");
+    }
+
+    private async Task ResetToDefault()
+    {
+        mapError = null;
+        searchText = null;
+        await JS.InvokeVoidAsync("seMap.goTo", defaultLat, defaultLng, defaultZoom);
+    }
+
+    private async Task CopyCoords()
+    {
+        var copied = await JS.InvokeAsync<bool>("seMap.copy", CoordText);
+        if (copied)
+            await Alert.ShowSuccess($"Copied: {CoordText}");
+        else
+            await Alert.ShowWarning("Copy is not allowed by this browser. Select the values and copy them.");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (mapReady)
+                await JS.InvokeVoidAsync("seMap.dispose");
+        }
+        catch (JSDisconnectedException)
+        {
+            // page closed with the circuit
+        }
+        selfRef?.Dispose();
+    }
+}

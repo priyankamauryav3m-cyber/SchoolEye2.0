@@ -41,10 +41,12 @@ namespace DomainModel.Common
             return "XXXX XXXX " + v[^4..];
         }
 
-        // 2015-04-12 -> **/**/2015
-        public static string Dob(DateTime? value) => value.HasValue ? "**/**/" + value.Value.Year.ToString(CultureInfo.InvariantCulture) : "";
+        // 2015-04-12 -> **-**-**15 (only the last 2 digits of the year are shown)
+        public static string Dob(DateTime? value) => value.HasValue ? DobMask(value.Value.Year) : "";
 
-        public static string Dob(DateOnly? value) => value.HasValue ? "**/**/" + value.Value.Year.ToString(CultureInfo.InvariantCulture) : "";
+        public static string Dob(DateOnly? value) => value.HasValue ? DobMask(value.Value.Year) : "";
+
+        private static string DobMask(int year) => "**-**-**" + (year % 100).ToString("00", CultureInfo.InvariantCulture);
 
         public static string Dob(string? value)
         {
@@ -54,7 +56,7 @@ namespace DomainModel.Common
             if (DateTime.TryParseExact(v, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
                 || DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out d))
                 return Dob(d);
-            return "**/**/****";
+            return "**-**-****";
         }
 
         // birthday lists need the day, not the year: 12 Apr ****

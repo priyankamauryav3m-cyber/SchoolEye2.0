@@ -418,6 +418,8 @@
     [Parameter] public bool ShowPopup { get; set; }
     // students selected on the calling page (View Registration / View Publish List)
     [Parameter] public List<MessageRecipient> Students { get; set; } = new();
+    // registration ids that were sent the message (the calling page colours their rows)
+    [Parameter] public EventCallback<List<long>> OnSent { get; set; }
 
     private SMSSentModel sentModel = new();
     private MessageType MessageBodys = MessageType.SMS;
@@ -569,7 +571,9 @@
         StateHasChanged();
         try
         {
-            var response = await httpService.Get<ApiResponse<SmsBalanceResult>>("SendSMS/GetSmsBalance");
+            await LoadSession();
+            var response = await httpService.Get<ApiResponse<SmsBalanceResult>>(
+                $"SendSMS/GetSmsBalance?groupCode={Uri.EscapeDataString(groupCode ?? "")}&branchCode={Uri.EscapeDataString(branchCode ?? "")}");
             SmsBalance = response != null && response.Success ? response.Data?.Balance : null;
             BalanceMessage = response?.Message ?? "Unable to load the SMS balance.";
         }
@@ -873,6 +877,9 @@
             await Alert.ShowSuccess(sent == rows.Count
                 ? "Message sent successfully."
                 : $"Message sent successfully to {sent} of {rows.Count} student(s).");
+
+            if (OnSent.HasDelegate)
+                await OnSent.InvokeAsync(rows.Where(x => x.Status == SendStatus.Sent).Select(x => (long)x.RegistrationId).Distinct().ToList());
         }
     }
 

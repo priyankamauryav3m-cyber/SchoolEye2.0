@@ -3,11 +3,20 @@
 @using MyApp.Common
 @using System.Text.Json
 @using ServerWebUI.Components.Pages.CommonPages
+@using Microsoft.AspNetCore.Components.QuickGrid
 @inject Shared.IHttpService httpService
+@inject IJSRuntime JS
 @inject SweetAlertService Alert
 @inject IWebHostEnvironment env
 @rendermode InteractiveServer
 <style>
+    .quickgrid thead th:last-child {
+    min-width: 75px;
+}
+.quickgrid thead th:nth-last-child(2)
+ {
+    min-width: 80px;
+}
     :root {
         --act-primary: #1E8FD3;
         --act-primary-dark: #146da3;
@@ -128,20 +137,164 @@
                 color: #fff;
             }
 
+    /* add / edit popup: inner scroll only */
+    .act-popup-body {
+        max-height: calc(100vh - 190px);
+        overflow-y: auto;
+    }
+
+    .act-perm {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+        .act-perm span {
+            font-size: 11px;
+            background: #eef4fa;
+            color: #35556f;
+            border-radius: 10px;
+            padding: 1px 8px;
+            white-space: nowrap;
+        }
+
 
 </style>
 <V3MAdminGuard PageName="Activity" OnAllowed="LoadModules">
 <div class="main-container">
     <div class="row m-0 main-row">
         <div class="col-12 p-1" id="main-header">
-            <PageHeading Tittle="Activity" />
+            <PageHeading Tittle="Activity">
+                <div class="form-box">
+                    <InputSelect @bind-Value="@search.ModuleId" @bind-Value:after="OnSearchModuleChanged" class="form-input" title="Module">
+                        <option value="0">-- All Modules --</option>
+                        @foreach (var m in modules)
+                        {
+                            <option value="@m.ModuleId">@m.MName</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <InputSelect @bind-Value="@search.FeatureId" class="form-input" title="Feature" disabled="@(search.ModuleId <= 0)">
+                        <option value="0">@(search.ModuleId <= 0 ? "-- Select Module first --" : "-- All Features --")</option>
+                        @foreach (var f in searchFeatures)
+                        {
+                            <option value="@f.FeatureId">@f.FeaturesName</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <input type="text" class="form-input" placeholder="Activity Name" maxlength="50" title="Activity Name"
+                           @bind="search.ActivityName" @onkeyup="OnSearchKeyUp" />
+                </div>
+                <div class="form-box">
+                    <InputSelect @bind-Value="@search.Valid" class="form-input" title="Status">
+                        <option value="1">Active</option>
+                        <option value="0">Deactive</option>
+                        <option value="-1">All</option>
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <button class="ui fade op-1 animated button form-btn" @onclick="SearchActivities" tabindex="0">
+                        <div class="visible content">Search</div>
+                        <div class="hidden content"><i class="bi bi-search"></i></div>
+                    </button>
+                </div>
+                <div class="form-box">
+                    <button class="ui fade op-1 animated button form-btn" @onclick="AddActivity">
+                        <div class="visible content justify-content-center">Add</div>
+                        <div class="hidden content"><i class="bi bi-plus-lg"></i></div>
+                    </button>
+                </div>
+            </PageHeading>
         </div>
 
         <div class="col-12 p-1">
             <div class="card">
-                <div class="card-body">
+                <div class="card-body table-card p-0 scrollbar-thin">
+                    <div class="quick-main">
+                        <div class="grid-box">
+                            <QuickGrid Items="@ActivityQuery" Class="table" Pagination="@pagination">
+                                <PropertyColumn Property="@(x => x.ModuleName)" Title="Module" Sortable="true" Align="Align.Left">
+                                    <ColumnOptions>
+                                        <div class="search-box">
+                                            <input type="search" @bind="moduleFilter" @bind:event="oninput" @bind:after="ResetPage" placeholder="Module...." />
+                                        </div>
+                                    </ColumnOptions>
+                                </PropertyColumn>
+                                <PropertyColumn Property="@(x => x.FeaturesName)" Title="Feature" Sortable="true" Align="Align.Left">
+                                    <ColumnOptions>
+                                        <div class="search-box">
+                                            <input type="search" @bind="featureFilter" @bind:event="oninput" @bind:after="ResetPage" placeholder="Feature...." />
+                                        </div>
+                                    </ColumnOptions>
+                                </PropertyColumn>
+                                <PropertyColumn Property="@(x => x.ActivityName)" Title="Activity Name" Sortable="true" Align="Align.Left">
+                                    <ColumnOptions>
+                                        <div class="search-box">
+                                            <input type="search" @bind="activityFilter" @bind:event="oninput" @bind:after="ResetPage" placeholder="Activity Name...." />
+                                        </div>
+                                    </ColumnOptions>
+                                </PropertyColumn>
+                                <PropertyColumn Property="@(x => x.URL)" Title="Page URL" Sortable="true" Align="Align.Left" />
+                                <TemplateColumn Title="Permissions" Align="Align.Left">
+                                    <div class="act-perm">
+                                        @foreach (var p in Permissions(context))
+                                        {
+                                            <span>@p</span>
+                                        }
+                                    </div>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Status" Align="Align.Center">
+                                    <span class="@(context.IsValid ? "activeClr" : "inactiveClr")">@(context.IsValid ? "Active" : "Deactive")</span>
+                                </TemplateColumn>
+                                <TemplateColumn Align="Align.Center" Title="Action">
+                                    <div class="action-btn-group">
+                                        @if (context.IsValid)
+                                        {
+                                            <button class="btn-icon-data edit-btn custom-tooltip" data-tooltip="Edit" @onclick="() => EditActivity(context)">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button disabled class="btn-icon-data edit-btn"><i class="bi bi-pencil-square"></i></button>
+                                        }
+                                        <label class="toggle-switch custom-tooltip" data-tooltip="@(context.IsValid ? "Inactive" : "Active")">
+                                            <input type="checkbox" checked="@context.IsValid" @onclick:preventDefault="true" @onclick="() => ChangeStatus(context)" />
+                                            <span class="slider"></span>
+                                        </label>
+                                    </div>
+                                </TemplateColumn>
+                            </QuickGrid>
+                        </div>
+                        <div class="footer-pagination">
+                            <div class="d-flex align-items-center">
+                                <div class="welcome-text w-100">
+                                    <Paginator State="@pagination" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- Add / Edit popup ---------- *@
+@if (ShowPopup)
+{
+<div class="custom-modal row m-0 align-items-center">
+    <div class="col-12 col-xl-10 mx-auto">
+        <div class="modal-content clearfix main-popup">
+            <div class="head-btn">
+                <h5 class="modal-title">@(model.ActivityId > 0 ? "Edit Activity" : "Add New Activity")</h5>
+                <button data-access="Close" type="button" @onclick="ClosePopup" class="close"><span aria-hidden="true">&times;</span></button>
+            </div>
                     <EditForm Model="@model" OnValidSubmit="SaveActivity" FormName="activity-form">
                         <DataAnnotationsValidator />
+                        <div class="modal-body act-popup-body">
                         <div class="row m-0 form-row">
 
                             @* ---------- Row 1 ---------- *@
@@ -298,18 +451,33 @@
                                 </div>
                             </div>
                         </div>
+                        </div>
 
                         <div class="modal-footer">
                             <div class="form-group btn-gr">
-                                <SaveUpdateButton Id="0" Text="Reset" OnClickCancel="ResetForm" />
+                                <SaveUpdateButton Id="model.ActivityId" OnClickCancel="ClosePopup" />
                             </div>
                         </div>
                     </EditForm>
-                </div>
-            </div>
         </div>
     </div>
 </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
 
 @* ---------- Icon picker popup ---------- *@
 @if (ShowIconPicker)
@@ -376,6 +544,43 @@
     private bool IsSaving;
     private bool displayNameTouched;
 
+    // grid
+    private List<ActivityListItem> activities = new();
+    private List<SuperAdminFeatures> searchFeatures = new();
+    private ActivityListSearch search = new();
+    private PaginationState pagination = new() { ItemsPerPage = 15 };
+    private bool IsLoading;
+    private bool ShowPopup;
+    private string oldModel = "";
+
+    // grid column search (Feature / Activity Name)
+    private string? moduleFilter;
+    private string? featureFilter;
+    private string? activityFilter;
+    private IQueryable<ActivityListItem> ActivityQuery => activities.AsQueryable()
+        .Where(x => string.IsNullOrWhiteSpace(moduleFilter)
+                    || (x.ModuleName != null && x.ModuleName.Contains(moduleFilter.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+        .Where(x => string.IsNullOrWhiteSpace(featureFilter)
+                    || (x.FeaturesName != null && x.FeaturesName.Contains(featureFilter.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+        .Where(x => string.IsNullOrWhiteSpace(activityFilter)
+                    || (x.ActivityName != null && x.ActivityName.Contains(activityFilter.Trim(), StringComparison.CurrentCultureIgnoreCase))
+                    || (x.DisplayName != null && x.DisplayName.Contains(activityFilter.Trim(), StringComparison.CurrentCultureIgnoreCase)));
+
+    // a new search text starts from the first page
+    private Task ResetPage() => pagination.SetCurrentPageIndexAsync(0);
+
+    private static IEnumerable<string> Permissions(ActivityListItem a)
+    {
+        if (a.IsAdd) yield return "Add";
+        if (a.IsModifiy) yield return "Modify";
+        if (a.IsPrint) yield return "Print";
+        if (a.IsExportToExcel) yield return "Export";
+        if (a.IsPII) yield return "PII";
+        if (a.Action1) yield return a.Action1Desc ?? "Action 1";
+        if (a.Action2) yield return a.Action2Desc ?? "Action 2";
+        if (a.Action3) yield return a.Action3Desc ?? "Action 3";
+    }
+
     // icon picker
     private static List<string>? iconCache;
     private List<string> allIcons = new();
@@ -411,7 +616,172 @@
         {
             await Alert.ShowError($"Unable to load modules: {ex.Message}");
         }
-        StateHasChanged();
+        await SearchActivities();
+    }
+
+    // ---------------- Grid ----------------
+
+    private async Task OnSearchModuleChanged()
+    {
+        search.FeatureId = 0;
+        searchFeatures = new();
+        if (search.ModuleId <= 0) return;
+        try
+        {
+            searchFeatures = (await httpService.Get<List<SuperAdminFeatures>>($"SuperAdminModule/GetByModule/{search.ModuleId}") ?? new())
+                .OrderBy(f => f.DisplayOrder)
+                .ToList();
+        }
+        catch
+        {
+            searchFeatures = new();
+        }
+    }
+
+    private async Task OnSearchKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SearchActivities();
+    }
+
+    private async Task SearchActivities()
+    {
+        try
+        {
+            IsLoading = true;
+            StateHasChanged();
+            var request = new ActivityListSearch
+            {
+                ModuleId = search.ModuleId,
+                FeatureId = search.FeatureId,
+                ActivityName = search.ActivityName?.Trim(),
+                Valid = search.Valid
+            };
+            var response = await httpService.Post<ApiResponse<List<ActivityListItem>>>("SuperAdminModule/GetMstActivityList", request);
+            if (response == null || !response.Success)
+                throw new InvalidOperationException(response?.Message ?? "Unable to load the activities.");
+            activities = response.Data ?? new();
+            await pagination.SetCurrentPageIndexAsync(0);
+        }
+        catch (Exception ex)
+        {
+            activities = new();
+            await Alert.ShowError(ex.Message);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddActivity()
+    {
+        // start from the module / feature of the filter
+        model = new ActivityCreateRequest { ModuleId = search.ModuleId };
+        features = new();
+        existingActivityCount = 0;
+        displayNameTouched = false;
+        oldModel = "";
+        if (model.ModuleId > 0)
+        {
+            await LoadFeatures();
+            if (search.FeatureId > 0 && features.Any(f => f.FeatureId == search.FeatureId))
+            {
+                model.FeatureId = search.FeatureId;
+                await OnFeatureChanged();
+            }
+        }
+        ShowPopup = true;
+    }
+
+    private async Task EditActivity(ActivityListItem item)
+    {
+        model = new ActivityCreateRequest
+        {
+            ActivityId = item.ActivityId,
+            ModuleId = item.ModuleId,
+            FeatureId = item.FeatureId,
+            ActivityName = item.ActivityName,
+            DisplayName = item.DisplayName,
+            DisplayOrder = item.DisplayOrder is >= 1 and <= 9999 ? item.DisplayOrder : 1,
+            IsValid = item.IsValid,
+            URL = item.URL,
+            ModuleLebal = item.ModuleLebal,
+            LabelIcon = item.LabelIcon,
+            IsAdd = item.IsAdd,
+            IsModifiy = item.IsModifiy,
+            IsPrint = item.IsPrint,
+            IsExportToExcel = item.IsExportToExcel,
+            IsPII = item.IsPII,
+            Action1 = item.Action1,
+            Action1Desc = item.Action1Desc,
+            Action2 = item.Action2,
+            Action2Desc = item.Action2Desc,
+            Action3 = item.Action3,
+            Action3Desc = item.Action3Desc
+        };
+        displayNameTouched = true;
+        existingActivityCount = 0;
+        await LoadFeatures();
+        oldModel = CommonMethod.CreateSnapshot(model);
+        ShowPopup = true;
+    }
+
+    private void ClosePopup()
+    {
+        ShowPopup = false;
+        ResetForm();
+    }
+
+    private async Task ChangeStatus(ActivityListItem item)
+    {
+        try
+        {
+            bool isActivate = !item.IsValid;
+            bool isConfirmed = await JS.InvokeAsync<bool>(isActivate ? "showActiveConfirm" : "showDeleteConfirm");
+            if (!isConfirmed)
+                return;
+
+            var response = await httpService.Post<ApiResponse<object>>("SuperAdminModule/ActiveDeactiveMstActivity",
+                new ActivityStatusRequest { ActivityId = item.ActivityId, IsValid = isActivate });
+            if (response != null && response.Success)
+            {
+                if (isActivate)
+                    await Alert.ShowActive(response.Message ?? "Activity activated successfully.");
+                else
+                    await Alert.ShowDeactive(response.Message ?? "Activity deactivated successfully.");
+                await SearchActivities();
+            }
+            else
+            {
+                await Alert.ShowCustomAlert(response?.Message ?? "Status could not be changed.");
+            }
+        }
+        catch (Exception ex)
+        {
+            await Alert.ShowWarning(ex.Message);
+        }
+        finally
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadFeatures()
+    {
+        features = new();
+        if (model.ModuleId <= 0) return;
+        try
+        {
+            features = (await httpService.Get<List<SuperAdminFeatures>>($"SuperAdminModule/GetByModule/{model.ModuleId}") ?? new())
+                .OrderBy(f => f.DisplayOrder)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            await Alert.ShowError($"Unable to load features: {ex.Message}");
+        }
     }
 
     // module changed -> load its features
@@ -476,19 +846,46 @@
         try
         {
             IsSaving = true;
+
+            if (model.ActivityId > 0)
+            {
+                // edit
+                if (!CommonMethod.IsEdited(model, oldModel))
+                {
+                    await Alert.ShowWarning("No changes detected.");
+                    return;
+                }
+                ShowPopup = false;
+                var isConfirmed = await JS.InvokeAsync<bool>("showUpdateConfirm");
+                if (!isConfirmed)
+                {
+                    ShowPopup = true;
+                    return;
+                }
+
+                var update = await httpService.Post<ApiResponse<int>>("SuperAdminModule/UpdateMstActivityList", model);
+                if (update != null && update.Success && update.Data == 2)
+                {
+                    await Alert.ShowUpdate(update.Message ?? "Activity updated successfully.");
+                    ResetForm();
+                    await SearchActivities();
+                }
+                else
+                {
+                    await Alert.ShowWarning(update?.Message ?? "Activity could not be updated.");
+                    ShowPopup = true;
+                }
+                return;
+            }
+
             var response = await httpService.Post<ApiResponse<int>>("SuperAdminModule/InsertMstActivityListNew", model);
 
             if (response != null && response.Success && response.Data == 1)
             {
+                ShowPopup = false;
                 await Alert.ShowSuccess(response.Message ?? "Activity added successfully.");
-
-                // keep module / feature for the next entry
-                var moduleId = model.ModuleId;
-                var featureId = model.FeatureId;
-                var nextOrder = Math.Min(9999, model.DisplayOrder + 1);
-                model = new ActivityCreateRequest { ModuleId = moduleId, FeatureId = featureId, DisplayOrder = nextOrder };
-                existingActivityCount++;
-                displayNameTouched = false;
+                ResetForm();
+                await SearchActivities();
             }
             else
             {
@@ -499,6 +896,8 @@
         {
             // HttpService throws with the API's safe message (duplicate name, validation, ...)
             await Alert.ShowWarning(ex.Message);
+            // keep the popup open to correct the entry
+            ShowPopup = true;
         }
         finally
         {

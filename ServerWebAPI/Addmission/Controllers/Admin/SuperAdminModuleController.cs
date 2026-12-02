@@ -364,6 +364,76 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }
         }
 
+        // Activity page grid: module / feature (0 = all) + name + status (1 / 0 / -1 all)
+        [V3MAdminOnly]
+        [HttpPost("GetMstActivityList")]
+        public async Task<IActionResult> GetMstActivityList([FromBody] ActivityListSearch search)
+        {
+            if (search == null)
+                return BadRequest(ApiResponse<List<ActivityListItem>>.Fail("Invalid search."));
+            try
+            {
+                var data = (await _repo.GetMstActivityList(search)).ToList();
+                return Ok(ApiResponse<List<ActivityListItem>>.Ok(data, "Data fetched successfully."));
+            }
+            catch (Exception)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<List<ActivityListItem>>.Fail("An error occurred while loading the activities."));
+            }
+        }
+
+        // Activity page: edit (ActivityId > 0); returns 2 in Data when updated
+        [V3MAdminOnly]
+        [HttpPost("UpdateMstActivityList")]
+        [ApiResponseValidation]
+        public async Task<IActionResult> UpdateMstActivityList([FromBody] ActivityCreateRequest activity)
+        {
+            if (activity == null || activity.ActivityId <= 0)
+                return BadRequest(ApiResponse<string>.Fail("Invalid activity data."));
+
+            try
+            {
+                int result = await _repo.UpdateMstActivityList(activity);
+                return result switch
+                {
+                    2 => Ok(ApiResponse<int>.Ok(2, "Activity updated successfully.")),
+                    0 => Conflict(ApiResponse<string>.Fail("This activity name is already active in the selected feature.")),
+                    -1 => NotFound(ApiResponse<string>.Fail("Activity was not found.")),
+                    -2 => BadRequest(ApiResponse<string>.Fail("Selected feature was not found.")),
+                    _ => StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<string>.Fail("Activity could not be updated."))
+                };
+            }
+            catch (Exception)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<string>.Fail("Something went wrong."));
+            }
+        }
+
+        // Activity page: IsValid true = activate, false = deactivate
+        [V3MAdminOnly]
+        [HttpPost("ActiveDeactiveMstActivity")]
+        public async Task<IActionResult> ActiveDeactiveMstActivity([FromBody] ActivityStatusRequest request)
+        {
+            if (request == null || request.ActivityId <= 0)
+                return BadRequest(ApiResponse<object>.Fail("Invalid activity."));
+
+            try
+            {
+                var result = await _repo.ActiveDeactiveMstActivity(request);
+                return result switch
+                {
+                    1 => Ok(new ApiResponse<object> { Success = true, Code = 1, Status = 200, Message = request.IsValid ? "Activity activated successfully." : "Activity deactivated successfully." }),
+                    -4 => Ok(new ApiResponse<object> { Success = false, Code = -4, Status = 409, Message = "The same activity name is already active in this feature. Deactivate that one first." }),
+                    _ => Ok(new ApiResponse<object> { Success = false, Code = -1, Status = 404, Message = "Activity was not found." })
+                };
+            }
+            catch (Exception)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<object>.Fail("An error occurred while changing the status."));
+            }
+        }
+
         [HttpGet("GetActivity/{FeatureId}")]
         public async Task<IActionResult> GetAddActivity(int FeatureId)
         {

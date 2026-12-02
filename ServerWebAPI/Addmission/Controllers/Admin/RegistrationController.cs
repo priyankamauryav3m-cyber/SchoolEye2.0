@@ -51,6 +51,24 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }   
         }
 
+        // View Registration: registration ids of the session that were sent a message (row colour)
+        [HttpPost("GetMessageSentRegistrations")]
+        public async Task<IActionResult> GetMessageSentRegistrations([FromBody] RegistrationSearchDto search)
+        {
+            if (search == null || string.IsNullOrWhiteSpace(search.GroupCode) || string.IsNullOrWhiteSpace(search.BranchCode) || search.SessionId <= 0)
+                return BadRequest(ApiResponse<List<long>>.Fail("Group / branch / session not found."));
+            try
+            {
+                var data = (await _service.GetMessageSentRegistrationIds(search.GroupCode, search.BranchCode, search.SessionId)).ToList();
+                return Ok(ApiResponse<List<long>>.Ok(data, "Data fetched successfully."));
+            }
+            catch (Exception)
+            {
+                return StatusCode(500, ApiResponse<List<long>>.Fail(_localizer["Error"]));
+            }
+        }
+
+        [ActivityLog("REGISTRATION_ADDED", "New Registration", ActivityLogEntity.Registration)]
         [HttpPost("AddRegistration")]
         public async Task<IActionResult> StudentRegistration([FromBody] RegistrationModal res)
         {
@@ -560,6 +578,7 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                 });
             }
         }
+        [ActivityLog("REGISTRATION_CANCELLED", "Registration Cancelled", ActivityLogEntity.Registration, SuccessStatus = ActivityLogStatus.Rejected)]
         [HttpPost("RegistrationCancel")]
         public async Task<IActionResult> Registratiocancel([FromBody] RegistrationStatus online)
         {
@@ -833,6 +852,7 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                     });
             }
         }
+        [ActivityLog("ADMISSION_CONFIRMED", "New Admission Confirmed", ActivityLogEntity.Registration)]
         [HttpPost("AdmitChild")]
         public async Task<IActionResult> AdmitChild( [FromBody] AdmitChildRequest request)
         {

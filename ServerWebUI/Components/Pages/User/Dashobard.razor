@@ -24,6 +24,7 @@
 @inject IJSRuntime JS
 @inject MenuState MenuState
 @inject CommonMethod EnquiryState
+@implements IDisposable
 <style>
     .stat-spark {
         width: 100%;
@@ -38,10 +39,7 @@
         color: #64748b
     }
 
-    .quickgrid[theme="default"] > tbody > tr > td {
-        border: none;
-    }
-
+  
     .quickgrid tbody, td, tfoot, th, thead, tr {
         border-style: solid;
         border-width: 0;
@@ -489,7 +487,7 @@
             </div>
 
             <!-- Recent Activity -->
-            <div class="card-custom">
+            <div class="card-custom h-auto">
                 <div class="card-header-custom">
                     <div>
                         <h3 class="card-title-custom">Recent Activity</h3>
@@ -497,87 +495,49 @@
                     </div>
                     <a href="#" class="view-link">View full activity →</a>
                 </div>
-                <div class="table-responsive">
-                    <table class="activity-table">
-                        <thead>
-                            <tr>
-                                <th>Time</th>
-                                <th>Activity</th>
-                                <th>Student / Reference</th>
-                                <th>Class / Category</th>
-                                <th>Performed By</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody id="activityBody">
-                            <tr>
-                                <td>Today, 10:15 AM</td>
-                                <td>
+                @if (activityLoading && recentActivities.Count == 0)
+                {
+                    <div class="text-center text-muted py-3">Loading recent activity...</div>
+                }
+                else if (recentActivities.Count == 0)
+                {
+                    <div class="text-center text-muted py-3">No activity yet. Fee, receipt, invoice, message and admission actions will show here.</div>
+                }
+                else
+                {
+                    <div class="quick-main">
+                        <div class="grid-box">
+                            <QuickGrid Items="@recentActivities.AsQueryable()" Class="table">
+                                <TemplateColumn Title="Time" Align="Align.Left">
+                                    <span style="white-space:nowrap;">@ActivityTime(context.CreatedOn)</span>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Activity" Align="Align.Left">
+                                    @{ var look = ActivityLook(context); }
                                     <div class="act-cell">
-                                        <div class="act-icon green"><i class="fas fa-check"></i></div>New Admission Confirmed
+                                        <div class="act-icon @look.Color"><i class="@look.Icon"></i></div>@context.Title
                                     </div>
-                                </td>
-                                <td>Aarav Sharma</td>
-                                <td>Grade 6 - A</td>
-                                <td>Rohit Verma</td>
-                                <td><span class="status-badge completed">Completed</span></td>
-                            </tr>
-                            <tr>
-                                <td>Today, 09:42 AM</td>
-                                <td>
-                                    <div class="act-cell">
-                                        <div class="act-icon blue"><i class="fas fa-rupee-sign"></i></div>Fee Receipt Created
-                                    </div>
-                                </td>
-                                <td>Diya Patel</td>
-                                <td>Grade 5 - B</td>
-                                <td>Priya Singh</td>
-                                <td><span class="status-badge completed">Completed</span></td>
-                            </tr>
-                            <tr>
-                                <td>Today, 09:10 AM</td>
-                                <td>
-                                    <div class="act-cell">
-                                        <div class="act-icon orange"><i class="fas fa-envelope"></i></div>Fee Reminder Sent
-                                    </div>
-                                </td>
-                                <td>Via Email to 32 Parents</td>
-                                <td>Multiple Classes</td>
-                                <td>System</td>
-                                <td><span class="status-badge in-progress">In Progress</span></td>
-                            </tr>
-                            <tr>
-                                <td>Yesterday, 05:30 PM</td>
-                                <td>
-                                    <div class="act-cell">
-                                        <div class="act-icon red"><i class="fas fa-times"></i></div>Application Rejected
-                                    </div>
-                                </td>
-                                <td>Vivaan Mehta</td>
-                                <td>Grade 4 - A</td>
-                                <td>Admin User</td>
-                                <td><span class="status-badge rejected">Rejected</span></td>
-                            </tr>
-                            <tr>
-                                <td>Yesterday, 03:22 PM</td>
-                                <td>
-                                    <div class="act-cell">
-                                        <div class="act-icon purple"><i class="fas fa-file-alt"></i></div>Document Verified
-                                    </div>
-                                </td>
-                                <td>Myra Iyer</td>
-                                <td>Grade 7 - C</td>
-                                <td>Sneha Joshi</td>
-                                <td><span class="status-badge completed">Completed</span></td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Student / Reference" Align="Align.Left">
+                                    @(string.IsNullOrWhiteSpace(context.Reference) ? "-" : context.Reference)
+                                </TemplateColumn>
+                                <TemplateColumn Title="Class / Category" Align="Align.Left">
+                                    @(string.IsNullOrWhiteSpace(context.ClassName) ? "-" : context.ClassName)
+                                </TemplateColumn>
+                                <TemplateColumn Title="Performed By" Align="Align.Left">
+                                    @context.PerformedBy
+                                </TemplateColumn>
+                                <TemplateColumn Title="Status" Align="Align.Center" Class="text-center">
+                                    <span class="status-badge @StatusClass(context.Status)">@StatusText(context.Status)</span>
+                                </TemplateColumn>
+                            </QuickGrid>
+                        </div>
+                    </div>
+                }
                 <div class="act-footer">
                     <div>
-                        <i class="fas fa-info-circle"></i> Showing latest 5 activities. Go to <a href="#">Activity Log</a> for
-                        more details.
+                        <i class="fas fa-info-circle"></i> Showing latest @ActivityTop activities. Updates every minute.
                     </div>
+                    <a href="javascript:void(0)" class="view-link" @onclick="LoadRecentActivity"><i class="fas fa-sync-alt"></i> Refresh</a>
                 </div>
             </div>
         </div>
@@ -811,9 +771,93 @@
         BuildCharts();
         await GetAdmissionPipelineConfirmetion();
         await GetCollectionFeehead();
+        await LoadRecentActivity();
+        StartActivityRefresh();
 
         StateHasChanged();
     }
+
+    // ---------------- Recent Activity (ActivityLog) ----------------
+    private const int ActivityTop = 10;
+    private List<ActivityLogItem> recentActivities = new();
+    private bool activityLoading = true;
+    private System.Threading.Timer? activityTimer;
+
+    private async Task LoadRecentActivity()
+    {
+        if (string.IsNullOrWhiteSpace(groupcode) || string.IsNullOrWhiteSpace(branchcode))
+        {
+            activityLoading = false;
+            return;
+        }
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<ActivityLogItem>>>("ActivityLog/GetRecent",
+                new ActivityLogRecentRequest { GroupCode = groupcode, BranchCode = branchcode, Top = ActivityTop });
+            if (response != null && response.Success)
+                recentActivities = response.Data ?? new();
+        }
+        catch
+        {
+            // the card keeps the last list
+        }
+        finally
+        {
+            activityLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // new actions of other users show without reloading the page
+    private void StartActivityRefresh()
+    {
+        activityTimer?.Dispose();
+        activityTimer = new System.Threading.Timer(_ => InvokeAsync(LoadRecentActivity), null,
+            TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    public void Dispose() => activityTimer?.Dispose();
+
+    private static string ActivityTime(DateTime when)
+    {
+        var day = when.Date == DateTime.Today ? "Today"
+                : when.Date == DateTime.Today.AddDays(-1) ? "Yesterday"
+                : when.ToString("dd MMM yyyy");
+        return $"{day}, {when:hh:mm tt}";
+    }
+
+    // icon + colour of the row by the kind of action
+    private static (string Icon, string Color) ActivityLook(ActivityLogItem act)
+    {
+        var type = act.ActivityType ?? "";
+        if (string.Equals(act.Status, ActivityLogStatus.Failed, StringComparison.OrdinalIgnoreCase))
+            return ("fas fa-exclamation-triangle", "red");
+        return type switch
+        {
+            "FEE_PAID" or "MISC_FEE_PAID" or "SUMMER_PAYMENT" => ("fas fa-rupee-sign", "blue"),
+            "RECEIPT_CANCELLED" or "INVOICE_CANCELLED" or "REGISTRATION_CANCELLED" => ("fas fa-times", "red"),
+            "RECEIPT_EDITED" => ("fas fa-pen", "orange"),
+            "INVOICE_GENERATED" => ("fas fa-file-invoice", "purple"),
+            "MESSAGE_SENT" => ("fas fa-envelope", "orange"),
+            "ADMISSION_CONFIRMED" => ("fas fa-check", "green"),
+            "REGISTRATION_ADDED" or "SUMMER_REGISTRATION" => ("fas fa-user-plus", "purple"),
+            _ => ("fas fa-bolt", "blue")
+        };
+    }
+
+    private static string StatusClass(string? status) => status switch
+    {
+        ActivityLogStatus.Completed => "completed",
+        ActivityLogStatus.InProgress => "in-progress",
+        _ => "rejected"   // Failed / Rejected / Cancelled
+    };
+
+    private static string StatusText(string? status) => status switch
+    {
+        ActivityLogStatus.InProgress => "In Progress",
+        null or "" => "-",
+        _ => status
+    };
     private async Task GetCollectionFeehead()
     {
         searchAnyRequest.GroupCode = groupcode;
