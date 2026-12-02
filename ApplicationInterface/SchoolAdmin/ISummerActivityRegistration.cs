@@ -23,15 +23,12 @@ namespace ApplicationInterface.SchoolAdmin
         // 1 paid (Receipt set), -1 order not found, -2 already paid, -3 order expired, -4 test payment off, -99 error
         Task<(int Code, SummerActivityPaymentReceipt? Receipt)> CompleteTestPaymentAsync(SummerActivityPayRequest request);
 
-        // PhonePe: new order + PhonePe pay page. 1 ok (RedirectUrl), 2 already paid, -1 not found,
-        // -3 no fee, -4 PhonePe not set up for the branch, -5 PhonePe did not create the order, -99 error
+        Task<(int Code, string? Key)> GetPaymentKeyAsync(SummerActivityPaymentLinkRequest request);
+
         Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(string key);
 
-        // PhonePe return page: verifies the order with PhonePe (server to server) and saves it when paid.
-        // 1 checked (Result set), -1 order / registration not found, -4 PhonePe not set up, -5 PhonePe not reachable
         Task<(int Code, SummerActivityGatewayResult? Result)> VerifyGatewayPaymentAsync(SummerActivityGatewayRequest request);
 
-        // PhonePe webhook (body as received): false = not a valid PhonePe call (401)
-        Task<bool> HandlePhonePeWebhookAsync(string? authorization, string body);
+        Task<bool> HandleGatewayWebhookAsync(string gatewayName, string? authorization, string body);
     }
 }

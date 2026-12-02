@@ -1,0 +1,445 @@
+@page "/pay-optional-fee"
+@layout Layout.LoginLayout
+@using DomainModel.OnlinePayment
+@using MyApp.Common
+@using System.Globalization
+@inject Shared.IHttpService httpService
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Optional Activity Fee</PageTitle>
+
+<div class="opf-page">
+    <header class="opf-topbar">
+        <div class="opf-topbar-in">
+            <div class="opf-brand">
+                <span class="opf-brand-mark"><img src="images/v3m-favicon.png" alt="School logo" /></span>
+                <div>
+                    <strong>@SchoolName</strong>
+                    <small>STUDENT PAYMENT PORTAL</small>
+                </div>
+            </div>
+            <div class="opf-help">
+                <span>Need help with your payment?</span>
+                @if (!string.IsNullOrWhiteSpace(info?.School.Phone))
+                {
+                    <b>Call @info.School.Phone</b>
+                }
+                else
+                {
+                    <b>Contact the school accounts office</b>
+                }
+            </div>
+        </div>
+    </header>
+
+    <main class="opf-main">
+        @if (state == PageState.Loading || state == PageState.Verifying)
+        {
+            <div class="opf-card opf-center">
+                <div class="opf-spinner"></div>
+                @if (state == PageState.Verifying)
+                {
+                    <h2>Confirming your payment</h2>
+                    <p class="opf-muted">Checking the payment with the bank. Please do not refresh or close this page.</p>
+                }
+                else
+                {
+                    <p class="opf-muted mb-0">Loading fee details...</p>
+                }
+            </div>
+        }
+        else if (state == PageState.Error)
+        {
+            <div class="opf-card opf-center">
+                <div class="opf-state err"><i class="bi bi-exclamation-octagon"></i></div>
+                <h2>@errorTitle</h2>
+                <p class="opf-muted">@errorMessage</p>
+                <div class="opf-actions">
+                    @if (canReload)
+                    {
+                        <button type="button" class="opf-btn ghost" @onclick="ReloadFees"><i class="bi bi-arrow-clockwise"></i> Back to Fee Details</button>
+                    }
+                    <button type="button" class="opf-btn" @onclick="LoginAgain"><i class="bi bi-box-arrow-in-right"></i> Login Again</button>
+                </div>
+            </div>
+        }
+        else if (state == PageState.Pending)
+        {
+            <div class="opf-card opf-center">
+                <div class="opf-state warn"><i class="bi bi-hourglass-split"></i></div>
+                <h2>Payment Pending</h2>
+                <p class="opf-muted">Your bank has not confirmed the payment yet. This usually takes a few seconds.<br />If money is deducted, it will be updated automatically. Please do not pay again.</p>
+                <div class="opf-actions">
+                    <button type="button" class="opf-btn" @onclick="VerifyAsync"><i class="bi bi-arrow-repeat"></i> Check Again</button>
+                </div>
+            </div>
+        }
+        else if (state == PageState.Success && receipt != null)
+        {
+            <div class="opf-card opf-receipt" id="opf-receipt">
+                <div class="opf-receipt-head">
+                    <div class="opf-tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" /><path d="M14 27l8 8 16-17" /></svg></div>
+                    <h2>Payment Successful</h2>
+                    <div class="opf-receipt-amt">@Money(receipt.Amount)</div>
+                    <p>Paid to <b>@(receipt.SchoolName ?? SchoolName)</b></p>
+                </div>
+                <div class="opf-rc-grid">
+                    <div><small>Student Name</small><strong>@receipt.StudentName</strong></div>
+                    <div><small>Admission No.</small><strong>@receipt.AdmissionNo</strong></div>
+                    <div><small>Class / Section</small><strong>@receipt.ClassSection</strong></div>
+                    <div><small>Order ID</small><strong>@receipt.OrderId</strong></div>
+                    <div><small>Transaction ID</small><strong>@(receipt.TransactionId ?? "-")</strong></div>
+                    <div><small>UTR / Bank Ref. No.</small><strong>@(string.IsNullOrWhiteSpace(receipt.UtrNo) ? "-" : receipt.UtrNo)</strong></div>
+                    <div><small>Payment Mode</small><strong>@(receipt.PaymentMode ?? "-")</strong></div>
+                    <div><small>Paid On</small><strong>@receipt.PaidOn?.ToString("dd MMM yyyy, hh:mm tt", CultureInfo.InvariantCulture)</strong></div>
+                </div>
+                <table class="opf-rc-table">
+                    <thead><tr><th>Fee Head</th><th>Activity</th><th class="text-end">Amount</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in receipt.Items)
+                        {
+                            <tr><td>@item.FeeHeadName</td><td>@item.ActivityGroupName</td><td class="text-end">@Money(item.Amount)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><td colspan="2">Total</td><td class="text-end">@Money(receipt.Amount)</td></tr></tfoot>
+                </table>
+                <div class="opf-receipt-foot">
+                    <span class="opf-saved"><i class="bi bi-shield-fill-check"></i> Your fee has been received and saved with the school.</span>
+                    <div class="opf-actions">
+                        <button type="button" class="opf-btn ghost" @onclick="PrintReceipt"><i class="bi bi-printer"></i> Print Receipt</button>
+                        <button type="button" class="opf-btn" @onclick="ReloadFees"><i class="bi bi-check2-circle"></i> Done</button>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (info != null)
+        {
+            <section class="opf-card opf-fee">
+                <div class="opf-fee-head">
+                    <div class="opf-fee-title">
+                        <span class="opf-fee-ico"><i class="bi bi-receipt-cutoff"></i></span>
+                        <div>
+                            <h1>Optional Activity Fee</h1>
+                            <small>Select the fee heads you want to pay</small>
+                        </div>
+                    </div>
+                    <span class="opf-count">@UnpaidHeads.Count() of @info.Heads.Count due</span>
+                </div>
+
+                <div class="opf-stu">
+                    <div class="opf-stu-id">
+                        <span class="opf-avatar">@Initials(info.Student.StudentName)</span>
+                        <div>
+                            <strong>@Text(info.Student.StudentName)</strong>
+                            <small>Adm. No. @Text(info.Student.AdmissionNo)</small>
+                        </div>
+                    </div>
+                    <dl class="opf-dl">
+                        <div><dt>Class / Section</dt><dd>@Text(info.Student.ClassSection)</dd></div>
+                        <div><dt>Session</dt><dd>@Text(info.Student.SessionName)</dd></div>
+                        <div><dt>Father / Guardian</dt><dd>@Text(info.Student.FatherName)</dd></div>
+                        <div><dt>Contact No.</dt><dd>@Text(info.Student.ContactNo)</dd></div>
+                        <div class="opf-dl-wide"><dt>Email</dt><dd>@Text(info.Student.Email)</dd></div>
+                    </dl>
+                </div>
+                @if (info.Heads.Count == 0)
+                {
+                    <div class="opf-empty">
+                        <i class="bi bi-calendar-x"></i>
+                        <p>No optional fee is available for this student right now.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="opf-gridwrap">
+                        <table class="opf-tbl">
+                            <thead>
+                                <tr>
+                                    <th class="opf-c-chk">
+                                        <input type="checkbox" checked="@AllSelected" disabled="@(!UnpaidHeads.Any() || paying)"
+                                               @onchange="ToggleAll" title="Select all" />
+                                    </th>
+                                    <th>Fee Head</th>
+                                    <th>Activity</th>
+                                    <th>Last Date</th>
+                                    <th class="text-end">Amount</th>
+                                    <th class="text-center">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var head in info.Heads)
+                                {
+                                    var locked = head.IsFeePaid || head.IsExpired;
+                                    var isSelected = selected.Contains(head.ActGroupFeeHeadID);
+                                    <tr class="@(isSelected ? "on" : "") @(locked ? "locked" : "")" @onclick="() => Toggle(head)">
+                                        <td class="opf-c-chk">
+                                            <input type="checkbox" checked="@(head.IsFeePaid || isSelected)" disabled="@(locked || paying)"
+                                                   @onclick:stopPropagation="true" @onchange="() => Toggle(head)" />
+                                        </td>
+                                        <td class="opf-c-head">@head.FeeHeadName</td>
+                                        <td class="opf-c-act">@head.ActivityGroupName</td>
+                                        <td class="opf-c-date">@(head.TillDate?.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) ?? "-")</td>
+                                        <td class="opf-c-amt">@Money(head.Amount)</td>
+                                        <td class="text-center">
+                                            <span class="opf-pill @(head.IsFeePaid ? "paid" : head.IsExpired ? "closed" : "due")">
+                                                @(head.IsFeePaid ? "Paid" : head.IsExpired ? "Closed" : "Unpaid")
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (payError != null)
+                {
+                    <div class="opf-alert"><i class="bi bi-exclamation-circle"></i> @payError</div>
+                }
+                else if (!info.IsOnlinePaymentAvailable && UnpaidHeads.Any())
+                {
+                    <div class="opf-alert warn"><i class="bi bi-info-circle"></i> Online payment is not available yet. Please contact the school.</div>
+                }
+
+                <div class="opf-paybar">
+                    <div class="opf-sum">
+                        <small>Total payable · @selected.Count @(selected.Count == 1 ? "head" : "heads") selected</small>
+                        <strong>@Money(Total)</strong>
+                    </div>
+                    <div class="opf-paybar-r">
+                        <span><i class="bi bi-lock-fill"></i> UPI, card or net banking on next screen</span>
+                        <button type="button" class="opf-pay" @onclick="StartPaymentAsync"
+                                disabled="@(paying || selected.Count == 0 || !info.IsOnlinePaymentAvailable)">
+                            @if (paying)
+                            {
+                                <span class="spinner-border spinner-border-sm"></span> <span>Opening payment page...</span>
+                            }
+                            else
+                            {
+                                <span>Proceed to Pay</span> <i class="bi bi-arrow-right"></i>
+                            }
+                        </button>
+                    </div>
+                </div>
+            </section>
+        }
+    </main>
+
+    <footer class="opf-footer">© @DateTime.Now.Year <b>@SchoolName</b> · Powered by <img src="images/logo.png" alt="V3M" /></footer>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "key")]
+    public string? Key { get; set; }
+
+    [SupplyParameterFromQuery(Name = "order")]
+    public string? Order { get; set; }
+
+    private enum PageState { Loading, Ready, Verifying, Pending, Success, Error }
+    private const string FallbackSchoolName = "V3M International School";
+    private const string SchoolKeyStorage = "OptionalFeeSchoolKey";
+
+    private PageState state = PageState.Loading;
+    private OptionalFeeInfo? info;
+    private OptionalFeeReceipt? receipt;
+    private readonly HashSet<int> selected = new();
+    private string errorTitle = "Something went wrong";
+    private string? errorMessage, payError;
+    private bool loaded, paying, canReload;
+
+    private string SchoolName => receipt?.SchoolName ?? (string.IsNullOrWhiteSpace(info?.School.SchoolName) ? FallbackSchoolName : info.School.SchoolName);
+    private IEnumerable<OptionalFeeHead> UnpaidHeads => info?.Heads.Where(x => !x.IsFeePaid && !x.IsExpired) ?? Enumerable.Empty<OptionalFeeHead>();
+    private bool AllSelected => UnpaidHeads.Any() && UnpaidHeads.All(x => selected.Contains(x.ActGroupFeeHeadID));
+    private decimal Total => UnpaidHeads.Where(x => selected.Contains(x.ActGroupFeeHeadID)).Sum(x => x.Amount);
+
+    private static string Money(decimal amount) => "₹" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
+    private static string Text(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
+    private static string Initials(string? name) => string.Concat((name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || loaded) return;
+        loaded = true;
+        if (!string.IsNullOrWhiteSpace(Order))
+            await VerifyAsync();
+        else
+            await LoadFeesAsync();
+    }
+
+    private async Task LoadFeesAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Key))
+        {
+            Fail("Session expired", "Your session has expired. Please login again.", reload: false);
+            return;
+        }
+        state = PageState.Loading;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<OptionalFeeInfo>>("OptionalFeePayment/GetOptionalFees",
+                new OptionalFeeKeyRequest { Key = Key });
+            if (response != null && response.Success && response.Data != null)
+            {
+                info = response.Data;
+                selected.Clear();
+                foreach (var head in UnpaidHeads)
+                    selected.Add(head.ActGroupFeeHeadID);
+                state = PageState.Ready;
+            }
+            else
+            {
+                Fail(response?.Code == -1 ? "Session expired" : "Details not available",
+                    response?.Message ?? "Unable to load the fee details right now. Please try again.", reload: false);
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            Fail("Details not available", "Unable to load the fee details right now. Please try again after some time.", reload: false);
+            return;
+        }
+        StateHasChanged();
+    }
+
+    private void Toggle(OptionalFeeHead head)
+    {
+        if (head.IsFeePaid || head.IsExpired || paying) return;
+        if (!selected.Remove(head.ActGroupFeeHeadID))
+            selected.Add(head.ActGroupFeeHeadID);
+        payError = null;
+    }
+
+    private void ToggleAll(ChangeEventArgs e)
+    {
+        if (paying) return;
+        var check = e.Value is bool b && b;
+        selected.Clear();
+        if (check)
+            foreach (var head in UnpaidHeads)
+                selected.Add(head.ActGroupFeeHeadID);
+        payError = null;
+    }
+
+    private async Task StartPaymentAsync()
+    {
+        if (paying || info == null) return;
+        if (selected.Count == 0)
+        {
+            payError = "Please select at least one fee head.";
+            return;
+        }
+
+        paying = true;
+        payError = null;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<OptionalFeeGatewayStart>>("OptionalFeePayment/StartPayment",
+                new OptionalFeePayRequest { Key = Key, HeadIds = selected.ToList() });
+            if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
+                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+            {
+                Nav.NavigateTo(url.ToString(), forceLoad: true);
+                return;
+            }
+            if (response?.Code == -1)
+            {
+                Fail("Session expired", response.Message ?? "Your session has expired. Please login again.", reload: false);
+                return;
+            }
+            if (response?.Code is -3 or -4)
+            {
+                paying = false;
+                await LoadFeesAsync();
+                payError = response.Message;
+                return;
+            }
+            payError = response?.Message ?? "Unable to start the payment right now. Please try again.";
+        }
+        catch (Exception)
+        {
+            payError = "Unable to start the payment right now. Please try again.";
+        }
+        paying = false;
+        StateHasChanged();
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(Key) || string.IsNullOrWhiteSpace(Order))
+        {
+            Fail("Payment not found", "This payment link is not valid.", reload: false);
+            return;
+        }
+        state = PageState.Verifying;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<OptionalFeeVerifyResult>>("OptionalFeePayment/VerifyPayment",
+                new OptionalFeeVerifyRequest { Key = Key, OrderId = Order });
+            if (response != null && response.Success && response.Data != null)
+            {
+                switch (response.Data.Status)
+                {
+                    case "PAID" when response.Data.Receipt != null:
+                        receipt = response.Data.Receipt;
+                        state = PageState.Success;
+                        break;
+                    case "FAILED":
+                        Fail("Payment Failed", "Your payment was not completed. No money has been taken; if it was deducted, it will be refunded by the bank.", reload: true);
+                        return;
+                    default:
+                        state = PageState.Pending;
+                        break;
+                }
+            }
+            else
+            {
+                Fail("Payment status unknown", response?.Message ?? "Payment status could not be checked. Please try again.", reload: true);
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            Fail("Payment status unknown", "Payment status could not be checked right now. Please try again after some time.", reload: true);
+            return;
+        }
+        StateHasChanged();
+    }
+
+    private async Task ReloadFees()
+    {
+        receipt = null;
+        Nav.NavigateTo($"pay-optional-fee?key={Uri.EscapeDataString(Key ?? "")}", replace: true);
+        await LoadFeesAsync();
+    }
+
+    private async Task LoginAgain()
+    {
+        string? schoolKey = null;
+        try
+        {
+            schoolKey = (await sessionStorage.GetAsync<string>(SchoolKeyStorage)).Value;
+        }
+        catch (Exception)
+        {
+            schoolKey = null;
+        }
+        Nav.NavigateTo(string.IsNullOrWhiteSpace(schoolKey)
+            ? "optional-fee-login"
+            : $"optional-fee-login?school={Uri.EscapeDataString(schoolKey)}");
+    }
+
+    private async Task PrintReceipt() => await JS.InvokeVoidAsync("print");
+
+    private void Fail(string title, string message, bool reload)
+    {
+        errorTitle = title;
+        errorMessage = message;
+        canReload = reload;
+        state = PageState.Error;
+        StateHasChanged();
+    }
+}

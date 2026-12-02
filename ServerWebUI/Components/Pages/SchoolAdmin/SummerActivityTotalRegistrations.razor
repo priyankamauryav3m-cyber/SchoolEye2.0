@@ -103,6 +103,12 @@
                                         <button class="btn-icon-data edit-btn custom-tooltip" data-tooltip="View" @onclick="() => ViewRegistration(context)">
                                             <i class="bi bi-eye"></i>
                                         </button>
+                                        @if (CanPay(context))
+                                        {
+                                            <button class="btn-icon-data edit-btn custom-tooltip" data-tooltip="Pay Fee" @onclick="() => OpenPayment(context)">
+                                                <i class="bi bi-credit-card"></i>
+                                            </button>
+                                        }
                                         <ActionButtonGroup IsValid="context.IsValid" CurrentUrl="@currentUrl" OnStatusClick="() => ChangeStatus(context)" />
                                     </div>
                                 </TemplateColumn>
@@ -172,7 +178,55 @@
                 </div>
                 <div class="modal-footer">
                     <div class="form-group btn-gr">
+                        @if (CanPay(selected))
+                        {
+                            <button type="button" class="btn btn-primary" @onclick="() => OpenPayment(selected)">
+                                <i class="bi bi-credit-card"></i> Proceed to Pay
+                            </button>
+                        }
                         <button type="button" class="btn btn-secondary" @onclick="ClosePopup">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (payTarget != null && payLink != null)
+{
+    <div class="custom-modal row m-0 align-items-center">
+        <div class="col-12 col-md-7 col-lg-5 col-xl-4">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">Pay Fee - Reg. No. @payTarget.RegistrationId</h5>
+                    <button type="button" @onclick="ClosePayment" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body sar-view">
+                    <div class="sar-view-head">
+                        <div>
+                            <small>Activity</small>
+                            <strong>@payTarget.ActivityName</strong>
+                            <span class="sar-view-slot"><i class="bi bi-clock"></i> @payTarget.SlotName</span>
+                        </div>
+                        <div class="text-end">
+                            <small>Fee</small>
+                            <strong>@Money(payTarget.Amount)</strong>
+                            <span class="sar-pill due">Unpaid</span>
+                        </div>
+                    </div>
+                    <p class="text-muted mb-0 mt-2">
+                        The payment page opens in a new tab. After the payment, click Search here to see the updated status.
+                    </p>
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <a class="btn btn-primary" href="@payLink" target="_blank" rel="noopener" @onclick="PaymentOpened">
+                            <i class="bi bi-box-arrow-up-right"></i> Proceed to Pay
+                        </a>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="CopyPaymentLink">
+                            <i class="bi @(linkCopied ? "bi-check2" : "bi-clipboard")"></i> @(linkCopied ? "Copied" : "Copy Link")
+                        </button>
+                        <button type="button" class="btn btn-secondary" @onclick="ClosePayment">Close</button>
                     </div>
                 </div>
             </div>
@@ -306,6 +360,7 @@
             if (response == null || !response.Success)
                 throw new InvalidOperationException(response?.Message ?? "Unable to load the registrations.");
             registrations = response.Data ?? new();
+            loadedSessionId = request.SessionId;
             await pagination.SetCurrentPageIndexAsync(0);
         }
         catch (Exception ex)
@@ -353,6 +408,76 @@
         ShowPopup = false;
         selected = null;
         details = new();
+    }
+
+    private SummerActivityRegistrationListModel? payTarget;
+    private string? payLink;
+    private bool linkCopied;
+    private long loadedSessionId;
+
+    private static bool CanPay(SummerActivityRegistrationListModel item) => !item.IsFeePaid && item.IsValid && item.Amount > 0;
+
+    private async Task OpenPayment(SummerActivityRegistrationListModel item)
+    {
+        if (!CanPay(item))
+            return;
+        try
+        {
+            IsLoading = true;
+            StateHasChanged();
+            var request = new SummerActivityPaymentLinkRequest
+            {
+                GroupCode = groupcode,
+                BranchCode = branchcode,
+                SessionId = loadedSessionId,
+                RegistrationId = item.RegistrationId
+            };
+            var response = await httpService.Post<ApiResponse<string>>("SummerActivityRegistrationView/GetPaymentLink", request);
+            if (response == null || !response.Success || string.IsNullOrWhiteSpace(response.Data))
+            {
+                await Alert.ShowCustomAlert(response?.Message ?? "Unable to open the payment right now. Please try again.");
+                if (response?.Code == 2)
+                    await SearchRegistrations();
+                return;
+            }
+            ClosePopup();
+            payTarget = item;
+            payLink = Nav.ToAbsoluteUri($"summer-activity-payment?key={Uri.EscapeDataString(response.Data)}").ToString();
+            linkCopied = false;
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to open the payment right now. Please try again.");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void PaymentOpened() => ClosePayment();
+
+    private async Task CopyPaymentLink()
+    {
+        if (payLink == null)
+            return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", payLink);
+            linkCopied = true;
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to copy the link. Please try again.");
+        }
+    }
+
+    private void ClosePayment()
+    {
+        payTarget = null;
+        payLink = null;
+        linkCopied = false;
     }
 
     private async Task ChangeStatus(SummerActivityRegistrationListModel item)

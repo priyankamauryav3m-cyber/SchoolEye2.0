@@ -14,12 +14,50 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
     public class SummerActivityRegistrationViewController : ControllerBase
     {
         private readonly ISummerActivityRegistrationView _service;
+        private readonly ISummerActivityRegistration _registration;
         private readonly ILogger<SummerActivityRegistrationViewController> _logger;
 
-        public SummerActivityRegistrationViewController(ISummerActivityRegistrationView service, ILogger<SummerActivityRegistrationViewController> logger)
+        public SummerActivityRegistrationViewController(ISummerActivityRegistrationView service, ISummerActivityRegistration registration,
+            ILogger<SummerActivityRegistrationViewController> logger)
         {
             _service = service;
+            _registration = registration;
             _logger = logger;
+        }
+
+        [HttpPost("GetPaymentLink")]
+        public async Task<IActionResult> GetPaymentLink([FromBody] SummerActivityPaymentLinkRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.GroupCode) || string.IsNullOrWhiteSpace(request.BranchCode))
+                return BadRequest(ApiResponse<string>.Fail("Group / branch not found."));
+            if (!ModelState.IsValid)
+                return BadRequest(ApiResponse<string>.Fail("Invalid registration."));
+
+            try
+            {
+                var (code, key) = await _registration.GetPaymentKeyAsync(request);
+                if (code == 1 && key != null)
+                    return Ok(ApiResponse<string>.Ok(key, "Payment link is ready.", code: 1));
+
+                return Ok(new ApiResponse<string>
+                {
+                    Success = false,
+                    Code = code,
+                    Status = code switch { 2 => 409, -3 => 422, _ => 404 },
+                    Message = code switch
+                    {
+                        2 => "Fee is already paid for this registration.",
+                        -3 => "There is no fee to pay for this registration.",
+                        _ => "Registration was not found or is not active."
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "GetPaymentLink failed");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<string>.Fail("An error occurred while opening the payment."));
+            }
         }
 
         // session + activity (0 = all) + status (1 / 0 / -1 all) + payment mode ("" all, NOTPAID, UPI ...)

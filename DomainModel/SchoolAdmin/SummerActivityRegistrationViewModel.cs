@@ -63,6 +63,12 @@ namespace DomainModel.SchoolAdmin
         public int RegistrationId { get; set; }
     }
 
+    public class SummerActivityPaymentLinkRequest : SummerActivityRegistrationKeyModel
+    {
+        [Range(1, long.MaxValue, ErrorMessage = "Please select a session.")]
+        public long SessionId { get; set; }
+    }
+
     public class SummerActivityRegistrationStatusModel : SummerActivityRegistrationKeyModel
     {
         // true = activate, false = deactivate

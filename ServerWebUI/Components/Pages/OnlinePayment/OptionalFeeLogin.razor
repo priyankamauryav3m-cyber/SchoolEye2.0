@@ -1,0 +1,231 @@
+@page "/optional-fee-login"
+@layout Layout.LoginLayout
+@using DomainModel.OnlinePayment
+@using MyApp.Common
+@inject Shared.IHttpService httpService
+@rendermode InteractiveServer
+
+<PageTitle>Fee Payment Portal</PageTitle>
+
+<div class="ofl-page">
+    <section class="ofl-hero">
+        <div class="ofl-hero-ring"></div>
+        <div class="ofl-brand">
+            <span class="ofl-brand-mark"><img src="images/v3m-favicon.png" alt="School logo" /></span>
+            <div>
+                <strong>@SchoolName</strong>
+                @if (!string.IsNullOrWhiteSpace(school?.Address))
+                {
+                    <small>@school.Address</small>
+                }
+            </div>
+        </div>
+
+        <div class="ofl-hero-body">
+            <span class="ofl-eyebrow">A SIMPLE &amp; SECURE EXPERIENCE</span>
+            <h1>Education is an investment in <em>every tomorrow.</em></h1>
+            <p>Welcome to the @SchoolName fee payment portal. Make your fee payment securely in just a few simple steps.</p>
+            <div class="ofl-features">
+                <span><i class="bi bi-shield-check"></i> Secure payment</span>
+                <span><i class="bi bi-lightning-charge"></i> Quick &amp; easy</span>
+                <span><i class="bi bi-receipt"></i> Digital receipt</span>
+            </div>
+        </div>
+
+        <div class="ofl-hero-foot">© @DateTime.Now.Year @SchoolName. All rights reserved.</div>
+    </section>
+
+    <section class="ofl-side">
+        <div class="ofl-card">
+            <div class="ofl-card-head">
+                <span class="ofl-crest"><img src="images/v3m-favicon.png" alt="School logo" /></span>
+                <span class="ofl-motto">KNOWLEDGE · CHARACTER · EXCELLENCE</span>
+                <h2>@SchoolName</h2>
+                @if (!string.IsNullOrWhiteSpace(school?.Address))
+                {
+                    <p class="ofl-address">@school.Address</p>
+                }
+                <span class="ofl-chip"><i class="bi bi-shield-lock-fill"></i> Secure Fee Payment Portal</span>
+            </div>
+
+            <div class="ofl-card-body">
+                @if (state == PageState.Loading)
+                {
+                    <div class="ofl-center">
+                        <div class="ofl-spinner"></div>
+                        <p>Loading the payment portal...</p>
+                    </div>
+                }
+                else if (state == PageState.InvalidLink)
+                {
+                    <div class="ofl-center">
+                        <div class="ofl-state-icon"><i class="bi bi-link-45deg"></i></div>
+                        <h3>Payment link not valid</h3>
+                        <p>@errorMessage</p>
+                    </div>
+                }
+                else
+                {
+                    <h3>Student fee payment</h3>
+                    <p class="ofl-sub">Enter the student details below to continue to the payment page.</p>
+
+                    <EditForm Model="form" OnValidSubmit="SubmitAsync" FormName="optional-fee-login">
+                        <DataAnnotationsValidator />
+
+                        <div class="ofl-field">
+                            <div class="form-box-group">
+                                <InputText class="floating-input" placeholder=" " autocomplete="off" maxlength="50"
+                                           @bind-Value="form.AdmissionNo" disabled="@busy" />
+                                <label class="floating-label">Admission Number <span class="text-danger">*</span></label>
+                            </div>
+                            <ValidationMessage For="() => form.AdmissionNo" class="ofl-err" />
+                        </div>
+
+                        <div class="ofl-field">
+                            <div class="form-box-group static-label">
+                                <InputDate class="floating-input" placeholder=" " @bind-Value="form.DateOfBirth"
+                                           max="@DateTime.Today.ToString("yyyy-MM-dd")" disabled="@busy" />
+                                <label class="floating-label">Date of Birth <span class="text-danger">*</span></label>
+                            </div>
+                            <ValidationMessage For="() => form.DateOfBirth" class="ofl-err" />
+                        </div>
+
+                        @if (errorMessage != null)
+                        {
+                            <div class="ofl-alert"><i class="bi bi-exclamation-circle"></i> @errorMessage</div>
+                        }
+
+                        <button type="submit" class="ofl-btn" disabled="@busy">
+                            @if (busy)
+                            {
+                                <span class="spinner-border spinner-border-sm"></span>
+                                <span>Verifying...</span>
+                            }
+                            else
+                            {
+                                <span>Proceed to Pay Fee</span>
+                                <i class="bi bi-arrow-right"></i>
+                            }
+                        </button>
+                    </EditForm>
+
+                    <p class="ofl-protect"><i class="bi bi-lock-fill"></i> Your information is protected and encrypted</p>
+                }
+            </div>
+
+            <div class="ofl-card-foot">
+                <b>Need help?</b> Please contact the school accounts office for payment assistance.
+                @if (!string.IsNullOrWhiteSpace(school?.Phone))
+                {
+                    <span>Call @school.Phone</span>
+                }
+                <div class="ofl-powered">Powered by <img src="images/logo.png" alt="V3M" /></div>
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "school")]
+    public string? SchoolKey { get; set; }
+
+    private enum PageState { Loading, Ready, InvalidLink }
+    private const string FallbackSchoolName = "V3M International School";
+    private const string SchoolKeyStorage = "OptionalFeeSchoolKey";
+
+    private PageState state = PageState.Loading;
+    private OptionalFeeSchoolInfo? school;
+    private readonly LoginForm form = new();
+    private string? errorMessage;
+    private bool loaded, busy;
+
+    private string SchoolName => string.IsNullOrWhiteSpace(school?.SchoolName) ? FallbackSchoolName : school.SchoolName;
+
+    private sealed class LoginForm
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Please enter the admission number.")]
+        [System.ComponentModel.DataAnnotations.StringLength(50, ErrorMessage = "Please enter a valid admission number.")]
+        [System.ComponentModel.DataAnnotations.RegularExpression(@"^\s*[A-Za-z0-9/\-_]+\s*$", ErrorMessage = "Please enter a valid admission number.")]
+        public string? AdmissionNo { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Please enter the date of birth.")]
+        public DateTime? DateOfBirth { get; set; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || loaded) return;
+        loaded = true;
+
+        if (string.IsNullOrWhiteSpace(SchoolKey))
+        {
+            ShowInvalid("Please open the payment link shared by the school.");
+            return;
+        }
+        try
+        {
+            var response = await httpService.Post<ApiResponse<OptionalFeeSchoolInfo>>("OptionalFeePayment/GetSchool",
+                new OptionalFeeSchoolRequest { SchoolKey = SchoolKey });
+            if (response != null && response.Success && response.Data != null)
+            {
+                school = response.Data;
+                state = PageState.Ready;
+                await sessionStorage.SetAsync(SchoolKeyStorage, SchoolKey);
+            }
+            else
+            {
+                ShowInvalid(response?.Message ?? "Please open the payment link shared by the school.");
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            ShowInvalid("Unable to load the payment portal right now. Please try again after some time.");
+            return;
+        }
+        StateHasChanged();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy) return;
+        if (form.DateOfBirth > DateTime.Today)
+        {
+            errorMessage = "Date of birth cannot be a future date.";
+            return;
+        }
+
+        busy = true;
+        errorMessage = null;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<OptionalFeeLoginResult>>("OptionalFeePayment/Login",
+                new OptionalFeeLoginRequest
+                {
+                    SchoolKey = SchoolKey,
+                    AdmissionNo = form.AdmissionNo?.Trim(),
+                    DateOfBirth = form.DateOfBirth?.Date
+                });
+            if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.Key))
+            {
+                Nav.NavigateTo($"pay-optional-fee?key={Uri.EscapeDataString(response.Data.Key)}");
+                return;
+            }
+            errorMessage = response?.Message ?? "Admission number or date of birth is not correct. Please check and try again.";
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to verify the student right now. Please try again.";
+        }
+        busy = false;
+        StateHasChanged();
+    }
+
+    private void ShowInvalid(string message)
+    {
+        errorMessage = message;
+        state = PageState.InvalidLink;
+        StateHasChanged();
+    }
+}

@@ -36,9 +36,7 @@ namespace Infrastructure.SuperAdmin
             try
             {
                 using var connection = new SqlConnection(_connectionString);
-
                 var param = new DynamicParameters();
-
                 param.Add("@GroupCode", search.GroupCode);
                 param.Add("@BranchCode", search.BranchCode);
                 param.Add("@SessionId", search.SessionId);
