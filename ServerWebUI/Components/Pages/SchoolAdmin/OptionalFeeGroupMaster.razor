@@ -33,6 +33,14 @@
                         </div>
                     </button>
                 </div>
+                <div class="form-box">
+                    <button type="button" class="ui fade op-1 animated button form-btn" @onclick="CopyPaymentLink" title="Copy the parent payment link" disabled="@linkBusy">
+                        <div class="visible content">Payment Link</div>
+                        <div class="hidden content">
+                            <i class="bi bi-link-45deg"></i>
+                        </div>
+                    </button>
+                </div>
                 <ActionButtonGroup CurrentUrl="@currentUrl" Add="AddGroup" />
             </PageHeading>
         </div>
@@ -318,6 +326,33 @@
     private bool ShowPopup;
     private string? branchcode;
     private string? groupcode;
+    private bool linkBusy;
+
+    private async Task CopyPaymentLink()
+    {
+        if (linkBusy) return;
+        linkBusy = true;
+        try
+        {
+            var response = await httpService.Post<ApiResponse<DomainModel.OnlinePayment.OptionalFeeLinkResult>>("OptionalFeePayment/GetLoginLink",
+                new DomainModel.OnlinePayment.OptionalFeeLinkRequest { GroupCode = groupcode, BranchCode = branchcode });
+            if (response == null || !response.Success || string.IsNullOrWhiteSpace(response.Data?.Link))
+            {
+                await Alert.ShowCustomAlert(response?.Message ?? "Unable to create the payment link right now.");
+                return;
+            }
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", response.Data.Link);
+            await Alert.ShowSuccess("Payment link copied. Share it with the parents.");
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to copy the payment link right now. Please try again.");
+        }
+        finally
+        {
+            linkBusy = false;
+        }
+    }
     private string? UserName;
     private string? currentUrl;
 

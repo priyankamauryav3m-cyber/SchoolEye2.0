@@ -214,6 +214,7 @@ namespace ServerWebAPI.Login.Controllers.Login
                             await _userService.SaveTrustedDeviceAsync(request.UserId, request.DeviceToken);
                         }
 
+                        user.UserId = request.UserId;
                         user.Token = _ijwtUtils.GenerateToken(user.UserId.ToString());
 
                         return Ok(new ApiResponse<UserModels>

@@ -105,7 +105,7 @@ namespace DomainModel.SchoolAdmin
         public int SecondsLeft { get; set; }
         // local test payment is on (no money is charged)
         public bool IsTestMode { get; set; }
-        // "PHONEPE" = pay on the PhonePe page; "TEST" = local test payment
+        // gateway name ("PHONEPE", later "PAYTM" ...) = pay on the gateway page; "TEST" = local test payment
         public string Gateway { get; set; } = "TEST";
         // filled when the fee is already paid
         public SummerActivityPaymentReceipt? Receipt { get; set; }
@@ -146,11 +146,23 @@ namespace DomainModel.SchoolAdmin
         public string? RedirectUrl { get; set; }
     }
 
-    // PhonePe return: Status PAID (Receipt set) / PENDING / FAILED
+    // gateway return: Status PAID (Receipt set) / PENDING / FAILED
     public class SummerActivityGatewayResult
     {
         public string Status { get; set; } = "PENDING";
         public SummerActivityPaymentReceipt? Receipt { get; set; }
+    }
+
+    // Usp_GetSummerActivityOnlineOrder: online order (RefNo) of a registration (any gateway)
+    public class SummerActivityOnlineOrder
+    {
+        public string GroupCode { get; set; } = "";
+        public string BranchCode { get; set; } = "";
+        public long SessionId { get; set; }
+        public int OAId { get; set; }
+        public string RefNo { get; set; } = "";
+        public decimal Amount { get; set; }
+        public int Status { get; set; }
     }
 
     public class SummerActivityPaymentReceipt

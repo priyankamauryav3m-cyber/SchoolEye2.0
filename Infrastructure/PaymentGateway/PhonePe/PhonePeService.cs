@@ -1,109 +1,87 @@
-using ApplicationInterface.PaymentGateway;
-using Dapper;
 using DomainModel.PaymentGateway;
-using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
-using System.Data;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace Infrastructure.PaymentGateway.PhonePe
 {
-    
-    public class PhonePeService : IPhonePeService
+    public class PhonePeService : PaymentGatewayServiceBase<PhonePeGatewaySettings, PhonePeOptions>
     {
-        private readonly string _connectionString;
-        private readonly IHttpClientFactory _httpClientFactory;
-        private readonly PhonePeOptions _options;
-        private readonly ILogger<PhonePeService> _logger;
-
-        // access token per client id, reused till 5 minutes before it expires
         private static readonly ConcurrentDictionary<string, (string Token, DateTimeOffset ExpiresAt)> Tokens = new();
         private static readonly SemaphoreSlim TokenLock = new(1, 1);
 
-        private static readonly JsonSerializerOptions Json = new()
-        {
-            PropertyNameCaseInsensitive = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-        };
-
         public PhonePeService(IConfiguration configuration, IHttpClientFactory httpClientFactory, ILogger<PhonePeService> logger)
+            : base(configuration, httpClientFactory, logger, PhonePeOptions.SectionName)
         {
-            _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
-                ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
-            _httpClientFactory = httpClientFactory;
-            _logger = logger;
-            _options = configuration.GetSection(PhonePeOptions.SectionName).Get<PhonePeOptions>() ?? new PhonePeOptions();
         }
 
-        public async Task<PhonePeGatewaySettings?> GetSettingsAsync(string groupCode, string branchCode)
+        public override string GatewayName => PhonePeOptions.GatewayName;
+
+        protected override string SettingsProcedure => "Usp_GetPhonePeGatewaySettings";
+
+        protected override async Task<PaymentOrderResult> CreateOrderAsync(PhonePeGatewaySettings settings, string merchantOrderId, long paise,string redirectUrl, CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
-                return null;
-
-            using var con = new SqlConnection(_connectionString);
-            return await con.QueryFirstOrDefaultAsync<PhonePeGatewaySettings>("Usp_GetPhonePeGatewaySettings",
-                new { GroupCode = groupCode.Trim(), BranchCode = branchCode.Trim() },
-                commandType: CommandType.StoredProcedure);
-        }
-
-        public async Task<PhonePeCreateOrderResult> CreateOrderAsync(PhonePeGatewaySettings settings, string merchantOrderId, decimal amount,
-            string redirectUrl, CancellationToken ct = default)
-        {
-            var paise = (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero);
-            if (paise < 100 || string.IsNullOrWhiteSpace(merchantOrderId))
-                return new PhonePeCreateOrderResult();
-
-            var body = new PayRequest
+            var body = new PhonePePayRequest
             {
                 MerchantOrderId = merchantOrderId,
                 Amount = paise,
-                ExpireAfter = _options.OrderExpireSeconds,
-                PaymentFlow = new PayFlow { Type = "PG_CHECKOUT", MerchantUrls = new PayUrls { RedirectUrl = redirectUrl } }
+                ExpireAfter = Options.OrderExpireSeconds,
+                PaymentFlow = new PhonePePayFlow { Type = "PG_CHECKOUT", MerchantUrls = new PhonePePayUrls { RedirectUrl = redirectUrl } }
             };
 
-            var response = await SendAsync<PayResponse>(settings, HttpMethod.Post, "/checkout/v2/pay", body, ct);
-            if (response == null || string.IsNullOrWhiteSpace(response.RedirectUrl)
-                || !Uri.TryCreate(response.RedirectUrl, UriKind.Absolute, out var payPage) || payPage.Scheme != Uri.UriSchemeHttps)
+            var response = await SendAsync<PhonePePayResponse>(settings, HttpMethod.Post, "/checkout/v2/pay", body, ct);
+            if (response == null || !IsHttpsUrl(response.RedirectUrl))
             {
-                _logger.LogWarning("PhonePe order {OrderId} was not created", merchantOrderId);
-                return new PhonePeCreateOrderResult();
+                Logger.LogWarning("PhonePe order {OrderId} was not created", merchantOrderId);
+                return new PaymentOrderResult();
             }
 
-            return new PhonePeCreateOrderResult { Success = true, RedirectUrl = response.RedirectUrl, PhonePeOrderId = response.OrderId };
+            return new PaymentOrderResult { Success = true, RedirectUrl = response.RedirectUrl, GatewayOrderId = response.OrderId };
         }
 
-        public async Task<PhonePeOrderStatus?> GetOrderStatusAsync(PhonePeGatewaySettings settings, string merchantOrderId, CancellationToken ct = default)
+        protected override async Task<PaymentOrderStatus?> GetOrderStatusAsync(PhonePeGatewaySettings settings, string merchantOrderId, CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(merchantOrderId))
-                return null;
-
-            var response = await SendAsync<StatusResponse>(settings, HttpMethod.Get,
+            var response = await SendAsync<PhonePeStatusResponse>(settings, HttpMethod.Get,
                 $"/checkout/v2/order/{Uri.EscapeDataString(merchantOrderId)}/status?details=false", null, ct);
             if (response == null || string.IsNullOrWhiteSpace(response.State))
                 return null;
 
-            // the attempt that completed the order (else the latest attempt)
             var attempt = response.PaymentDetails?.FirstOrDefault(p => string.Equals(p.State, "COMPLETED", StringComparison.OrdinalIgnoreCase))
                           ?? response.PaymentDetails?.LastOrDefault();
             var rail = attempt?.SplitInstruments?.FirstOrDefault()?.Rail;
 
-            return new PhonePeOrderStatus
+            return new PaymentOrderStatus
             {
                 State = response.State.ToUpperInvariant(),
-                AmountPaise = response.Amount,
+                Amount = FromPaise(response.Amount),
                 TransactionId = attempt?.TransactionId,
                 PaymentMode = attempt?.PaymentMode,
                 Utr = rail?.Utr ?? rail?.UpiTransactionId
             };
         }
 
-        public bool IsValidWebhook(PhonePeGatewaySettings settings, string? authorization)
+        public override string? ReadWebhookOrderId(string body)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(body);
+                var id = doc.RootElement.TryGetProperty("payload", out var payload)
+                         && payload.TryGetProperty("merchantOrderId", out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString()
+                    : null;
+                return string.IsNullOrWhiteSpace(id) || id.Length > 100 ? null : id;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        protected override bool IsValidWebhook(PhonePeGatewaySettings settings, string? authorization, string body)
         {
             if (string.IsNullOrWhiteSpace(settings.WebhookCredential) || string.IsNullOrWhiteSpace(authorization))
                 return false;
@@ -118,13 +96,11 @@ namespace Infrastructure.PaymentGateway.PhonePe
                 Encoding.ASCII.GetBytes(received.ToLowerInvariant()));
         }
 
-        // ---------------- http ----------------
-
         private async Task<T?> SendAsync<T>(PhonePeGatewaySettings settings, HttpMethod method, string path, object? body, CancellationToken ct) where T : class
         {
-            if (string.IsNullOrWhiteSpace(_options.BaseUrl))
+            if (string.IsNullOrWhiteSpace(Options.BaseUrl))
             {
-                _logger.LogError("PhonePe BaseUrl is not configured");
+                Logger.LogError("PhonePe BaseUrl is not configured");
                 return null;
             }
 
@@ -134,16 +110,14 @@ namespace Infrastructure.PaymentGateway.PhonePe
                 if (token == null)
                     return null;
 
-                using var request = new HttpRequestMessage(method, _options.BaseUrl.TrimEnd('/') + path);
+                using var request = new HttpRequestMessage(method, Options.BaseUrl.TrimEnd('/') + path);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 request.Headers.TryAddWithoutValidation("Authorization", "O-Bearer " + token);
                 if (body != null)
                     request.Content = new StringContent(JsonSerializer.Serialize(body, Json), Encoding.UTF8, "application/json");
 
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 5, 120)));
-
-                var client = _httpClientFactory.CreateClient(PhonePeOptions.HttpClientName);
+                using var timeout = CreateTimeout(ct);
+                var client = HttpClientFactory.CreateClient(PhonePeOptions.HttpClientName);
                 using var response = await client.SendAsync(request, timeout.Token);
                 var text = await response.Content.ReadAsStringAsync(timeout.Token);
 
@@ -152,20 +126,19 @@ namespace Infrastructure.PaymentGateway.PhonePe
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    // body is not logged: it can carry order details
-                    _logger.LogWarning("PhonePe {Path} returned {Status}", path.Split('?')[0], (int)response.StatusCode);
+                    Logger.LogWarning("PhonePe {Path} returned {Status}", path.Split('?')[0], (int)response.StatusCode);
                     return null;
                 }
                 return JsonSerializer.Deserialize<T>(text, Json);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning("PhonePe {Path} timed out", path.Split('?')[0]);
+                Logger.LogWarning("PhonePe {Path} timed out", path.Split('?')[0]);
                 return null;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException)
             {
-                _logger.LogWarning(ex, "PhonePe {Path} failed", path.Split('?')[0]);
+                Logger.LogWarning(ex, "PhonePe {Path} failed", path.Split('?')[0]);
                 return null;
             }
         }
@@ -181,9 +154,9 @@ namespace Infrastructure.PaymentGateway.PhonePe
                 if (Tokens.TryGetValue(settings.ClientId, out cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5))
                     return cached.Token;
 
-                if (string.IsNullOrWhiteSpace(_options.TokenUrl))
+                if (string.IsNullOrWhiteSpace(Options.TokenUrl))
                 {
-                    _logger.LogError("PhonePe TokenUrl is not configured");
+                    Logger.LogError("PhonePe TokenUrl is not configured");
                     return null;
                 }
 
@@ -195,18 +168,16 @@ namespace Infrastructure.PaymentGateway.PhonePe
                     ["grant_type"] = "client_credentials"
                 });
 
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 5, 120)));
-
-                var client = _httpClientFactory.CreateClient(PhonePeOptions.HttpClientName);
-                using var response = await client.PostAsync(_options.TokenUrl, content, timeout.Token);
+                using var timeout = CreateTimeout(ct);
+                var client = HttpClientFactory.CreateClient(PhonePeOptions.HttpClientName);
+                using var response = await client.PostAsync(Options.TokenUrl, content, timeout.Token);
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("PhonePe token request returned {Status}", (int)response.StatusCode);
+                    Logger.LogWarning("PhonePe token request returned {Status}", (int)response.StatusCode);
                     return null;
                 }
 
-                var token = JsonSerializer.Deserialize<TokenResponse>(await response.Content.ReadAsStringAsync(timeout.Token), Json);
+                var token = JsonSerializer.Deserialize<PhonePeTokenResponse>(await response.Content.ReadAsStringAsync(timeout.Token), Json);
                 if (string.IsNullOrWhiteSpace(token?.AccessToken))
                     return null;
 
@@ -218,74 +189,13 @@ namespace Infrastructure.PaymentGateway.PhonePe
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
             {
-                _logger.LogWarning("PhonePe token request failed: {Error}", ex.GetType().Name);
+                Logger.LogWarning("PhonePe token request failed: {Error}", ex.GetType().Name);
                 return null;
             }
             finally
             {
                 TokenLock.Release();
             }
-        }
-
-        // ---------------- PhonePe json ----------------
-
-        private sealed class TokenResponse
-        {
-            [JsonPropertyName("access_token")] public string? AccessToken { get; set; }
-            [JsonPropertyName("expires_at")] public long ExpiresAt { get; set; }
-        }
-
-        private sealed class PayRequest
-        {
-            [JsonPropertyName("merchantOrderId")] public string MerchantOrderId { get; set; } = "";
-            [JsonPropertyName("amount")] public long Amount { get; set; }
-            [JsonPropertyName("expireAfter")] public int ExpireAfter { get; set; }
-            [JsonPropertyName("paymentFlow")] public PayFlow PaymentFlow { get; set; } = new();
-        }
-
-        private sealed class PayFlow
-        {
-            [JsonPropertyName("type")] public string Type { get; set; } = "PG_CHECKOUT";
-            [JsonPropertyName("merchantUrls")] public PayUrls MerchantUrls { get; set; } = new();
-        }
-
-        private sealed class PayUrls
-        {
-            [JsonPropertyName("redirectUrl")] public string RedirectUrl { get; set; } = "";
-        }
-
-        private sealed class PayResponse
-        {
-            public string? OrderId { get; set; }
-            public string? State { get; set; }
-            public string? RedirectUrl { get; set; }
-        }
-
-        private sealed class StatusResponse
-        {
-            public string? OrderId { get; set; }
-            public string? State { get; set; }
-            public long Amount { get; set; }
-            public List<StatusAttempt>? PaymentDetails { get; set; }
-        }
-
-        private sealed class StatusAttempt
-        {
-            public string? PaymentMode { get; set; }
-            public string? TransactionId { get; set; }
-            public string? State { get; set; }
-            public List<StatusSplit>? SplitInstruments { get; set; }
-        }
-
-        private sealed class StatusSplit
-        {
-            public StatusRail? Rail { get; set; }
-        }
-
-        private sealed class StatusRail
-        {
-            public string? Utr { get; set; }
-            public string? UpiTransactionId { get; set; }
         }
     }
 }

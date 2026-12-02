@@ -1,4 +1,4 @@
-﻿
+
 using Infrastructure.User;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
@@ -109,7 +109,6 @@ builder.Services.AddHttpClient(DomainModel.SchoolMaster.SmsSettings.HttpClientNa
 {
     client.Timeout = TimeSpan.FromSeconds(120);
 });
-// PhonePe: per-request timeout comes from PhonePe:TimeoutSeconds (PhonePeService)
 builder.Services.AddHttpClient(DomainModel.PaymentGateway.PhonePeOptions.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(120);

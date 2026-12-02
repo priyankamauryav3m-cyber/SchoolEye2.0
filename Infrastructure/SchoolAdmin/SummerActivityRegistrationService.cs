@@ -1,8 +1,9 @@
 using ApplicationInterface.GenerateFile;
 using ApplicationInterface.PaymentGateway;
+using Infrastructure.PaymentGateway;
 using DomainModel.PaymentGateway;
 using ApplicationInterface.SchoolAdmin;
-using ApplicationInterface.User;
+using ApplicationInterface.Common;
 using Dapper;
 using DomainModel.SchoolAdmin;
 using Microsoft.Data.SqlClient;
@@ -26,24 +27,23 @@ namespace Infrastructure.SchoolAdmin
         public const string RequiredMessage = "This field is required.";
 
         private readonly string _connectionString;
-        private readonly IUser _user;
+        private readonly ISecureKeyService _secureKey;
         private readonly IReportHeaderService _header;
 
         private readonly ApplicationInterface.Admin.IActivityLog _activityLog;
 
-        private readonly IPhonePeService _phonePe;
+        private readonly IEnumerable<IPaymentGatewayService> _gateways;
         private readonly string? _checkoutPageUrl;
 
-        public SummerActivityRegistrationService(IConfiguration configuration, IUser user, IReportHeaderService header,
-            ApplicationInterface.Admin.IActivityLog activityLog, IPhonePeService phonePe)
+        public SummerActivityRegistrationService(IConfiguration configuration, ISecureKeyService secureKey, IReportHeaderService header,
+            ApplicationInterface.Admin.IActivityLog activityLog, IEnumerable<IPaymentGatewayService> gateways)
         {
             _activityLog = activityLog;
-            _phonePe = phonePe;
-            // PhonePe sends the payer back here (?key=&order=); change per environment
+            _gateways = gateways;
             _checkoutPageUrl = configuration.GetValue<string>("SummerActivity:CheckoutPageUrl")?.Trim().TrimEnd('/');
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
-            _user = user;
+            _secureKey = secureKey;
             _header = header;
             // local test payment (no money): only when switched on in the config; never on live
             _testPayment = configuration.GetValue<bool>("SummerActivity:TestPayment");
@@ -70,21 +70,13 @@ namespace Infrastructure.SchoolAdmin
         {
             if (string.IsNullOrWhiteSpace(key) || key.Length > 500)
                 return null;
-            try
-            {
-                var parts = _user.DecryptPassword(key.Trim(), true).Split('|');
-                if (parts.Length != 4
-                    || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1])
-                    || !long.TryParse(parts[2], out var sessionId) || sessionId <= 0
-                    || !int.TryParse(parts[3], out var saId) || saId <= 0)
-                    return null;
-                return new LinkKey(parts[0].Trim(), parts[1].Trim(), sessionId, saId);
-            }
-            catch
-            {
-                // not a token of ours
+            var parts = _secureKey.Unprotect(key, 4);
+            if (parts == null
+                || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1])
+                || !long.TryParse(parts[2], out var sessionId) || sessionId <= 0
+                || !int.TryParse(parts[3], out var saId) || saId <= 0)
                 return null;
-            }
+            return new LinkKey(parts[0], parts[1], sessionId, saId);
         }
 
         private static async Task<SummerActivityModel?> GetActivityAsync(SqlConnection con, LinkKey k) =>
@@ -229,7 +221,7 @@ namespace Infrastructure.SchoolAdmin
                 result.Amount = slot.FeeAmount;
                 // same as the old SaveFormData: key of the saved registration (G|B|Session|OAId) for the payment step
                 if (result.RegistrationId > 0)
-                    result.PaymentKey = _user.EncryptPassword($"{k.GroupCode}|{k.BranchCode}|{k.SessionId}|{result.RegistrationId}", true).Replace("+", "V3M");
+                    result.PaymentKey = _secureKey.Protect(k.GroupCode, k.BranchCode, k.SessionId, result.RegistrationId);
 
                 await _activityLog.LogAsync(new DomainModel.Admin.ActivityLogEntry
                 {
@@ -249,7 +241,7 @@ namespace Infrastructure.SchoolAdmin
         }
         public async Task<SummerActivityPaymentInfo?> GetPaymentAsync(string key)
         {
-            var k = ReadKey(key);   // last part = OAId
+            var k = ReadKey(key);   
             return k == null ? null : await GetPaymentInfoAsync(k);
         }
 
@@ -273,9 +265,26 @@ namespace Infrastructure.SchoolAdmin
             return info;
         }
 
-        // ---------------- online payment ----------------
+        public async Task<(int Code, string? Key)> GetPaymentKeyAsync(SummerActivityPaymentLinkRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.GroupCode) || string.IsNullOrWhiteSpace(request.BranchCode)
+                || request.SessionId <= 0 || request.RegistrationId <= 0)
+                return (-1, null);
 
-        // until a gateway is connected the checkout uses the local test payment
+            var k = new LinkKey(request.GroupCode.Trim(), request.BranchCode.Trim(), request.SessionId, request.RegistrationId);
+            var payment = await GetPaymentInfoAsync(k);
+            if (payment == null)
+                return (-1, null);
+            if (payment.IsFeePaid)
+                return (2, null);
+            if (payment.TotalAmount <= 0)
+                return (-3, null);
+
+            var key = _secureKey.Protect(k.GroupCode, k.BranchCode, k.SessionId, k.SAId);
+            return (1, key);
+        }
+
+
         private const string TestGateway = "TEST";
         private const int OrderValidMinutes = 10;
 
@@ -291,11 +300,11 @@ namespace Infrastructure.SchoolAdmin
             if (payment.IsFeePaid)
                 return (2, new SummerActivityCheckoutInfo { Payment = payment, Receipt = await GetReceiptAsync(k, payment) });
 
-            // PhonePe set up for the branch: the order is made when "Pay" is clicked (StartGatewayPaymentAsync)
             if (payment.TotalAmount <= 0)
                 return (-3, null);
-            if (await _phonePe.GetSettingsAsync(k.GroupCode, k.BranchCode) != null)
-                return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateway = PhonePeOptions.GatewayName });
+            var branchGateway = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
+            if (branchGateway != null)
+                return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateway = branchGateway.Value.Gateway.GatewayName });
 
             using var con = new SqlConnection(_connectionString);
             var param = new DynamicParameters();
@@ -340,7 +349,6 @@ namespace Infrastructure.SchoolAdmin
             if (payment == null)
                 return (-1, null);
 
-            // test ids in the same shape as a gateway's: transaction id + 12 digit UTR (bank reference)
             var transId = "TXN" + DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture)
                           + System.Security.Cryptography.RandomNumberGenerator.GetInt32(100, 1000);
             var utr = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString(CultureInfo.InvariantCulture)
@@ -372,21 +380,8 @@ namespace Infrastructure.SchoolAdmin
             return (1, await GetReceiptAsync(k, payment));
         }
 
-        // ---------------- PhonePe ----------------
-
-        // a PhonePe payment that is already taken is saved even after the checkout timer (PhonePe page is open 20 min)
         private const int GatewayCompleteMinutes = 24 * 60;
 
-        private sealed class OnlineOrder
-        {
-            public string GroupCode { get; set; } = "";
-            public string BranchCode { get; set; } = "";
-            public long SessionId { get; set; }
-            public int OAId { get; set; }
-            public string RefNo { get; set; } = "";
-            public decimal Amount { get; set; }
-            public int Status { get; set; }
-        }
 
         public async Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(string key)
         {
@@ -399,20 +394,20 @@ namespace Infrastructure.SchoolAdmin
             if (payment.IsFeePaid)
                 return (2, null);
 
-            var settings = await _phonePe.GetSettingsAsync(k.GroupCode, k.BranchCode);
-            if (settings == null)
+            var found = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
+            if (found == null)
                 return (-4, null);
             if (string.IsNullOrWhiteSpace(_checkoutPageUrl))
                 return (-99, null);
+            var (gateway, settings) = found.Value;
 
-            // a new order id every time: PhonePe takes one merchant order id only once
             using var con = new SqlConnection(_connectionString);
             var param = new DynamicParameters();
             param.Add("@GroupCode", k.GroupCode);
             param.Add("@BranchCode", k.BranchCode);
             param.Add("@SessionId", k.SessionId);
             param.Add("@OAId", k.SAId);
-            param.Add("@PaymentGateway", PhonePeOptions.GatewayName);
+            param.Add("@PaymentGateway", gateway.GatewayName);
             param.Add("@ValidMinutes", 0);
             param.Add("@RefNo", dbType: DbType.String, size: 100, direction: ParameterDirection.Output);
             param.Add("@SecondsLeft", dbType: DbType.Int32, direction: ParameterDirection.Output);
@@ -426,9 +421,8 @@ namespace Infrastructure.SchoolAdmin
             if (code != 1 || string.IsNullOrWhiteSpace(refNo))
                 return (code, null);
 
-            // amount always from the saved registration, never from the page
             var returnUrl = $"{_checkoutPageUrl}?key={Uri.EscapeDataString(key.Trim())}&order={Uri.EscapeDataString(refNo)}";
-            var order = await _phonePe.CreateOrderAsync(settings, refNo, payment.TotalAmount, returnUrl);
+            var order = await gateway.CreateOrderAsync(settings, refNo, payment.TotalAmount, returnUrl);
             if (!order.Success)
                 return (-5, null);
 
@@ -444,8 +438,12 @@ namespace Infrastructure.SchoolAdmin
             if (payment == null)
                 return (-1, null);
 
-            // the order must belong to the registration of the key
-            var order = await GetOnlineOrderAsync(request.OrderId.Trim());
+            var found = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
+            if (found == null)
+                return (-4, null);
+            var (gateway, settings) = found.Value;
+
+            var order = await GetOnlineOrderAsync(request.OrderId.Trim(), gateway.GatewayName);
             if (order == null || order.OAId != k.SAId || order.SessionId != k.SessionId
                 || !string.Equals(order.GroupCode, k.GroupCode, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(order.BranchCode, k.BranchCode, StringComparison.OrdinalIgnoreCase))
@@ -454,17 +452,13 @@ namespace Infrastructure.SchoolAdmin
             if (payment.IsFeePaid)
                 return (1, new SummerActivityGatewayResult { Status = "PAID", Receipt = await GetReceiptAsync(k, payment) });
 
-            var settings = await _phonePe.GetSettingsAsync(k.GroupCode, k.BranchCode);
-            if (settings == null)
-                return (-4, null);
-
-            var status = await _phonePe.GetOrderStatusAsync(settings, order.RefNo);
+            var status = await gateway.GetOrderStatusAsync(settings, order.RefNo);
             if (status == null)
                 return (-5, null);
 
             if (status.IsCompleted)
             {
-                if (!await CompleteGatewayOrderAsync(order, status, payment))
+                if (!await CompleteGatewayOrderAsync(order, status, payment, gateway.GatewayName))
                     return (-5, null);
                 payment.IsFeePaid = true;
                 return (1, new SummerActivityGatewayResult { Status = "PAID", Receipt = await GetReceiptAsync(k, payment) });
@@ -472,70 +466,60 @@ namespace Infrastructure.SchoolAdmin
 
             if (status.IsFailed)
             {
-                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Failed (PhonePe)", DomainModel.Admin.ActivityLogStatus.Failed);
+                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", $"Summer Activity Payment Failed ({gateway.GatewayName})", DomainModel.Admin.ActivityLogStatus.Failed);
                 return (1, new SummerActivityGatewayResult { Status = "FAILED" });
             }
 
             return (1, new SummerActivityGatewayResult { Status = "PENDING" });
         }
 
-        public async Task<bool> HandlePhonePeWebhookAsync(string? authorization, string body)
+        public async Task<bool> HandleGatewayWebhookAsync(string gatewayName, string? authorization, string body)
         {
-            string? merchantOrderId;
-            try
-            {
-                using var doc = JsonDocument.Parse(body);
-                merchantOrderId = doc.RootElement.TryGetProperty("payload", out var payload)
-                                  && payload.TryGetProperty("merchantOrderId", out var id) && id.ValueKind == JsonValueKind.String
-                    ? id.GetString()
-                    : null;
-            }
-            catch (JsonException)
-            {
-                return false;
-            }
-            if (string.IsNullOrWhiteSpace(merchantOrderId) || merchantOrderId.Length > 100)
+            var gateway = _gateways.FindByName(gatewayName);
+            if (gateway == null)
                 return false;
 
-            var order = await GetOnlineOrderAsync(merchantOrderId);
+            var merchantOrderId = gateway.ReadWebhookOrderId(body);
+            if (string.IsNullOrWhiteSpace(merchantOrderId))
+                return false;
+
+            var order = await GetOnlineOrderAsync(merchantOrderId, gateway.GatewayName);
             if (order == null)
                 return false;
 
-            var settings = await _phonePe.GetSettingsAsync(order.GroupCode, order.BranchCode);
-            if (settings == null || !_phonePe.IsValidWebhook(settings, authorization))
+            var settings = await gateway.GetSettingsAsync(order.GroupCode, order.BranchCode);
+            if (settings == null || !gateway.IsValidWebhook(settings, authorization, body))
                 return false;
 
             if (order.Status == 1)
                 return true;
 
-            // the webhook body is only a signal: the payment is confirmed with PhonePe's status api before saving
-            var status = await _phonePe.GetOrderStatusAsync(settings, order.RefNo);
+            var status = await gateway.GetOrderStatusAsync(settings, order.RefNo);
             if (status?.IsCompleted == true)
             {
                 var k = new LinkKey(order.GroupCode, order.BranchCode, order.SessionId, order.OAId);
                 var payment = await GetPaymentInfoAsync(k);
                 if (payment != null && !payment.IsFeePaid)
-                    await CompleteGatewayOrderAsync(order, status, payment);
+                    await CompleteGatewayOrderAsync(order, status, payment, gateway.GatewayName);
             }
             return true;
         }
 
-        private async Task<OnlineOrder?> GetOnlineOrderAsync(string refNo)
+        private async Task<SummerActivityOnlineOrder?> GetOnlineOrderAsync(string refNo, string gatewayName)
         {
             using var con = new SqlConnection(_connectionString);
-            return await con.QueryFirstOrDefaultAsync<OnlineOrder>("Usp_GetSummerActivityOnlineOrder",
-                new { RefNo = refNo, PaymentGateway = PhonePeOptions.GatewayName },
+            return await con.QueryFirstOrDefaultAsync<SummerActivityOnlineOrder>("Usp_GetSummerActivityOnlineOrder",
+                new { RefNo = refNo, PaymentGateway = gatewayName },
                 commandType: CommandType.StoredProcedure);
         }
 
-        // saves a payment PhonePe confirmed: amount must match the order, else it is not saved
-        private async Task<bool> CompleteGatewayOrderAsync(OnlineOrder order, PhonePeOrderStatus status, SummerActivityPaymentInfo payment)
+        private async Task<bool> CompleteGatewayOrderAsync(SummerActivityOnlineOrder order, PaymentOrderStatus status,
+            SummerActivityPaymentInfo payment, string gatewayName)
         {
-            var expectedPaise = (long)Math.Round(order.Amount * 100m, MidpointRounding.AwayFromZero);
             var k = new LinkKey(order.GroupCode, order.BranchCode, order.SessionId, order.OAId);
-            if (status.AmountPaise != expectedPaise)
+            if (!status.IsAmountMatched(order.Amount))
             {
-                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Amount Mismatch (PhonePe)", DomainModel.Admin.ActivityLogStatus.Failed);
+                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", $"Summer Activity Payment Amount Mismatch ({gatewayName})", DomainModel.Admin.ActivityLogStatus.Failed);
                 return false;
             }
 
@@ -546,7 +530,7 @@ namespace Infrastructure.SchoolAdmin
             param.Add("@SessionId", order.SessionId);
             param.Add("@OAId", order.OAId);
             param.Add("@RefNo", order.RefNo);
-            param.Add("@ModeOfPayment", Truncate(status.PaymentMode ?? "PHONEPE", 20));
+            param.Add("@ModeOfPayment", Truncate(status.PaymentMode ?? gatewayName, 20));
             param.Add("@TransId", Truncate(status.TransactionId ?? order.RefNo, 200));
             param.Add("@UTRNo", Truncate(status.Utr ?? "", 50));
             param.Add("@ValidMinutes", GatewayCompleteMinutes);
@@ -555,8 +539,7 @@ namespace Infrastructure.SchoolAdmin
 
             var code = param.Get<int?>("@Result") ?? -99;
             if (code == 1)
-                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT", $"Summer Activity Fee Paid ({status.PaymentMode ?? "PhonePe"})", DomainModel.Admin.ActivityLogStatus.Completed);
-            // -2 = already saved (return page and webhook both came)
+                await LogPaymentAsync(k, payment, "SUMMER_PAYMENT", $"Summer Activity Fee Paid ({status.PaymentMode ?? gatewayName})", DomainModel.Admin.ActivityLogStatus.Completed);
             return code is 1 or -2;
         }
 

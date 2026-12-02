@@ -1,5 +1,5 @@
 using ApplicationInterface.SchoolAdmin;
-using ApplicationInterface.User;
+using ApplicationInterface.Common;
 using ClosedXML.Excel;
 using Dapper;
 using DomainModel.SchoolAdmin;
@@ -17,13 +17,15 @@ namespace Infrastructure.SchoolAdmin
     public class SummerActivityService : ISummerActivity
     {
         private readonly string _connectionString;
-        private readonly IUser _user;
+        private readonly ISecureKeyService _secureKey;
+        private readonly IDefaultSettingService _defaultSetting;
 
-        public SummerActivityService(IConfiguration configuration, IUser user)
+        public SummerActivityService(IConfiguration configuration, ISecureKeyService secureKey, IDefaultSettingService defaultSetting)
         {
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
-            _user = user;
+            _secureKey = secureKey;
+            _defaultSetting = defaultSetting;
             _registrationPageUrl = configuration.GetValue<string>("SummerActivity:RegistrationPageUrl")?.Trim();
             _useTinyUrl = configuration.GetValue<bool>("SummerActivity:UseTinyUrl");
         }
@@ -56,8 +58,7 @@ namespace Infrastructure.SchoolAdmin
                 return new SummerActivityLinkResult { Code = 2 };
 
             // same token as the old pages (G|B|Session|Activity, "+" -> "V3M"), url-encoded for the query string
-            var token = _user.EncryptPassword($"{request.GroupCode}|{request.BranchCode}|{request.SessionId}|{request.SAId}", true)
-                .Replace("+", "V3M");
+            var token = _secureKey.Protect(request.GroupCode, request.BranchCode, request.SessionId, request.SAId);
             var targetUrl = _registrationPageUrl.TrimEnd('/') + "?key=" + Uri.EscapeDataString(token);
 
             if (!_useTinyUrl)
@@ -72,7 +73,7 @@ namespace Infrastructure.SchoolAdmin
             }
 
             // live: tiny link (DefaultSettings TinyUrl) -> Alert_Usp_GenerateSummerActiviryLink (V3MTokenLink)
-            var tinyUrl = (await GetBranchDefaultKeyValueAsync(con, request.GroupCode!, request.BranchCode!, "TinyUrl")).Trim();
+            var tinyUrl = await _defaultSetting.GetValueAsync(request.GroupCode!, request.BranchCode!, "TinyUrl");
             if (tinyUrl.Length == 0 || tinyUrl.LastIndexOf('?') <= 0)
                 return new SummerActivityLinkResult { Code = 0 };
 
@@ -96,10 +97,6 @@ namespace Infrastructure.SchoolAdmin
                 : new SummerActivityLinkResult { Code = -99 };
         }
 
-        private static async Task<string> GetBranchDefaultKeyValueAsync(SqlConnection con, string groupCode, string branchCode, string keyName) =>
-            await con.ExecuteScalarAsync<string?>(
-                "SELECT TOP 1 KeyValue FROM DefaultSettings WHERE GroupCode = @GroupCode AND BranchCode = @BranchCode AND KeyName = @KeyName",
-                new { GroupCode = groupCode, BranchCode = branchCode, KeyName = keyName }) ?? "";
 
         public async Task<byte[]> ExportSummerActivitiesAsync(SummerActivitySearchModel search)
         {

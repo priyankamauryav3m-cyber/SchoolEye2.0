@@ -1,4 +1,4 @@
-﻿@page "/summer-activity-checkout"
+@page "/summer-activity-checkout"
 @layout Layout.LoginLayout
 @using DomainModel.SchoolAdmin
 @using MyApp.Common
@@ -17,7 +17,7 @@
     {
         <div class="co-card co-center">
             <div class="co-spinner"></div>
-            <p class="co-muted mb-0">Preparing secure checkout...</p>
+            <p class="co-muted mb-0">Opening secure payment page...</p>
         </div>
     }
     else if (state == PageState.Error)
@@ -60,7 +60,6 @@
     }
     else if (state == PageState.Success && receipt != null)
     {
-        @* ---------------- success / receipt ---------------- *@
         <div class="co-card co-success" id="co-receipt">
             <div class="co-success-head">
                 <div class="co-tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" /><path d="M14 27l8 8 16-17" /></svg></div>
@@ -93,7 +92,6 @@
     {
         var pay = checkout.Payment;
         <div class="co-card co-main @(IsGateway ? "pp" : "")">
-            @* ---------------- left: merchant + amount ---------------- *@
             <aside class="co-left">
                 <div class="co-merchant">
                     <span class="co-merchant-icon"><i class="bi bi-bank2"></i></span>
@@ -141,11 +139,9 @@
                 </div>
             </aside>
 
-            @* ---------------- middle: payment options ---------------- *@
             <section class="co-options">
                 @if (IsGateway)
                 {
-                    @* PhonePe page offers every option: shown here as information *@
                     <h3>Payment Options</h3>
                     <div class="co-opt-group">UPI Payment</div>
                     @foreach (var option in Options.Take(1))
@@ -179,7 +175,6 @@
 
             @if (IsGateway)
             {
-                @* ---------------- right: PhonePe ---------------- *@
                 <section class="co-pay">
                     <div class="pp-card">
                         <div class="pp-head">
@@ -224,7 +219,6 @@
             }
             else
             {
-            @* ---------------- right: UPI ---------------- *@
             <section class="co-pay">
                 <div class="co-timer @(secondsLeft <= 60 ? "warn" : "")">
                     <i class="bi bi-clock-history"></i> This session will expire in
@@ -310,13 +304,12 @@
     [SupplyParameterFromQuery(Name = "key")]
     public string? Key { get; set; }
 
-    // PhonePe sends the payer back with the order id
     [SupplyParameterFromQuery(Name = "order")]
     public string? Order { get; set; }
 
     private enum PageState { Loading, Ready, Success, Error, Verifying, Pending }
-    private const string PhonePeGateway = "PHONEPE";
-    private bool IsGateway => checkout?.Gateway == PhonePeGateway;
+    private const string TestGateway = "TEST";
+    private bool IsGateway => !string.IsNullOrWhiteSpace(checkout?.Gateway) && checkout.Gateway != TestGateway;
     private string? payError;
     private PageState state = PageState.Loading;
     private SummerActivityCheckoutInfo? checkout;
@@ -336,7 +329,6 @@
         new("WALLET", "Wallet", "Pay using a wallet", "bi-wallet2", "PhonePe wallet", Array.Empty<string>())
     };
 
-    // one payment option of the PhonePe page (information only)
     private static RenderFragment GatewayOption(PayOption option) => __builder =>
     {
         <div class="co-option pp-option @(option.Key == "UPI" ? "active" : "")">
@@ -374,7 +366,6 @@
             await StartCheckout();
     }
 
-    // back from PhonePe: the API asks PhonePe for the real status (the browser's word is never trusted)
     private async Task VerifyReturn()
     {
         if (string.IsNullOrWhiteSpace(Key) || string.IsNullOrWhiteSpace(Order))
@@ -431,7 +422,6 @@
             if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
                 && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
             {
-                // full page load: PhonePe's own page (overlay stays till the browser leaves)
                 Navigation.NavigateTo(url.ToString(), forceLoad: true);
                 return;
             }
@@ -451,7 +441,26 @@
         StateHasChanged();
     }
 
-    // new attempt after a failed PhonePe payment: checkout without the old order id
+    private async Task RedirectToPhonePe()
+    {
+        try
+        {
+            var response = await httpService.Post<ApiResponse<SummerActivityGatewayStart>>("SummerActivityRegistration/StartGatewayPayment",
+                new SummerActivityGatewayRequest { Key = Key });
+            if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
+                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+            {
+                Navigation.NavigateTo(url.ToString(), forceLoad: true);
+                return;
+            }
+            Fail(response?.Message ?? "Unable to start the payment right now. Please try again.");
+        }
+        catch (Exception)
+        {
+            Fail("Unable to start the payment right now. Please try again after some time.");
+        }
+    }
+
     private void TryAgain() =>
         Navigation.NavigateTo($"summer-activity-checkout?key={Uri.EscapeDataString(Key ?? "")}", forceLoad: true);
 
@@ -476,14 +485,15 @@
                     receipt = checkout.Receipt;
                     state = PageState.Success;
                 }
+                else if (IsGateway)
+                {
+                    await RedirectToPhonePe();
+                    return;
+                }
                 else
                 {
-                    // PhonePe has its own timer on its page
-                    if (checkout.Gateway != PhonePeGateway)
-                    {
-                        secondsLeft = checkout.SecondsLeft;
-                        StartTimer();
-                    }
+                    secondsLeft = checkout.SecondsLeft;
+                    StartTimer();
                     state = PageState.Ready;
                 }
             }
@@ -540,7 +550,6 @@
         StateHasChanged();
         try
         {
-            // same wait as a UPI collect request before the confirmation
             await Task.Delay(2200);
             var response = await httpService.Post<ApiResponse<SummerActivityPaymentReceipt>>("SummerActivityRegistration/PayTest",
                 new SummerActivityPayRequest { Key = Key, OrderId = checkout.OrderId, UpiId = value });
@@ -553,7 +562,6 @@
             }
             else if (response?.Code == 2 || response?.Code == -2)
             {
-                // paid already (another tab): show the receipt
                 await StartCheckout();
             }
             else if (response?.Code == -3)

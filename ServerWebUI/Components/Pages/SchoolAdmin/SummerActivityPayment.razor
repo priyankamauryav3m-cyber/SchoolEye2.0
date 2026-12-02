@@ -10,7 +10,6 @@
 <PageTitle>Complete Your Payment</PageTitle>
 
 <div class="pay-page">
-    @* ---------- top bar ---------- *@
     <header class="pay-topbar">
         <div class="pay-topbar-in">
             <div class="pay-brand">
@@ -65,7 +64,6 @@
                 </div>
 
                 <div class="pay-grid">
-                    @* ---------- activity information ---------- *@
                     <section>
                         <h3 class="pay-label">ACTIVITY INFORMATION</h3>
                         <div class="pay-info">
@@ -89,7 +87,6 @@
                         <p class="pay-protect"><i class="bi bi-lock-fill"></i> Your payment details are protected by a secure checkout.</p>
                     </section>
 
-                    @* ---------- payment summary ---------- *@
                     <section>
                         <h3 class="pay-label">PAYMENT SUMMARY</h3>
                         <div class="pay-summary">
@@ -111,8 +108,19 @@
                             }
                             else
                             {
-                                <button type="button" class="pay-btn" @onclick="ProceedToPay" disabled="@(info.TotalAmount <= 0)">
-                                    Proceed to Pay <i class="bi bi-arrow-right"></i>
+                                @if (payError != null)
+                                {
+                                    <div class="co-err"><i class="bi bi-exclamation-circle"></i> @payError</div>
+                                }
+                                <button type="button" class="pay-btn" @onclick="ProceedToPay" disabled="@(info.TotalAmount <= 0 || paying)">
+                                    @if (paying)
+                                    {
+                                        <span class="spinner-border spinner-border-sm"></span> <span>Opening payment page...</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Proceed to Pay</span> <i class="bi bi-arrow-right"></i>
+                                    }
                                 </button>
                             }
                             <small class="pay-sum-secure"><i class="bi bi-shield-check"></i> Secure and encrypted transaction</small>
@@ -134,7 +142,8 @@
     private PageState state = PageState.Loading;
     private SummerActivityPaymentInfo? info;
     private string? errorMessage;
-    private bool loaded;
+    private bool loaded, paying;
+    private string? payError;
 
     private static string Money(decimal amount) => "₹" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
 
@@ -176,9 +185,43 @@
         StateHasChanged();
     }
 
-    // checkout page of this registration (same key)
-    private void ProceedToPay()
+    private async Task ProceedToPay()
     {
-        Navigation.NavigateTo($"summer-activity-checkout?key={Uri.EscapeDataString(Key ?? "")}");
+        if (paying || info == null) return;
+        if (info.IsFeePaid)
+        {
+            OpenCheckout();
+            return;
+        }
+
+        paying = true;
+        payError = null;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<SummerActivityGatewayStart>>("SummerActivityRegistration/StartGatewayPayment",
+                new SummerActivityGatewayRequest { Key = Key });
+            if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
+                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+            {
+                Navigation.NavigateTo(url.ToString(), forceLoad: true);
+                return;
+            }
+            if (response?.Code is 2 or -4)
+            {
+                OpenCheckout();
+                return;
+            }
+            payError = response?.Message ?? "Unable to start the payment right now. Please try again.";
+        }
+        catch (Exception)
+        {
+            payError = "Unable to start the payment right now. Please try again.";
+        }
+        paying = false;
+        StateHasChanged();
     }
+
+    private void OpenCheckout() =>
+        Navigation.NavigateTo($"summer-activity-checkout?key={Uri.EscapeDataString(Key ?? "")}");
 }
