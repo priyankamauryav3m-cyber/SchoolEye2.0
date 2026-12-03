@@ -1,0 +1,696 @@
+@page "/OnlineTransForSummerActivity"
+@rendermode InteractiveServer
+@using DomainModel.Admin
+@using DomainModel.Common
+@using DomainModel.SchoolAdmin
+@using DomainModel.SchoolMaster
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+@inject ICommonMethod CommonMethod
+@inject IJSRuntime JS
+@implements IDisposable
+
+<style>
+    .otsa-st {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+        .otsa-st.ok {
+            color: #15803d;
+            background: #dcfce7;
+        }
+
+        .otsa-st.wait {
+            color: #b45309;
+            background: #fef3c7;
+        }
+
+        .otsa-st.fail {
+            color: #b91c1c;
+            background: #fee2e2;
+        }
+
+    .otsa-r {
+        width: 100%;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .otsa-c {
+        width: 100%;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    .otsa-sel {
+        font-size: 12px;
+        font-weight: 700;
+        color: #1e6fb3;
+        white-space: nowrap;
+    }
+
+    .otsa-empty {
+        padding: 40px 15px;
+        text-align: center;
+        color: #64748b;
+        font-size: 13px;
+    }
+
+        .otsa-empty i {
+            display: block;
+            font-size: 28px;
+            color: #94a3b8;
+            margin-bottom: 8px;
+        }
+
+    .otsa-total {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: #15803d;
+        background: #dcfce7;
+        border: 1px solid #bbf7d0;
+        white-space: nowrap;
+    }
+
+    html.dark-mode .otsa-st.ok {
+        color: #4ade80;
+        background: #13291d;
+    }
+
+    html.dark-mode .otsa-st.wait {
+        color: #fbbf24;
+        background: #2d230d;
+    }
+
+    html.dark-mode .otsa-st.fail {
+        color: #f87171;
+        background: #2f1515;
+    }
+
+    html.dark-mode .otsa-total {
+        color: #4ade80;
+        background: #13291d;
+        border-color: #1f5135;
+    }
+</style>
+
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            <PageHeading Tittle="Online Transactions - Summer Activity">
+                <div class="form-box">
+                    <InputSelect TValue="string" Value="@groupCode" ValueExpression="@(() => groupCode)" ValueChanged="OnGroupChanged" class="form-input" title="Group">
+                        <option value="">-- Select Group --</option>
+                        @foreach (var g in grouplist)
+                        {
+                            <option value="@g.GroupCode">@g.GroupName</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <InputSelect TValue="string" Value="@branchCode" ValueExpression="@(() => branchCode)" ValueChanged="OnBranchChanged" class="form-input" title="Branch">
+                        <option value="">-- Select Branch --</option>
+                        @foreach (var b in branchlist)
+                        {
+                            <option value="@b.BranchCode">@b.BranchName</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <InputSelect @bind-Value="search.SessionId" class="form-input" title="Session">
+                        <option value="0">All</option>
+                        @foreach (var s in sessionlist.Where(x => x.IsValid))
+                        {
+                            <option value="@s.SessionId">@s.SessionName</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <InputSelect @bind-Value="search.PaymentGateway" class="form-input" title="Payment Gateway">
+                        <option value="">All Gateway</option>
+                        @foreach (var pg in gatewaylist)
+                        {
+                            <option value="@pg">@pg</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="form-box">
+                    <button class="icon-btn icon-btn-white open-popup" @onclick="OpenSearch" title="More filters" tabindex="0">
+                        <i class="bi bi-sliders"></i>
+                    </button>
+                </div>
+                <div class="form-box">
+                    <button class="ui fade op-1 animated button form-btn" @onclick="SearchTrans" tabindex="0">
+                        <div class="visible content">Search</div>
+                        <div class="hidden content">
+                            <i class="bi bi-search"></i>
+                        </div>
+                    </button>
+                </div>
+            </PageHeading>
+        </div>
+
+        <div class="col-12 p-1">
+            <div class="card">
+                <div class="card-body table-card p-0">
+                    <div class="quick-main">
+                        <div class="grid-box-with-btn">
+                            <QuickGrid Items="@FilteredTrans" Class="table" Pagination="@pagination">
+                                <TemplateColumn Title="" Align="Align.Center">
+                                    <HeaderTemplate>
+                                        <div class="d-flex align-items-center justify-content-center">
+                                            <input type="checkbox" title="Select all (not successful)"
+                                                   checked="@AllSelected" disabled="@(!SelectableRows.Any() || isVerifying)"
+                                                   @onchange="e => ToggleAll((bool)e.Value!)" @onclick:stopPropagation="true" />
+                                        </div>
+                                    </HeaderTemplate>
+                                    <ChildContent>
+                                        <div class="d-flex align-items-center justify-content-center">
+                                            <input type="checkbox" title="@(context.TransStatus == 1 ? "Already successful" : "Select")"
+                                                   checked="@IsSelected(context)" disabled="@(context.TransStatus == 1 || string.IsNullOrWhiteSpace(context.TransId) || isVerifying)"
+                                                   @onchange="e => ToggleRow(context, (bool)e.Value!)" @onclick:stopPropagation="true" />
+                                        </div>
+                                    </ChildContent>
+                                </TemplateColumn>
+                                <PropertyColumn Property="@(x => x.TransId)" Title="Trans. Id" Sortable="true" Align="Align.Left">
+                                    <ColumnOptions>
+                                        <div class="search-box">
+                                            <input type="search" @bind="transIdFilter" @bind:event="oninput" @bind:after="ResetPage" placeholder="Trans. Id..." />
+                                        </div>
+                                    </ColumnOptions>
+                                </PropertyColumn>
+                                <TemplateColumn Title="ActivityId" Align="Align.Center" Sortable="true" SortBy="@(GridSort<OnlineTransSummerActivityRow>.ByAscending(x => x.ActivityId))">
+                                    <div class="otsa-r">@(context.ActivityId?.ToString() ?? " ")</div>
+                                </TemplateColumn>
+                                <PropertyColumn Property="@(x => x.ActivityName)" Title="Activity Name" Sortable="true" Align="Align.Left">
+                                    <ColumnOptions>
+                                        <div class="search-box">
+                                            <input type="search" @bind="activityNameFilter" @bind:event="oninput" @bind:after="ResetPage" placeholder="Activity Name..." />
+                                        </div>
+                                    </ColumnOptions>
+                                </PropertyColumn>
+                                <TemplateColumn Title="Contact No." Align="Align.Center">
+                                    <div class="otsa-c">@(string.IsNullOrWhiteSpace(context.ContactNo) ? " " : (PiiMask.Mobile(context.ContactNo) ?? " "))</div>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Amount" Align="Align.Center" Sortable="true" SortBy="@(GridSort<OnlineTransSummerActivityRow>.ByAscending(x => x.Amount))">
+                                    <div class="otsa-r">@(context.Amount.HasValue ? Rupee(context.Amount.Value) : " ")</div>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Trans Date" Align="Align.Center" Sortable="true" SortBy="@(GridSort<OnlineTransSummerActivityRow>.ByAscending(x => x.TransDate))">
+                                    <div class="otsa-c">@(context.TransDate?.ToString("dd-MM-yyyy hh:mm tt") ?? " ")</div>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Status" Align="Align.Center" Sortable="true" SortBy="@(GridSort<OnlineTransSummerActivityRow>.ByAscending(x => x.TransStatus))">
+                                    <ColumnOptions>
+                                        <div>
+                                            <label>
+                                                <input type="radio" name="otsaStatus" checked="@(statusFilter == StatusBoth)" @onchange="() => SetStatusFilter(StatusBoth)" /> Both
+                                            </label>
+                                            <label>
+                                                <input type="radio" name="otsaStatus" checked="@(statusFilter == StatusSuccess)" @onchange="() => SetStatusFilter(StatusSuccess)" /> Successful
+                                            </label>
+                                            <label>
+                                                <input type="radio" name="otsaStatus" checked="@(statusFilter == StatusFailed)" @onchange="() => SetStatusFilter(StatusFailed)" /> Failed
+                                            </label>
+                                        </div>
+                                    </ColumnOptions>
+                                    <ChildContent>
+                                        <div class="otsa-c">
+                                            <span class="otsa-st @StatusClass(context.TransStatus)">
+                                                <i class="bi @StatusIcon(context.TransStatus)"></i> @context.StatusName
+                                            </span>
+                                        </div>
+                                    </ChildContent>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Fee Type" Align="Align.Center" Sortable="true" SortBy="@(GridSort<OnlineTransSummerActivityRow>.ByAscending(x => x.FeeType))">
+                                    <div class="otsa-c">@(string.IsNullOrWhiteSpace(context.FeeType) ? " " : context.FeeType)</div>
+                                </TemplateColumn>
+                            </QuickGrid>
+                            @if (!FilteredTrans.Any())
+                            {
+                                <div class="otsa-empty">
+                                    <i class="bi bi-receipt"></i>
+                                    @(searched ? "No transaction found for the selected filters." : "Select the filters and click Search to see the transactions.")
+                                </div>
+                            }
+                        </div>
+                        <div class="footer-pagination">
+                            <div class="d-flex align-items-center gap-3">
+                                @if (FilteredTrans.Any())
+                                {
+                                    <span class="otsa-total"><i class="bi bi-check-circle-fill"></i> Successful: @Rupee(FilteredTrans.Where(x => x.TransStatus == 1).Sum(x => x.Amount ?? 0))</span>
+                                }
+                                <div class="welcome-text w-100">
+                                    <Paginator State="@pagination" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 p-1">
+            <div class="page-heading d-flex align-items-center justify-content-end">
+                <div class="d-flex align-items-center gap-2">
+                    @if (selectedRefNos.Count > 0)
+                    {
+                        <span class="otsa-sel">@selectedRefNos.Count selected</span>
+                    }
+                    <div class="form-box">
+                        <button class="table-btn" @onclick="VerifyTransactions" disabled="@isVerifying" title="Check the selected transactions with the payment gateway">
+                            @if (isVerifying)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            Verify Transaction
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (ShowPopup)
+{
+    <div class="custom-modal row m-0">
+        <div class="col-12 col-sm-10 col-md-8 col-lg-7 col-xl-6">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">Search Online Transactions</h5>
+                    <button data-access="Close" type="button" @onclick="ClosePopup" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row m-0 form-row">
+                        <div class="col-12 col-sm-6 px-2">
+                            <div class="form-box-group">
+                                <InputText class="floating-input" placeholder=" " maxlength="100" autocomplete="off"
+                                           @bind-Value="search.OrderId" oninput="this.value=this.value.replace(/[^a-zA-Z0-9_-]/g,'')" />
+                                <label class="floating-label">Order Id</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 px-2">
+                            <div class="form-box-group static-label">
+                                <InputSelect @bind-Value="search.TransStatus" class="floating-input">
+                                    <option value="-2">All</option>
+                                    <option value="1">Successful</option>
+                                    <option value="0">Initiated</option>
+                                    <option value="2">Failed</option>
+                                </InputSelect>
+                                <label class="floating-label">Status</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 px-2">
+                            <div class="form-box-group static-label">
+                                <InputDate class="floating-input" placeholder=" " @bind-Value="search.TransFromDate" />
+                                <label class="floating-label">Trans. Date From</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 px-2">
+                            <div class="form-box-group static-label">
+                                <InputDate class="floating-input" placeholder=" " @bind-Value="search.TransToDate" />
+                                <label class="floating-label">Trans. Date To</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 px-2">
+                            <div class="form-box-group static-label">
+                                <InputSelect @bind-Value="search.TransType" class="floating-input">
+                                    <option value="@OnlineTransSummerActivityRow.SummerActivityFeeType">@OnlineTransSummerActivityRow.SummerActivityFeeType</option>
+                                </InputSelect>
+                                <label class="floating-label">Fee Type</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <button class="ui fade op-1 animated button form-btn" @onclick="ResetFilters" tabindex="0">
+                            <div class="visible content">Reset</div>
+                            <div class="hidden content"><i class="bi bi-arrow-counterclockwise"></i></div>
+                        </button>
+                        <button class="ui fade op-1 animated button form-btn" @onclick="SearchTrans" tabindex="0">
+                            <div class="visible content">Search</div>
+                            <div class="hidden content"><i class="bi bi-search"></i></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+@code {
+    private List<GroupMaster> grouplist = new();
+    private List<BranchModel> branchlist = new();
+    private List<SessionModel> sessionlist = new();
+    private List<string> gatewaylist = new();
+    private List<OnlineTransSummerActivityRow> translist = new();
+    private OnlineTransSummerActivitySearch search = new();
+    private PaginationState pagination = new() { ItemsPerPage = 15 };
+    private string? groupCode;
+    private string? branchCode;
+    private long currentSession;
+    private bool ShowPopup;
+    private bool IsLoading;
+    private bool searched;
+
+    // grid filters (on the searched list)
+    private const string StatusBoth = "both";
+    private const string StatusSuccess = "success";
+    private const string StatusFailed = "failed";
+    private string? transIdFilter;
+    private string? activityNameFilter;
+    private string statusFilter = StatusBoth;
+
+    private static readonly System.Globalization.CultureInfo InCulture = new("en-IN");
+
+    private static string Rupee(decimal amount) => "₹ " + amount.ToString("N2", InCulture);
+
+    private IQueryable<OnlineTransSummerActivityRow> FilteredTrans
+    {
+        get
+        {
+            var result = translist.AsQueryable();
+            if (!string.IsNullOrWhiteSpace(transIdFilter))
+                result = result.Where(x => x.TransId != null && x.TransId.Contains(transIdFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(activityNameFilter))
+                result = result.Where(x => x.ActivityName != null && x.ActivityName.Contains(activityNameFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (statusFilter == StatusSuccess)
+                result = result.Where(x => x.TransStatus == 1);
+            else if (statusFilter == StatusFailed)
+                result = result.Where(x => x.TransStatus != 0 && x.TransStatus != 1);
+            return result;
+        }
+    }
+
+    private async Task ResetPage() => await pagination.SetCurrentPageIndexAsync(0);
+
+    // ---------- Verify Transaction (selected rows) ----------
+    private readonly HashSet<string> selectedRefNos = new(StringComparer.OrdinalIgnoreCase);
+    private bool isVerifying;
+
+    private IQueryable<OnlineTransSummerActivityRow> SelectableRows =>
+        FilteredTrans.Where(x => x.TransStatus != 1 && x.TransId != null && x.TransId != "");
+
+    private bool AllSelected => SelectableRows.Any() && SelectableRows.All(x => selectedRefNos.Contains(x.TransId!));
+
+    private bool IsSelected(OnlineTransSummerActivityRow row) =>
+        !string.IsNullOrWhiteSpace(row.TransId) && selectedRefNos.Contains(row.TransId);
+
+    private void ToggleRow(OnlineTransSummerActivityRow row, bool isChecked)
+    {
+        if (string.IsNullOrWhiteSpace(row.TransId) || row.TransStatus == 1)
+            return;
+        if (isChecked)
+            selectedRefNos.Add(row.TransId);
+        else
+            selectedRefNos.Remove(row.TransId);
+    }
+
+    private void ToggleAll(bool isChecked)
+    {
+        foreach (var row in SelectableRows.ToList())
+        {
+            if (isChecked)
+                selectedRefNos.Add(row.TransId!);
+            else
+                selectedRefNos.Remove(row.TransId!);
+        }
+    }
+
+    private async Task VerifyTransactions()
+    {
+        if (isVerifying)
+            return;
+        if (selectedRefNos.Count == 0)
+        {
+            await JS.InvokeVoidAsync("showSelectRecordAlert");
+            return;
+        }
+        if (selectedRefNos.Count > OnlineTransVerifyRequest.MaxRefNos)
+        {
+            await Alert.ShowWarning($"You can verify up to {OnlineTransVerifyRequest.MaxRefNos} transactions at a time.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
+        {
+            await Alert.ShowWarning("Please select the group and branch.");
+            return;
+        }
+
+        OnlineTransVerifyResult? data = null;
+        string? message = null;
+        try
+        {
+            isVerifying = true;
+            IsLoading = true;
+            StateHasChanged();
+
+            var response = await httpService.Post<ApiResponse<OnlineTransVerifyResult>>("OnlineTransSummerActivity/VerifyTransactions",
+                new OnlineTransVerifyRequest { GroupCode = groupCode, BranchCode = branchCode, RefNos = selectedRefNos.ToList() });
+            if (response == null || !response.Success || response.Data == null)
+                message = response?.Message ?? "Unable to verify the transactions right now. Please try again.";
+            else
+                data = response.Data;
+        }
+        catch (Exception)
+        {
+            message = "Unable to verify the transactions right now. Please try again.";
+        }
+        finally
+        {
+            isVerifying = false;
+            IsLoading = false;
+            StateHasChanged();
+        }
+
+        if (data == null)
+        {
+            await Alert.ShowError(message!);
+            return;
+        }
+
+        var ok = data.Rows.Count(x => x.Result == OnlineTransVerifyRow.Successful);
+        var failed = data.Rows.Count(x => x.Result == OnlineTransVerifyRow.Failed);
+        var pending = data.Rows.Count(x => x.Result == OnlineTransVerifyRow.Pending);
+        var skipped = data.Rows.Where(x => x.Result == OnlineTransVerifyRow.Skipped).ToList();
+
+        var text = $"Successful: {ok}, Failed: {failed}, Pending: {pending}";
+        if (skipped.Count > 0)
+            text += $", Not verified: {skipped.Count} ({string.Join("; ", skipped.Take(3).Select(x => x.RefNo + " - " + x.Message))}{(skipped.Count > 3 ? " ..." : "")})";
+
+        if (ok + failed > 0)
+            await Alert.ShowSuccess(text);
+        else
+            await Alert.ShowWarning(text);
+
+        await SearchTrans();
+    }
+
+    private async Task SetStatusFilter(string value)
+    {
+        statusFilter = value;
+        await ResetPage();
+    }
+
+    protected override void OnInitialized()
+    {
+        PermissionState.OnChange += StateHasChanged;
+    }
+
+    public void Dispose() => PermissionState.OnChange -= StateHasChanged;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            IsLoading = true;
+            StateHasChanged();
+
+            groupCode = (await sessionStorage.GetAsync<string>("GroupCode")).Value;
+            var userBranch = (await sessionStorage.GetAsync<string>("BranchCode")).Value;
+
+            currentSession = await CommonMethod.SetCurrentSessionData();
+            search.SessionId = currentSession;
+            sessionlist = await httpService.Get<List<SessionModel>>("Session/GetSession") ?? new();
+            grouplist = await httpService.Get<List<GroupMaster>>("GroupMaster/GroupMaster") ?? new();
+
+            if (!string.IsNullOrWhiteSpace(groupCode) && grouplist.All(x => x.GroupCode != groupCode))
+                groupCode = null;
+
+            await LoadBranches(userBranch);
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to load the page data right now. Please try again.");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnGroupChanged(string? value)
+    {
+        groupCode = value;
+        await ClearResult();
+        await LoadBranches(null);
+    }
+
+    private async Task OnBranchChanged(string? value)
+    {
+        branchCode = value;
+        await ClearResult();
+        await LoadGateways();
+    }
+
+    // branches of the selected group; keeps the given branch when it belongs to the group, else the first one
+    private async Task LoadBranches(string? preferredBranch)
+    {
+        branchlist = new();
+        branchCode = null;
+        if (!string.IsNullOrWhiteSpace(groupCode))
+        {
+            branchlist = await httpService.Post<List<BranchModel>>("Branch/GetBranch", new SearchAnyRequestModel { GroupCode = groupCode }) ?? new();
+            branchCode = branchlist.Any(x => x.BranchCode == preferredBranch)
+                ? preferredBranch
+                : branchlist.FirstOrDefault()?.BranchCode;
+        }
+        await LoadGateways();
+    }
+
+    // Select Gateway from V3M_FIN_PaymentGateway of the group / branch
+    private async Task LoadGateways()
+    {
+        gatewaylist = new();
+        search.PaymentGateway = "";
+        if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
+            return;
+
+        var response = await httpService.Post<ApiResponse<List<string>>>("OnlineTransSummerActivity/GetPaymentGateways",
+            new PaymentGatewaySearch { GroupCode = groupCode, BranchCode = branchCode });
+        gatewaylist = response != null && response.Success ? response.Data ?? new() : new();
+    }
+
+    private async Task ClearResult()
+    {
+        translist = new();
+        selectedRefNos.Clear();
+        searched = false;
+        await pagination.SetCurrentPageIndexAsync(0);
+    }
+
+    private void OpenSearch() => ShowPopup = true;
+
+    private void ClosePopup() => ShowPopup = false;
+
+    private void ResetFilters()
+    {
+        search.OrderId = null;
+        search.TransStatus = -2;
+        search.TransFromDate = null;
+        search.TransToDate = null;
+        search.TransType = OnlineTransSummerActivityRow.SummerActivityFeeType;
+    }
+
+    private async Task SearchTrans()
+    {
+        if (string.IsNullOrWhiteSpace(groupCode))
+        {
+            await Alert.ShowWarning("Please select the group.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(branchCode))
+        {
+            await Alert.ShowWarning("Please select the branch.");
+            return;
+        }
+        if (search.TransFromDate.HasValue && search.TransToDate.HasValue && search.TransFromDate.Value.Date > search.TransToDate.Value.Date)
+        {
+            await Alert.ShowWarning("Trans. date from cannot be after trans. date to.");
+            return;
+        }
+
+        search.GroupCode = groupCode;
+        search.BranchCode = branchCode;
+        search.OrderId = search.OrderId?.Trim();
+        search.TransType = OnlineTransSummerActivityRow.SummerActivityFeeType;
+
+        try
+        {
+            ShowPopup = false;
+            IsLoading = true;
+            StateHasChanged();
+
+            selectedRefNos.Clear();
+            var response = await httpService.Post<ApiResponse<List<OnlineTransSummerActivityRow>>>("OnlineTransSummerActivity/Search", search);
+            if (response == null || !response.Success)
+            {
+                translist = new();
+                await Alert.ShowError(response?.Message ?? "Unable to load the transactions right now. Please try again.");
+            }
+            else
+            {
+                translist = response.Data ?? new();
+            }
+            searched = true;
+            await pagination.SetCurrentPageIndexAsync(0);
+        }
+        catch (Exception)
+        {
+            translist = new();
+            await Alert.ShowError("Unable to load the transactions right now. Please try again.");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private static string StatusClass(int status) => status switch
+    {
+        1 => "ok",
+        0 => "wait",
+        _ => "fail"
+    };
+
+    private static string StatusIcon(int status) => status switch
+    {
+        1 => "bi-check-circle-fill",
+        0 => "bi-hourglass-split",
+        _ => "bi-x-circle-fill"
+    };
+}

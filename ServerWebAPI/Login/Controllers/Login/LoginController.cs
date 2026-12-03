@@ -143,47 +143,28 @@ namespace ServerWebAPI.Login.Controllers.Login
         [HttpPost]
         public async Task<IActionResult> SendOtp([FromBody] SendOtpRequest request)
         {
+            if (request == null || request.UserId <= 0 || string.IsNullOrWhiteSpace(request.SendTo))
+                return Ok(OtpSendResponse((2, 0)));
             try
             {
-                var result = await _userService.GenerateAndSendOtpAsync(request.UserId, request.SendTo);
-
-                switch (result)
-                {
-                    case 1:
-                        return Ok(new ApiResponse<string>
-                        {
-                            Success = true,
-                            Code = 1,
-                            Message = $"OTP sent successfully to {request.SendTo}."
-                        });
-
-                    case 2:
-                        return Ok(new ApiResponse<string>
-                        {
-                            Success = false,
-                            Code = 2,
-                            Message = "User not found."
-                        });
-
-                    default:
-                        return Ok(new ApiResponse<string>
-                        {
-                            Success = false,
-                            Code = 0,
-                            Message = "Unable to send OTP."
-                        });
-                }
+                return Ok(OtpSendResponse(await _userService.GenerateAndSendOtpAsync(request.UserId, request.SendTo)));
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, new ApiResponse<string>
-                {
-                    Success = false,
-                    Code = 500,
-                    Message = ex.Message
-                });
+                return StatusCode(500, new ApiResponse<string> { Success = false, Code = 500, Message = "Unable to send OTP right now. Please try again." });
             }
         }
+
+        // GenerateAndSendOtpAsync: 1 sent, 2 user not found, 3 not the user's own email / mobile, 4 SMS not sent
+        // Data = OTP validity in minutes (DefaultSettings LoginOTPMins)
+        private static ApiResponse<string> OtpSendResponse((int Code, int Minutes) result) => result.Code switch
+        {
+            1 => new ApiResponse<string> { Success = true, Code = 1, Message = "OTP sent successfully.", Data = result.Minutes.ToString() },
+            2 => new ApiResponse<string> { Success = false, Code = 2, Message = "User not found." },
+            3 => new ApiResponse<string> { Success = false, Code = 3, Message = "The selected email / mobile number is not registered for this user." },
+            4 => new ApiResponse<string> { Success = false, Code = 4, Message = "Unable to send the OTP SMS right now. Please try again or use email." },
+            _ => new ApiResponse<string> { Success = false, Code = 0, Message = "Unable to send OTP." }
+        };
 
         [AllowAnonymous]
         [HttpPost]
@@ -272,46 +253,15 @@ namespace ServerWebAPI.Login.Controllers.Login
         [Route("ResendOtp")]
         public async Task<IActionResult> ResendOtp([FromBody] ResendOtpRequestDto request)
         {
+            if (request == null || request.UserId <= 0 || string.IsNullOrWhiteSpace(request.SendTo))
+                return Ok(OtpSendResponse((2, 0)));
             try
             {
-                //var user = await _userService.GetUserByIdAsync(request.UserId);
-
-                if (request == null)
-                {
-                    return Ok(new ApiResponse<string>
-                    {
-                        Success = false,
-                        Code = 2,
-                        Message = "User not found."
-                    });
-                }
-
-                var result = await _userService.GenerateAndSendOtpAsync(request.UserId, request.SendTo);
-                if (result == 1)
-                {
-                    return Ok(new ApiResponse<string>
-                    {
-                        Success = true,
-                        Code = 1,
-                        Message = "OTP sent successfully."
-                    });
-                }
-
-                return Ok(new ApiResponse<string>
-                {
-                    Success = false,
-                    Code = result,
-                    Message = "Unable to send OTP."
-                });
+                return Ok(OtpSendResponse(await _userService.GenerateAndSendOtpAsync(request.UserId, request.SendTo)));
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, new ApiResponse<string>
-                {
-                    Success = false,
-                    Code = 500,
-                    Message = ex.Message
-                });
+                return StatusCode(500, new ApiResponse<string> { Success = false, Code = 500, Message = "Unable to send OTP right now. Please try again." });
             }
         }
         [AllowAnonymous]

@@ -3,6 +3,7 @@ using Dapper;
 using DomainModel.Admin;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -26,8 +27,11 @@ namespace Infrastructure.SchoolMaster
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly WhatsAppSettings _whatsApp;
         private readonly SmsSettings _sms;
-        public SendSMSService(IConfiguration configuration, IHttpClientFactory httpClientFactory, HttpClient http = null, IConfiguration config = null)
+        private readonly Microsoft.Extensions.Logging.ILogger<SendSMSService>? _logger;
+        public SendSMSService(IConfiguration configuration, IHttpClientFactory httpClientFactory, HttpClient http = null, IConfiguration config = null,
+            Microsoft.Extensions.Logging.ILogger<SendSMSService>? logger = null)
         {
+            _logger = logger;
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
             ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
             _http = http;
@@ -304,6 +308,125 @@ namespace Infrastructure.SchoolMaster
             if (!await MatchesSmsTemplateAsync(text, groupCode, branchCode))
                 return Fail(result, WhatsAppFailure.TemplateMismatch, "Message does not match the SMS template. Only the {#var#} parts can be changed.");
 
+            return await SendSmsTextAsync(result, to, text, settings, cancellationToken);
+        }
+
+        public static string LoginOtpText(string otp, int validMinutes) =>
+            $"Your OTP for login is: {otp}\n\nThis code is valid for {validMinutes} minutes. Do not share it with anyone.";
+
+        public async Task<WhatsAppSendResult> SendLoginOtpSmsAsync(string groupCode, string branchCode, string mobileNo, string otp,
+            int validMinutes, CancellationToken cancellationToken = default)
+        {
+            var result = new WhatsAppSendResult { Provider = "Pinnacle SMS", MessageType = "sms" };
+            if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
+                return Fail(result, WhatsAppFailure.SettingsMissing, "Group / branch of the user was not found.");
+
+            var countryCode = CountryCode(_sms.CountryCode);
+            var full = ToWhatsAppNumber(mobileNo, countryCode);
+            result.MobileNo = PiiMask.Mobile(full ?? mobileNo);
+            if (full == null)
+                return Fail(result, WhatsAppFailure.InvalidMobile, "Mobile number is not valid.");
+
+            var settings = await GetMessageSettingsAsync(groupCode.Trim(), branchCode.Trim());
+            var to = _sms.MobileWithCountryCode ? full : full[countryCode.Length..];
+
+            // 1) the branch's registered OTP template (DetSMSEmailText, {#var#} = OTP) - same DLT text as Send Message
+            // 2) DefaultSettings LoginOTPMessage  3) default text
+            var text = await GetLoginOtpTextAsync(groupCode.Trim(), branchCode.Trim(), otp, validMinutes);
+            if (text == null)
+            {
+                var otpSettings = await GetLoginOtpSettingsAsync(groupCode.Trim(), branchCode.Trim());
+                text = !string.IsNullOrWhiteSpace(otpSettings.Message)
+                    ? FillLoginOtpMessage(otpSettings.Message, otp, validMinutes)
+                    : LoginOtpText(otp, validMinutes);
+            }
+            var sent = await SendSmsTextAsync(result, to, text, settings, cancellationToken);
+
+            // provider reply for delivery checks (smsjust message id); the OTP itself is not logged
+            _logger?.LogInformation(
+                "Login OTP SMS {GroupCode}/{BranchCode} to {Mobile} via sender {SenderId}: success={Success}, http={Status}, msgId={MessageId}, reply={Reply}, text={Text}",
+                groupCode, branchCode, sent.MobileNo, settings.SmsSenderId, sent.Success, sent.ProviderStatusCode,
+                sent.ProviderMessageId, Cut(sent.ProviderResponse, 300), text.Replace(otp, "******"));
+            return sent;
+        }
+
+        // DefaultSettings: LoginOTPMessage (text with (OTP) / (DURATION); in KeyValue or, when KeyValue is only a
+        // label, in Description) and LoginOTPMins (validity in minutes). Latest row of each key wins.
+        public async Task<LoginOtpSettings> GetLoginOtpSettingsAsync(string groupCode, string branchCode)
+        {
+            using var db = new SqlConnection(_connectionString);
+            const string sql = @"SELECT UPPER(LTRIM(RTRIM(KeyName))) AS KeyName, KeyValue, Description
+                                 FROM DefaultSettings WITH (NOLOCK)
+                                 WHERE GroupCode = @GroupCode
+                                   AND BranchCode = @BranchCode
+                                   AND UPPER(LTRIM(RTRIM(KeyName))) IN ('LOGINOTPMESSAGE', 'LOGINOTPMINS')
+                                 ORDER BY DID DESC";
+            var rows = (await db.QueryAsync<(string KeyName, string? KeyValue, string? Description)>(sql,
+                new { GroupCode = groupCode, BranchCode = branchCode })).ToList();
+
+            var result = new LoginOtpSettings();
+
+            var message = rows.FirstOrDefault(r => r.KeyName == "LOGINOTPMESSAGE");
+            result.Message = new[] { message.KeyValue, message.Description }
+                .Select(v => v?.Trim())
+                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v) && v.Contains("(OTP)", StringComparison.OrdinalIgnoreCase));
+
+            var mins = rows.FirstOrDefault(r => r.KeyName == "LOGINOTPMINS");
+            if (int.TryParse(mins.KeyValue?.Trim(), out var minutes) && minutes is > 0 and <= 60)
+                result.Minutes = minutes;
+
+            return result;
+        }
+
+        // (OTP) / [OTP] / {OTP} -> otp, (DURATION) -> minutes (any case, like the old SMSDAL)
+        private static string FillLoginOtpMessage(string message, string otp, int validMinutes) =>
+            message
+                .Replace("(OTP)", otp, StringComparison.OrdinalIgnoreCase)
+                .Replace("[OTP]", otp, StringComparison.OrdinalIgnoreCase)
+                .Replace("{OTP}", otp, StringComparison.OrdinalIgnoreCase)
+                .Replace("{#var#}", otp, StringComparison.OrdinalIgnoreCase)
+                .Replace("(DURATION)", validMinutes.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        // DLT: the operator delivers only text that matches a registered template, so the OTP text is built from the
+        // branch's own SMS template (DetSMSEmailText): 1st {#var#} = OTP, 2nd = minutes.
+        // Pick order: template of a message type named "...Login..." (e.g. "Login OTP") -> first template whose text has "OTP".
+        // No OTP template -> null.
+        private async Task<string?> GetLoginOtpTextAsync(string groupCode, string branchCode, string otp, int validMinutes)
+        {
+            using var db = new SqlConnection(_connectionString);
+            const string sql = @"SELECT TOP (1) t.SMSEmailText
+                                 FROM DetSMSEmailText t WITH (NOLOCK)
+                                 LEFT JOIN MstMessageType mt WITH (NOLOCK)
+                                        ON mt.MessageTypeId = t.MessageTypeId AND mt.GroupCode = t.GroupCode AND mt.BranchCode = t.BranchCode
+                                 WHERE t.GroupCode = @GroupCode
+                                   AND t.BranchCode = @BranchCode
+                                   AND t.IsValid = 1
+                                   AND ISNULL(LTRIM(RTRIM(t.WhatsAppTemplateName)), '') = ''
+                                   AND t.SMSEmailText LIKE '%{#var#}%'
+                                   AND (t.SMSEmailText LIKE '%OTP%' OR mt.MessageType LIKE '%login%')
+                                 ORDER BY CASE WHEN mt.MessageType LIKE '%login%' THEN 0 ELSE 1 END,
+                                          t.SmsEmailTextId";
+            var template = (await db.QueryFirstOrDefaultAsync<string>(sql, new { GroupCode = groupCode, BranchCode = branchCode }))?.Trim();
+            if (string.IsNullOrWhiteSpace(template))
+                return null;
+
+            // a value glued to the next word ("{#var#}V3M") gets a space after it: "618083 V3M"
+            // (the space is part of the variable, so the DLT template still matches)
+            var values = new Queue<string>(new[] { otp, validMinutes.ToString() });
+            return Regex.Replace(template, @"\{#var#\}", m =>
+            {
+                var value = values.Count > 0 ? values.Dequeue() : "";
+                var next = m.Index + m.Length;
+                return value.Length > 0 && next < template.Length && !char.IsWhiteSpace(template[next]) && char.IsLetterOrDigit(template[next])
+                    ? value + " "
+                    : value;
+            }, RegexOptions.IgnoreCase);
+        }
+
+        // SMSUserName / SMSPassword / SMSSenderId of the branch (DefaultSettings) + SmsSettings:Url
+        private async Task<WhatsAppSendResult> SendSmsTextAsync(WhatsAppSendResult result, string to, string text,
+            MessageProviderSettings settings, CancellationToken cancellationToken)
+        {
             var userName = settings.SmsUserName?.Trim();
             var password = settings.SmsPassword?.Trim();
             var senderId = settings.SmsSenderId?.Trim();

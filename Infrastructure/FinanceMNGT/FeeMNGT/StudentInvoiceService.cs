@@ -72,8 +72,12 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 parameters.Add("@StudentIds", request.StudentId);
                 parameters.Add("@InvoiceTypeId", request.InvoiceTypeId);
                 parameters.Add("@InvoiceFor", request.InvoiceFor);
-                var result = await con.ExecuteAsync("Usp_GenerateStudentChallanForAllClassWithTemplate", parameters, commandType: CommandType.StoredProcedure);
-                return result;
+                // all classes x all periods runs for minutes; the default 30 sec timeout aborted it half way
+                // rows-affected is -1 when the SPs run with SET NOCOUNT ON, so it can't tell success;
+                // the SP raises nothing on success, so finishing without an exception = generated
+                await con.ExecuteAsync("Usp_GenerateStudentChallanForAllClassWithTemplate", parameters,
+                    commandType: CommandType.StoredProcedure, commandTimeout: 900);
+                return 1;
             }
             catch (Exception ex)
             {

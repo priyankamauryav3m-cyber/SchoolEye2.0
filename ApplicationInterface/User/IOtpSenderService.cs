@@ -8,7 +8,8 @@ namespace ApplicationInterface.User
 {
     public interface IOtpSenderService
     {
-        Task SendAsync(string email, string otpCode);
+        // login OTP mail; validMinutes = DefaultSettings LoginOTPMins of the user's branch
+        Task SendAsync(string email, string otpCode, int validMinutes = 5);
 
         // one mail with a reset link per user of that email id
         Task SendPasswordResetLinkAsync(string email, IReadOnlyList<(string UserName, string ResetLink)> links, int validMinutes);

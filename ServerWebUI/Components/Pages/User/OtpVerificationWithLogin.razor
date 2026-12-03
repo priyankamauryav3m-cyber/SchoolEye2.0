@@ -110,7 +110,7 @@
                             <small><strong>@OtpError</strong></small>
                         </div>
                     }
-                    <p class="hint">The code expires in 10 minutes.</p>
+                    <p class="hint">The code expires in @OtpMinutes minutes.</p>
                 </div>
 
                 <div class="timer-text mb-3">
@@ -522,14 +522,9 @@
         }
         await JS.InvokeVoidAsync("showProcessingAlert");
         var response = await httpService.Post<ApiResponse<string>>("users/SendOtp", sendOtpRequest);
-        if (response == null)
+        if (response != null && response.Success && response.Code == 1)
         {
-            await Task.Delay(2000);
-            await JS.InvokeVoidAsync("closeSwal");
-            return;
-        }
-        if (response.Success && response.Code == 1)
-        {
+            SetOtpMinutes(response.Data);
             await Task.Delay(2000);
             await JS.InvokeVoidAsync("closeSwal");
             IsOtpSent = true;
@@ -537,16 +532,21 @@
             StartTimer();
             sendOtpRequest = new();
         }
-        else if (response.Code == 2)
-        {
-            await Alert.ShowWarning(response.Message);
-        }
         else
         {
-            return;
+            await JS.InvokeVoidAsync("closeSwal");
+            await Alert.ShowWarning(response?.Message ?? "Unable to send OTP right now. Please try again.");
         }
     }
     private bool isVerifying = false;
+
+    // OTP validity sent back by the API (DefaultSettings LoginOTPMins)
+    private int OtpMinutes = 5;
+    private void SetOtpMinutes(string? value)
+    {
+        if (int.TryParse(value, out var minutes) && minutes > 0)
+            OtpMinutes = minutes;
+    }
     private async Task VerifyOtpData()
     {
         try
@@ -630,16 +630,20 @@
         };
         await JS.InvokeVoidAsync("showProcessingAlert");
         var response = await httpService.Post<ApiResponse<string>>("users/ResendOtp", request);
-        if (response.Success && response.Code == 1)
+        if (response != null && response.Success && response.Code == 1)
         {
+            SetOtpMinutes(response.Data);
             await Task.Delay(2000);
             await JS.InvokeVoidAsync("closeSwal");
             await Alert.ShowSuccess(response.Message);
+            ClearOtpBoxes();
+            OtpError = "";
             StartTimer();
         }
         else
         {
-            await Alert.ShowWarning(response.Message);
+            await JS.InvokeVoidAsync("closeSwal");
+            await Alert.ShowWarning(response?.Message ?? "Unable to send OTP right now. Please try again.");
         }
     }
     private void StartTimer()
