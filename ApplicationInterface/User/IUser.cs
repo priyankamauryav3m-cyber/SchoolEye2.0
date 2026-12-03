@@ -15,7 +15,8 @@ namespace ApplicationInterface.User
         // the logged-in student's own dashboard profile (student found from the user, never from the client)
         Task<StudentDashboardProfile?> GetStudentDashboardProfileAsync(int userSid);
         public List<UserDetails> GetUserDetails(string UserTypeId, int HospitalId, int VCID, int IsActive, string LoginName, string GroupCode);
-        public Task<int> GenerateAndSendOtpAsync(int userId, string mobileNo);   
+        // Code: 1 sent, 2 user not found, 3 not the user's own email / mobile, 4 SMS not sent; Minutes = OTP validity
+        Task<(int Code, int Minutes)> GenerateAndSendOtpAsync(int userId, string sendTo);
         Task<int> VerifyOtpAsync(int userId, string otpCode); 
         Task<UserModels?> GetUserByIdAsync(int userId);
         Task SaveTrustedDeviceAsync(int userId, Guid deviceToken);

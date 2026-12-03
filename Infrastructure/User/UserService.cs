@@ -23,12 +23,17 @@ namespace Infrastructure.User
         private readonly IConfiguration configuration;
         private readonly IConfiguration _configuration;
         private readonly IOtpSenderService _otpSender;
+        private readonly ApplicationInterface.SuperAdmin.ISendSMS _sendSms;
         private readonly string _connectionString;
         private readonly string _jwtKey;
         private readonly string _jwtIssuer;
         public AuthenticateResponse User { get; private set; }
-        public UserService(IConfiguration configuration, IOtpSenderService otpSender)
+
+        public const int LoginOtpValidMinutes = 5;
+
+        public UserService(IConfiguration configuration, IOtpSenderService otpSender, ApplicationInterface.SuperAdmin.ISendSMS sendSms)
         {
+            _sendSms = sendSms;
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
 
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
@@ -132,27 +137,69 @@ namespace Infrastructure.User
                 return new UserModels { Result = "-1" };
             }
         }
-        public async Task<int> GenerateAndSendOtpAsync(int userId, string email)
+        // 1 sent, 2 user not found, 3 email / mobile is not the user's own, 4 SMS could not be sent
+        // The OTP always goes to the email / mobile saved for the user; sendTo only picks the channel.
+        public async Task<(int Code, int Minutes)> GenerateAndSendOtpAsync(int userId, string sendTo)
         {
+            if (userId <= 0 || string.IsNullOrWhiteSpace(sendTo))
+                return (2, LoginOtpValidMinutes);
+
+            var user = await GetUserByIdAsync(userId);
+            if (user == null)
+                return (2, LoginOtpValidMinutes);
+
+            var byEmail = sendTo.Contains('@');
+            if (byEmail)
+            {
+                if (string.IsNullOrWhiteSpace(user.EmailId)
+                    || !string.Equals(user.EmailId.Trim(), sendTo.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return (3, LoginOtpValidMinutes);
+            }
+            else if (!IsSameMobile(user.MobileNo, sendTo))
+            {
+                return (3, LoginOtpValidMinutes);
+            }
+
+            // validity from DefaultSettings LoginOTPMins of the user's branch (5 when not set)
+            var otpMinutes = LoginOtpValidMinutes;
+            if (!string.IsNullOrWhiteSpace(user.GroupCode) && !string.IsNullOrWhiteSpace(user.BranchCode))
+                otpMinutes = (await _sendSms.GetLoginOtpSettingsAsync(user.GroupCode.Trim(), user.BranchCode.Trim())).Minutes;
+
             var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-            var expiry = DateTime.UtcNow.AddMinutes(2);
+            var expiry = DateTime.UtcNow.AddMinutes(otpMinutes);
             using var connection = new SqlConnection(_connectionString);
             var parameters = new DynamicParameters();
             parameters.Add("@UserId", userId);
             parameters.Add("@OtpCode", otp);
             parameters.Add("@ExpiryUtc", expiry);
             parameters.Add("@ReturnValue", dbType: DbType.Int32, direction: ParameterDirection.ReturnValue);
-            await connection.ExecuteAsync("usp_Auth_SetOtp",parameters,
+            await connection.ExecuteAsync("usp_Auth_SetOtp", parameters,
                 commandType: CommandType.StoredProcedure);
 
             int result = parameters.Get<int>("@ReturnValue");
+            if (result != 1)
+                return (result, otpMinutes);
 
-            if (result == 1)
+            if (byEmail)
             {
-                await _otpSender.SendAsync(email, otp);
+                await _otpSender.SendAsync(user.EmailId!.Trim(), otp, otpMinutes);
+                return (1, otpMinutes);
             }
 
-            return result;
+            var sms = await _sendSms.SendLoginOtpSmsAsync(user.GroupCode ?? "", user.BranchCode ?? "", user.MobileNo!, otp, otpMinutes);
+            return (sms.Success ? 1 : 4, otpMinutes);
+        }
+
+        // last 10 digits must match (+91 / 0 / spaces in either value are ignored)
+        private static bool IsSameMobile(string? saved, string? given)
+        {
+            static string Last10(string? value)
+            {
+                var digits = new string((value ?? "").Where(char.IsDigit).ToArray());
+                return digits.Length >= 10 ? digits[^10..] : digits;
+            }
+            var a = Last10(saved);
+            return a.Length == 10 && a == Last10(given);
         }
 
         // ===================== NEW: OTP verify =====================

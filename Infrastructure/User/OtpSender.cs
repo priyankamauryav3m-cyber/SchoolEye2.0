@@ -39,7 +39,7 @@ namespace Infrastructure.User
             }
         }
 
-        public async Task SendAsync(string toEmail, string otpCode)
+        public async Task SendAsync(string toEmail, string otpCode, int validMinutes = 5)
         {
             using var client = new SmtpClient(_settings.Host, _settings.Port)
             {
@@ -51,7 +51,7 @@ namespace Infrastructure.User
             {
                 From = new MailAddress(_settings.SenderEmail, _settings.SenderName),
                 Subject = "Your Login Verification Code",
-                Body = $"Your OTP for login is: {otpCode}\n\nThis code is valid for 5 minutes. Do not share it with anyone.",
+                Body = $"Your OTP for login is: {otpCode}\n\nThis code is valid for {validMinutes} minutes. Do not share it with anyone.",
                 IsBodyHtml = false
             };
             mail.To.Add(toEmail);

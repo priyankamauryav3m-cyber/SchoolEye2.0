@@ -28,5 +28,12 @@ namespace ApplicationInterface.SuperAdmin
         Task<List<MessageHistoryRow>> GetMessageHistoryAsync(MessageHistoryRequest request);
 
         Task<SmsBalanceResult> GetSmsBalanceAsync(string groupCode, string branchCode, CancellationToken cancellationToken = default);
+
+        // DefaultSettings LoginOTPMessage / LoginOTPMins of the group / branch
+        Task<LoginOtpSettings> GetLoginOtpSettingsAsync(string groupCode, string branchCode);
+
+        // login OTP by SMS with the branch's SMS settings and its LoginOTPMessage text
+        Task<WhatsAppSendResult> SendLoginOtpSmsAsync(string groupCode, string branchCode, string mobileNo, string otp,
+            int validMinutes, CancellationToken cancellationToken = default);
     }
 }

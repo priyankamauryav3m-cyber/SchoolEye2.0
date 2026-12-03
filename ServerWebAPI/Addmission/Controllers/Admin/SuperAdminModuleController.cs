@@ -350,8 +350,8 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                 return result switch
                 {
                     1 => Ok(ApiResponse<int>.Ok(1, "Activity added successfully.")),
-                    0 => Conflict(ApiResponse<string>.Fail("Activity name already exists.")),
-                    -2 => BadRequest(ApiResponse<string>.Fail("Selected feature was not found.")),
+                    0 => Ok(new ApiResponse<int> { Success = false, Code = 0, Status = 409, Data = 0, Message = "Activity name already exists in the selected feature." }),
+                    -2 => Ok(new ApiResponse<int> { Success = false, Code = -2, Status = 404, Data = -2, Message = "Selected feature was not found." }),
                     _ => StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<string>.Fail("Activity could not be added."))
                 };
             }
@@ -398,9 +398,9 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                 return result switch
                 {
                     2 => Ok(ApiResponse<int>.Ok(2, "Activity updated successfully.")),
-                    0 => Conflict(ApiResponse<string>.Fail("This activity name is already active in the selected feature.")),
-                    -1 => NotFound(ApiResponse<string>.Fail("Activity was not found.")),
-                    -2 => BadRequest(ApiResponse<string>.Fail("Selected feature was not found.")),
+                    0 => Ok(new ApiResponse<int> { Success = false, Code = 0, Status = 409, Data = 0, Message = "This activity name is already active in the selected feature." }),
+                    -1 => Ok(new ApiResponse<int> { Success = false, Code = -1, Status = 404, Data = -1, Message = "Activity was not found." }),
+                    -2 => Ok(new ApiResponse<int> { Success = false, Code = -2, Status = 404, Data = -2, Message = "Selected feature was not found." }),
                     _ => StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<string>.Fail("Activity could not be updated."))
                 };
             }

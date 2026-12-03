@@ -39,6 +39,16 @@ namespace DomainModel.SchoolMaster
         public string? Message { get; set; }
     }
 
+    // login OTP of a group / branch (DefaultSettings: LoginOTPMessage, LoginOTPMins)
+    public class LoginOtpSettings
+    {
+        public const int DefaultMinutes = 5;
+
+        // registered SMS text with (OTP) and (DURATION) placeholders; null = not configured
+        public string? Message { get; set; }
+        public int Minutes { get; set; } = DefaultMinutes;
+    }
+
     // WhatsApp + SMS credentials of a group / branch (DefaultSettings, Alert_Usp_GetMessageProviderSettings).
     // Never returned by the API.
     public class MessageProviderSettings

@@ -86,12 +86,12 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     });
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return BadRequest(new
+                return Ok(new ApiResponse<string>
                 {
-                    Status = false,
-                    Message = ex.Message
+                    Success = false,
+                    Message = "Challan generation could not be completed. Please check the generated invoices and try again."
                 });
             }
         }
