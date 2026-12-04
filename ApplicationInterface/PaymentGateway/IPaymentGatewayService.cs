@@ -8,7 +8,11 @@ namespace ApplicationInterface.PaymentGateway
     {
         string GatewayName { get; }
 
-        Task<PaymentGatewaySettings?> GetSettingsAsync(string groupCode, string branchCode);
+        string DisplayName { get; }
+
+        bool IsNamed(string? gatewayName);
+
+        Task<PaymentGatewaySettings?> GetSettingsAsync(string groupCode, string branchCode, int pgid = 0);
 
         Task<PaymentOrderResult> CreateOrderAsync(PaymentGatewaySettings settings, string merchantOrderId, decimal amount,
             string redirectUrl, CancellationToken ct = default);

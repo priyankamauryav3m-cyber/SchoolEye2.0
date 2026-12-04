@@ -1,4 +1,4 @@
-
+﻿
 using Infrastructure.User;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
@@ -109,7 +109,7 @@ builder.Services.AddHttpClient(DomainModel.SchoolMaster.SmsSettings.HttpClientNa
 {
     client.Timeout = TimeSpan.FromSeconds(120);
 });
-builder.Services.AddHttpClient(DomainModel.PaymentGateway.PhonePeOptions.HttpClientName, client =>
+builder.Services.AddHttpClient(DomainModel.PaymentGateway.PaymentGatewayName.HttpClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(120);
 });

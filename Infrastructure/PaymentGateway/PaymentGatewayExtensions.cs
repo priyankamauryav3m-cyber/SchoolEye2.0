@@ -5,8 +5,7 @@ namespace Infrastructure.PaymentGateway
 {
     public static class PaymentGatewayExtensions
     {
-        public static async Task<(IPaymentGatewayService Gateway, PaymentGatewaySettings Settings)?> FindForBranchAsync(
-            this IEnumerable<IPaymentGatewayService> gateways, string groupCode, string branchCode)
+        public static async Task<(IPaymentGatewayService Gateway, PaymentGatewaySettings Settings)?> FindForBranchAsync(this IEnumerable<IPaymentGatewayService> gateways, string groupCode, string branchCode)
         {
             foreach (var gateway in gateways)
             {
@@ -18,7 +17,7 @@ namespace Infrastructure.PaymentGateway
         }
 
         public static IPaymentGatewayService? FindByName(this IEnumerable<IPaymentGatewayService> gateways, string? gatewayName) =>
-            gateways.FirstOrDefault(g => string.Equals(g.GatewayName, gatewayName, StringComparison.OrdinalIgnoreCase));
+            gateways.FirstOrDefault(g => g.IsNamed(gatewayName));
 
         public static bool IsAmountMatched(this PaymentOrderStatus status, decimal orderAmount) =>
             Math.Round(status.Amount, 2) == Math.Round(orderAmount, 2);

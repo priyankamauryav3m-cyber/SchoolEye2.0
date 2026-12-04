@@ -2,23 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace DomainModel.PaymentGateway
 {
-    public class PhonePeOptions : PaymentGatewayOptions
-    {
-        public const string SectionName = "PhonePe";
-        public const string HttpClientName = "PhonePe";
-        public const string GatewayName = "PHONEPE";
-
-        public string TokenUrl { get; set; } = "";
-    }
-
-    public class PhonePeGatewaySettings : PaymentGatewaySettings
-    {
-        public string ClientId { get; set; } = "";
-        public string ClientSecret { get; set; } = "";
-        public string ClientVersion { get; set; } = "1";
-        public string? WebhookCredential { get; set; }
-    }
-
     public class PhonePeTokenResponse
     {
         [JsonPropertyName("access_token")] public string? AccessToken { get; set; }

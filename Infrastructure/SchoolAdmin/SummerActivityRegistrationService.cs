@@ -33,13 +33,15 @@ namespace Infrastructure.SchoolAdmin
         private readonly ApplicationInterface.Admin.IActivityLog _activityLog;
 
         private readonly IEnumerable<IPaymentGatewayService> _gateways;
+        private readonly IPaymentGatewayProvider _gatewayProvider;
         private readonly string? _checkoutPageUrl;
 
         public SummerActivityRegistrationService(IConfiguration configuration, ISecureKeyService secureKey, IReportHeaderService header,
-            ApplicationInterface.Admin.IActivityLog activityLog, IEnumerable<IPaymentGatewayService> gateways)
+            ApplicationInterface.Admin.IActivityLog activityLog, IEnumerable<IPaymentGatewayService> gateways, IPaymentGatewayProvider gatewayProvider)
         {
             _activityLog = activityLog;
             _gateways = gateways;
+            _gatewayProvider = gatewayProvider;
             _checkoutPageUrl = configuration.GetValue<string>("SummerActivity:CheckoutPageUrl")?.Trim().TrimEnd('/');
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
@@ -302,9 +304,9 @@ namespace Infrastructure.SchoolAdmin
 
             if (payment.TotalAmount <= 0)
                 return (-3, null);
-            var branchGateway = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
-            if (branchGateway != null)
-                return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateway = branchGateway.Value.Gateway.GatewayName });
+            var gateways = await _gatewayProvider.ListForFeeAsync(FeeRequest(k, null));
+            if (gateways.Count > 0)
+                return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateways = gateways });
 
             using var con = new SqlConnection(_connectionString);
             var param = new DynamicParameters();
@@ -382,9 +384,18 @@ namespace Infrastructure.SchoolAdmin
 
         private const int GatewayCompleteMinutes = 24 * 60;
 
-
-        public async Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(string key)
+        private static PaymentGatewayFeeRequest FeeRequest(LinkKey k, string? gateway) => new()
         {
+            GroupCode = k.GroupCode,
+            BranchCode = k.BranchCode,
+            FeeType = PaymentFeeType.SummerActivity,
+            SessionId = k.SessionId,
+            Gateway = gateway
+        };
+
+        public async Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(SummerActivityGatewayRequest request)
+        {
+            var key = request.Key ?? "";
             var k = ReadKey(key);
             if (k == null)
                 return (-1, null);
@@ -394,7 +405,7 @@ namespace Infrastructure.SchoolAdmin
             if (payment.IsFeePaid)
                 return (2, null);
 
-            var found = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
+            var found = await _gatewayProvider.FindForFeeAsync(FeeRequest(k, request.Gateway));
             if (found == null)
                 return (-4, null);
             if (string.IsNullOrWhiteSpace(_checkoutPageUrl))
@@ -438,13 +449,26 @@ namespace Infrastructure.SchoolAdmin
             if (payment == null)
                 return (-1, null);
 
-            var found = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
+            SummerActivityOnlineOrder? order = null;
+            IPaymentGatewayService? orderGateway = null;
+            foreach (var g in _gateways)
+            {
+                order = await GetOnlineOrderAsync(request.OrderId.Trim(), g.GatewayName);
+                if (order != null)
+                {
+                    orderGateway = g;
+                    break;
+                }
+            }
+            if (order == null || orderGateway == null)
+                return (-1, null);
+
+            var found = await _gatewayProvider.FindByNameAsync(orderGateway.GatewayName, k.GroupCode, k.BranchCode);
             if (found == null)
                 return (-4, null);
             var (gateway, settings) = found.Value;
 
-            var order = await GetOnlineOrderAsync(request.OrderId.Trim(), gateway.GatewayName);
-            if (order == null || order.OAId != k.SAId || order.SessionId != k.SessionId
+            if (order.OAId != k.SAId || order.SessionId != k.SessionId
                 || !string.Equals(order.GroupCode, k.GroupCode, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(order.BranchCode, k.BranchCode, StringComparison.OrdinalIgnoreCase))
                 return (-1, null);

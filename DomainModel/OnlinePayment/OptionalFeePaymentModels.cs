@@ -1,3 +1,4 @@
+﻿using DomainModel.PaymentGateway;
 using System.ComponentModel.DataAnnotations;
 
 namespace DomainModel.OnlinePayment
@@ -46,6 +47,10 @@ namespace DomainModel.OnlinePayment
         [MinLength(1, ErrorMessage = "Please select at least one fee head.")]
         [MaxLength(100, ErrorMessage = "Too many fee heads selected.")]
         public List<int> HeadIds { get; set; } = new();
+
+        [Required(ErrorMessage = PaymentGatewayInput.Message)]
+        [RegularExpression(PaymentGatewayInput.Pattern, ErrorMessage = PaymentGatewayInput.Message)]
+        public string? Gateway { get; set; }
     }
 
     public class OptionalFeeVerifyRequest : OptionalFeeKeyRequest
@@ -113,7 +118,8 @@ namespace DomainModel.OnlinePayment
         public OptionalFeeSchoolInfo School { get; set; } = new();
         public OptionalFeeStudent Student { get; set; } = new();
         public List<OptionalFeeHead> Heads { get; set; } = new();
-        public bool IsOnlinePaymentAvailable { get; set; }
+        public List<PaymentGatewayOption> Gateways { get; set; } = new();
+        public bool IsOnlinePaymentAvailable => Gateways.Count > 0;
     }
 
     public class OptionalFeeGatewayStart
@@ -130,6 +136,7 @@ namespace DomainModel.OnlinePayment
         public string RefNo { get; set; } = "";
         public decimal Amount { get; set; }
         public int Status { get; set; }
+        public string? PaymentGateway { get; set; }
     }
 
     public class OptionalFeeReceiptItem

@@ -1,4 +1,4 @@
-using DomainModel.PaymentGateway;
+﻿using DomainModel.PaymentGateway;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -9,21 +9,24 @@ using System.Text.Json;
 
 namespace Infrastructure.PaymentGateway.PhonePe
 {
-    public class PhonePeService : PaymentGatewayServiceBase<PhonePeGatewaySettings, PhonePeOptions>
+    public class PhonePeService : PaymentGatewayServiceBase
     {
         private static readonly ConcurrentDictionary<string, (string Token, DateTimeOffset ExpiresAt)> Tokens = new();
         private static readonly SemaphoreSlim TokenLock = new(1, 1);
 
         public PhonePeService(IConfiguration configuration, IHttpClientFactory httpClientFactory, ILogger<PhonePeService> logger)
-            : base(configuration, httpClientFactory, logger, PhonePeOptions.SectionName)
+            : base(configuration, httpClientFactory, logger)
         {
         }
 
-        public override string GatewayName => PhonePeOptions.GatewayName;
+        public override string GatewayName => PaymentGatewayName.PhonePe;
 
-        protected override string SettingsProcedure => "Usp_GetPhonePeGatewaySettings";
+        public override string DisplayName => "PhonePe";
 
-        protected override async Task<PaymentOrderResult> CreateOrderAsync(PhonePeGatewaySettings settings, string merchantOrderId, long paise,string redirectUrl, CancellationToken ct)
+        public override bool IsNamed(string? gatewayName) =>
+            base.IsNamed(gatewayName) || string.Equals(PaymentGatewayName.PhonePeOld, gatewayName?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        protected override async Task<PaymentOrderResult> CreateOrderAsync(PaymentGatewaySettings settings, string merchantOrderId, long paise,string redirectUrl, CancellationToken ct)
         {
             var body = new PhonePePayRequest
             {
@@ -43,7 +46,7 @@ namespace Infrastructure.PaymentGateway.PhonePe
             return new PaymentOrderResult { Success = true, RedirectUrl = response.RedirectUrl, GatewayOrderId = response.OrderId };
         }
 
-        protected override async Task<PaymentOrderStatus?> GetOrderStatusAsync(PhonePeGatewaySettings settings, string merchantOrderId, CancellationToken ct)
+        protected override async Task<PaymentOrderStatus?> GetOrderStatusCoreAsync(PaymentGatewaySettings settings, string merchantOrderId, CancellationToken ct)
         {
             var response = await SendAsync<PhonePeStatusResponse>(settings, HttpMethod.Get,
                 $"/checkout/v2/order/{Uri.EscapeDataString(merchantOrderId)}/status?details=false", null, ct);
@@ -81,22 +84,22 @@ namespace Infrastructure.PaymentGateway.PhonePe
             }
         }
 
-        protected override bool IsValidWebhook(PhonePeGatewaySettings settings, string? authorization, string body)
+        protected override bool IsValidWebhookCore(PaymentGatewaySettings settings, string? authorization, string body)
         {
-            if (string.IsNullOrWhiteSpace(settings.WebhookCredential) || string.IsNullOrWhiteSpace(authorization))
+            if (string.IsNullOrWhiteSpace(settings.HashKey) || string.IsNullOrWhiteSpace(authorization))
                 return false;
 
             var received = authorization.Trim();
             if (received.StartsWith("SHA256 ", StringComparison.OrdinalIgnoreCase))
                 received = received[7..].Trim();
 
-            var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings.WebhookCredential.Trim())));
+            var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings.HashKey.Trim())));
             return CryptographicOperations.FixedTimeEquals(
                 Encoding.ASCII.GetBytes(expected.ToLowerInvariant()),
                 Encoding.ASCII.GetBytes(received.ToLowerInvariant()));
         }
 
-        private async Task<T?> SendAsync<T>(PhonePeGatewaySettings settings, HttpMethod method, string path, object? body, CancellationToken ct) where T : class
+        private async Task<T?> SendAsync<T>(PaymentGatewaySettings settings, HttpMethod method, string path, object? body, CancellationToken ct) where T : class
         {
             if (string.IsNullOrWhiteSpace(Options.BaseUrl))
             {
@@ -117,12 +120,12 @@ namespace Infrastructure.PaymentGateway.PhonePe
                     request.Content = new StringContent(JsonSerializer.Serialize(body, Json), Encoding.UTF8, "application/json");
 
                 using var timeout = CreateTimeout(ct);
-                var client = HttpClientFactory.CreateClient(PhonePeOptions.HttpClientName);
+                var client = CreateClient();
                 using var response = await client.SendAsync(request, timeout.Token);
                 var text = await response.Content.ReadAsStringAsync(timeout.Token);
 
                 if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                    Tokens.TryRemove(settings.ClientId, out _);
+                    Tokens.TryRemove(settings.MerchantKey, out _);
 
                 if (!response.IsSuccessStatusCode)
                 {
@@ -143,15 +146,15 @@ namespace Infrastructure.PaymentGateway.PhonePe
             }
         }
 
-        private async Task<string?> GetTokenAsync(PhonePeGatewaySettings settings, CancellationToken ct)
+        private async Task<string?> GetTokenAsync(PaymentGatewaySettings settings, CancellationToken ct)
         {
-            if (Tokens.TryGetValue(settings.ClientId, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5))
+            if (Tokens.TryGetValue(settings.MerchantKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5))
                 return cached.Token;
 
             await TokenLock.WaitAsync(ct);
             try
             {
-                if (Tokens.TryGetValue(settings.ClientId, out cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5))
+                if (Tokens.TryGetValue(settings.MerchantKey, out cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5))
                     return cached.Token;
 
                 if (string.IsNullOrWhiteSpace(Options.TokenUrl))
@@ -162,14 +165,14 @@ namespace Infrastructure.PaymentGateway.PhonePe
 
                 using var content = new FormUrlEncodedContent(new Dictionary<string, string>
                 {
-                    ["client_id"] = settings.ClientId,
-                    ["client_version"] = settings.ClientVersion,
-                    ["client_secret"] = settings.ClientSecret,
+                    ["client_id"] = settings.MerchantKey,
+                    ["client_version"] = Options.ClientVersion,
+                    ["client_secret"] = settings.MerchantSalt,
                     ["grant_type"] = "client_credentials"
                 });
 
                 using var timeout = CreateTimeout(ct);
-                var client = HttpClientFactory.CreateClient(PhonePeOptions.HttpClientName);
+                var client = CreateClient();
                 using var response = await client.PostAsync(Options.TokenUrl, content, timeout.Token);
                 if (!response.IsSuccessStatusCode)
                 {
@@ -184,7 +187,7 @@ namespace Infrastructure.PaymentGateway.PhonePe
                 var expiresAt = token.ExpiresAt > 0
                     ? DateTimeOffset.FromUnixTimeSeconds(token.ExpiresAt)
                     : DateTimeOffset.UtcNow.AddMinutes(30);
-                Tokens[settings.ClientId] = (token.AccessToken, expiresAt);
+                Tokens[settings.MerchantKey] = (token.AccessToken, expiresAt);
                 return token.AccessToken;
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)

@@ -26,17 +26,19 @@ namespace Infrastructure.OnlinePayment
         private readonly ISecureKeyService _secureKey;
         private readonly IReportHeaderService _header;
         private readonly IEnumerable<IPaymentGatewayService> _gateways;
+        private readonly IPaymentGatewayProvider _gatewayProvider;
         private readonly string? _loginPageUrl;
         private readonly string? _feePageUrl;
 
         public OptionalFeePaymentService(IConfiguration configuration, ISecureKeyService secureKey, IReportHeaderService header,
-            IEnumerable<IPaymentGatewayService> gateways)
+            IEnumerable<IPaymentGatewayService> gateways, IPaymentGatewayProvider gatewayProvider)
         {
             _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
             _secureKey = secureKey;
             _header = header;
             _gateways = gateways;
+            _gatewayProvider = gatewayProvider;
             _loginPageUrl = configuration.GetValue<string>("OnlinePayment:OptionalFeeLoginPageUrl")?.Trim().TrimEnd('/');
             _feePageUrl = configuration.GetValue<string>("OnlinePayment:OptionalFeePageUrl")?.Trim().TrimEnd('/');
         }
@@ -99,7 +101,7 @@ namespace Infrastructure.OnlinePayment
                 School = await GetSchoolInfoAsync(k.GroupCode, k.BranchCode),
                 Student = ToView(student),
                 Heads = (await GetHeadsAsync(k)).ToList(),
-                IsOnlinePaymentAvailable = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode) != null
+                Gateways = await _gatewayProvider.ListForFeeAsync(FeeRequest(k, null))
             };
             return (1, info);
         }
@@ -123,7 +125,7 @@ namespace Infrastructure.OnlinePayment
             if (headIds.Any(id => !heads.TryGetValue(id, out var h) || h.IsExpired))
                 return (-3, null);
 
-            var found = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
+            var found = await _gatewayProvider.FindForFeeAsync(FeeRequest(k, request.Gateway));
             if (found == null)
                 return (-5, null);
             if (!IsWebUrl(_feePageUrl))
@@ -136,12 +138,13 @@ namespace Infrastructure.OnlinePayment
             param.Add("@BranchCode", k.BranchCode);
             param.Add("@SessionId", k.SessionId);
             param.Add("@StudentId", k.StudentId);
-            param.Add("@HeadIds", string.Join(",", headIds));
+            param.Add("@DetChallanIds", string.Join(",", headIds));
             param.Add("@PaymentGateway", gateway.GatewayName);
-            param.Add("@RefNo", dbType: DbType.String, size: 50, direction: ParameterDirection.Output);
+            param.Add("@CreatedBy", k.StudentId.ToString(CultureInfo.InvariantCulture));
+            param.Add("@RefNo", dbType: DbType.AnsiString, size: 50, direction: ParameterDirection.Output);
             param.Add("@Amount", dbType: DbType.Decimal, precision: 18, scale: 2, direction: ParameterDirection.Output);
             param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
-            await con.ExecuteAsync("V3M_FIN_InitiateOptionalFeePayment", param, commandType: CommandType.StoredProcedure);
+            await con.ExecuteAsync("USP_Online_InitiateOPTFeeDetails", param, commandType: CommandType.StoredProcedure);
 
             var code = param.Get<int?>("@Result") ?? -99;
             var refNo = param.Get<string?>("@RefNo");
@@ -152,7 +155,7 @@ namespace Infrastructure.OnlinePayment
                 return (-3, null);
             if (code is -3 or -4)
                 return (code, null);
-            if (code != 1 || string.IsNullOrWhiteSpace(refNo) || amount <= 0)
+            if (code != 1 || string.IsNullOrWhiteSpace(refNo) || refNo == "0" || amount <= 0)
                 return (-99, null);
 
             var returnKey = _secureKey.Protect(StudentKeyTag, k.GroupCode, k.BranchCode, k.SessionId, k.StudentId, k.ControlNo,
@@ -175,12 +178,7 @@ namespace Infrastructure.OnlinePayment
             if (k == null || string.IsNullOrWhiteSpace(request.OrderId))
                 return (-1, null);
 
-            var found = await _gateways.FindForBranchAsync(k.GroupCode, k.BranchCode);
-            if (found == null)
-                return (-5, null);
-            var (gateway, settings) = found.Value;
-
-            var order = await GetOrderAsync(request.OrderId.Trim(), gateway.GatewayName);
+            var order = await GetOrderAsync(request.OrderId.Trim(), null);
             if (order == null || order.StudentId != k.StudentId || order.SessionId != k.SessionId
                 || !string.Equals(order.GroupCode, k.GroupCode, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(order.BranchCode, k.BranchCode, StringComparison.OrdinalIgnoreCase))
@@ -188,6 +186,11 @@ namespace Infrastructure.OnlinePayment
 
             if (order.Status == 1)
                 return (1, new OptionalFeeVerifyResult { Status = "PAID", Receipt = await GetReceiptAsync(k, order.RefNo) });
+
+            var found = await _gatewayProvider.FindByNameAsync(order.PaymentGateway, k.GroupCode, k.BranchCode);
+            if (found == null)
+                return (-5, null);
+            var (gateway, settings) = found.Value;
 
             var status = await gateway.GetOrderStatusAsync(settings, order.RefNo);
             if (status == null)
@@ -238,6 +241,16 @@ namespace Infrastructure.OnlinePayment
             return true;
         }
 
+        private static PaymentGatewayFeeRequest FeeRequest(StudentKey k, string? gateway) => new()
+        {
+            GroupCode = k.GroupCode,
+            BranchCode = k.BranchCode,
+            FeeType = PaymentFeeType.OptionalFee,
+            SessionId = k.SessionId,
+            StudentId = k.StudentId,
+            Gateway = gateway
+        };
+
         private SchoolKey? ReadSchoolKey(string? key)
         {
             var parts = _secureKey.Unprotect(key, 3);
@@ -287,11 +300,11 @@ namespace Infrastructure.OnlinePayment
                 commandType: CommandType.StoredProcedure);
         }
 
-        private async Task<OptionalFeeOnlineOrder?> GetOrderAsync(string refNo, string gatewayName)
+        private async Task<OptionalFeeOnlineOrder?> GetOrderAsync(string refNo, string? gatewayName)
         {
             using var con = new SqlConnection(_connectionString);
             return await con.QueryFirstOrDefaultAsync<OptionalFeeOnlineOrder>("V3M_FIN_GetOptionalFeeOnlineOrder",
-                new { RefNo = refNo, PaymentGateway = gatewayName },
+                new { RefNo = refNo, PaymentGateway = gatewayName ?? "" },
                 commandType: CommandType.StoredProcedure);
         }
 
@@ -304,7 +317,6 @@ namespace Infrastructure.OnlinePayment
             var param = new DynamicParameters();
             param.Add("@RefNo", order.RefNo);
             param.Add("@TransId", Truncate(status.TransactionId ?? order.RefNo, 200));
-            param.Add("@UTRNo", Truncate(status.Utr ?? "", 50));
             param.Add("@ModeOfPayment", Truncate(status.PaymentMode ?? gatewayName, 20));
             param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
             await con.ExecuteAsync("V3M_FIN_CompleteOptionalFeePayment", param, commandType: CommandType.StoredProcedure);

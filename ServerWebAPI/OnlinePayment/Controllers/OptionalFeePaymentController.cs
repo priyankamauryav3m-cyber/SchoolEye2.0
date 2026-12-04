@@ -120,7 +120,7 @@ namespace ServerWebAPI.OnlinePayment.Controllers
                     -2 => Failed<OptionalFeeGatewayStart>(code, 404, "Student record was not found."),
                     -3 => Failed<OptionalFeeGatewayStart>(code, 422, "Selected fee head is not available now. Please refresh and select again."),
                     -4 => Failed<OptionalFeeGatewayStart>(code, 409, "A selected fee head is already paid. Please refresh the page."),
-                    -5 => Failed<OptionalFeeGatewayStart>(code, 403, "Online payment is not available yet. Please contact the school."),
+                    -5 => Failed<OptionalFeeGatewayStart>(code, 403, "The selected payment method is not available. Please choose another one."),
                     -6 => Failed<OptionalFeeGatewayStart>(code, 502, "Payment gateway is not responding right now. Please try again after some time."),
                     _ => Failed<OptionalFeeGatewayStart>(code, 500, "Unable to start the payment right now. Please try again.")
                 });

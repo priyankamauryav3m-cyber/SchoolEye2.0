@@ -1,0 +1,189 @@
+@using DomainModel.PaymentGateway
+<div class="pgp">
+    <div class="pgp-top">
+        <button type="button" class="pgp-back" disabled="@Busy" @onclick="Back"><i class="bi bi-arrow-left"></i> @BackText</button>
+        <ol class="pgp-steps">
+            <li class="done"><span><i class="bi bi-check-lg"></i></span> Details</li>
+            <li class="now"><span>2</span> Payment</li>
+            <li><span>3</span> Receipt</li>
+        </ol>
+    </div>
+
+    <div class="pgp-grid">
+        <section class="pgp-card pgp-choose">
+            <div class="pgp-title">
+                <span class="pgp-title-ico"><i class="bi bi-shield-lock-fill"></i></span>
+                <div>
+                    <h2>Choose payment gateway</h2>
+                    <small>Select a gateway. You will be taken to its secure page to complete the payment.</small>
+                </div>
+            </div>
+
+            <PaymentGatewaySelector Gateways="Gateways" @bind-Value="selected" Disabled="Busy" Label="" />
+
+            <div class="pgp-note"><i class="bi bi-info-circle"></i> UPI, QR, cards, net banking and wallet options are shown on the gateway page.</div>
+        </section>
+
+        <aside class="pgp-card pgp-summary">
+            <div class="pgp-amt-box">
+                <small>Amount payable</small>
+                <strong>@Amount</strong>
+            </div>
+
+            @if (Lines.Count > 0)
+            {
+                <dl class="pgp-lines">
+                    @foreach (var line in Lines)
+                    {
+                        <div><dt>@line.Label</dt><dd>@line.Value</dd></div>
+                    }
+                </dl>
+            }
+
+            @if (Items.Count > 0)
+            {
+                <div class="pgp-items">
+                    @foreach (var item in Items)
+                    {
+                        <div><span>@item.Label</span><b>@item.Value</b></div>
+                    }
+                    <div class="total"><span>Total</span><b>@Amount</b></div>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(Error))
+            {
+                <div class="pgp-err"><i class="bi bi-exclamation-circle"></i> @Error</div>
+            }
+
+            <button type="button" class="pgp-pay" disabled="@(Busy || string.IsNullOrWhiteSpace(selected))" @onclick="Pay">
+                @if (Busy)
+                {
+                    <span class="spinner-border spinner-border-sm"></span> <span>Opening @(SelectedName ?? "payment page")...</span>
+                }
+                else
+                {
+                    <i class="bi bi-lock-fill"></i>
+                    <span>Pay @Amount@(SelectedName != null ? " via " + SelectedName : "")</span>
+                    <i class="bi bi-arrow-right"></i>
+                }
+            </button>
+
+            <div class="pgp-trust">
+                <div><i class="bi bi-shield-check"></i><span>Encrypted<br />payment</span></div>
+                <div><i class="bi bi-credit-card-2-back"></i><span>Card details<br />not stored</span></div>
+                <div><i class="bi bi-receipt"></i><span>Instant<br />receipt</span></div>
+            </div>
+        </aside>
+    </div>
+
+    @if (Busy)
+    {
+        <div class="pgp-busy">
+            <div class="pgp-busy-box">
+                <div class="pgp-pulse"><i class="bi bi-shield-lock"></i></div>
+                <h4>Opening @(SelectedName ?? "payment page")</h4>
+                <p>Taking you to the secure payment page.<br />Please do not refresh or close this page.</p>
+            </div>
+        </div>
+    }
+</div>
+<style>
+    .pgp { position: relative; width: 100%; max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .pgp-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .pgp-back { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #dbe3ee; background: #fff; color: #334155; border-radius: 10px; padding: 8px 14px; font-weight: 600; font-size: .88rem; cursor: pointer; }
+    .pgp-back:hover:not(:disabled) { border-color: #93b4e8; color: #1d4ed8; }
+    .pgp-back:disabled { opacity: .6; cursor: not-allowed; }
+    .pgp-steps { display: flex; align-items: center; gap: 8px; list-style: none; margin: 0; padding: 0; font-size: .82rem; color: #94a3b8; font-weight: 600; }
+    .pgp-steps li { display: flex; align-items: center; gap: 6px; }
+    .pgp-steps li + li::before { content: ""; width: 26px; height: 2px; background: #dbe3ee; margin-right: 2px; }
+    .pgp-steps span { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #e2e8f0; color: #64748b; font-size: .72rem; }
+    .pgp-steps li.done { color: #16a34a; }
+    .pgp-steps li.done span { background: #16a34a; color: #fff; }
+    .pgp-steps li.now { color: #1d4ed8; }
+    .pgp-steps li.now span { background: #2563eb; color: #fff; box-shadow: 0 0 0 4px rgba(37,99,235,.15); }
+    .pgp-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 18px; align-items: start; }
+    .pgp-card { background: #fff; border-radius: 16px; box-shadow: 0 8px 28px rgba(15,23,42,.07); border: 1px solid #eef2f7; padding: 22px; }
+    .pgp-title { display: flex; align-items: flex-start; gap: 12px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid #eef2f7; }
+    .pgp-title-ico { flex: 0 0 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; }
+    .pgp-title h2 { margin: 0; font-size: 1.2rem; font-weight: 700; color: #0f172a; }
+    .pgp-title small { color: #64748b; font-size: .84rem; }
+    .pgp-note { margin-top: 14px; font-size: .8rem; color: #64748b; display: flex; gap: 6px; align-items: flex-start; }
+    .pgp-summary { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .pgp-amt-box { border-radius: 12px; padding: 16px; background: linear-gradient(135deg, #1e3a8a, #2563eb); color: #fff; }
+    .pgp-amt-box small { display: block; opacity: .85; font-size: .8rem; }
+    .pgp-amt-box strong { font-size: 1.7rem; font-weight: 800; letter-spacing: .3px; }
+    .pgp-lines { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .pgp-lines div { display: flex; justify-content: space-between; gap: 12px; font-size: .86rem; }
+    .pgp-lines dt { color: #64748b; font-weight: 500; }
+    .pgp-lines dd { margin: 0; color: #0f172a; font-weight: 600; text-align: right; }
+    .pgp-items { border-top: 1px dashed #dbe3ee; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; font-size: .85rem; }
+    .pgp-items div { display: flex; justify-content: space-between; gap: 12px; color: #475569; }
+    .pgp-items div.total { border-top: 1px solid #eef2f7; padding-top: 8px; margin-top: 2px; color: #0f172a; font-size: .95rem; }
+    .pgp-err { padding: 9px 12px; border-radius: 10px; background: #fef2f2; color: #b91c1c; font-size: .86rem; }
+    .pgp-pay { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 12px; padding: 13px 16px; font-weight: 700; font-size: .98rem; color: #fff; background: linear-gradient(135deg, #2563eb, #1d4ed8); box-shadow: 0 8px 20px rgba(37,99,235,.28); cursor: pointer; transition: transform .15s, box-shadow .15s; }
+    .pgp-pay:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(37,99,235,.34); }
+    .pgp-pay:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
+    .pgp-trust { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; font-size: .72rem; color: #64748b; }
+    .pgp-trust i { display: block; font-size: 1.15rem; color: #16a34a; margin-bottom: 2px; }
+    .pgp-busy { position: fixed; inset: 0; z-index: 1060; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .pgp-busy-box { background: #fff; border-radius: 16px; padding: 28px 26px; max-width: 360px; text-align: center; box-shadow: 0 18px 48px rgba(0,0,0,.25); }
+    .pgp-busy-box h4 { margin: 14px 0 6px; font-size: 1.1rem; font-weight: 700; color: #0f172a; }
+    .pgp-busy-box p { margin: 0; color: #64748b; font-size: .86rem; }
+    .pgp-pulse { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; animation: pgp-pulse 1.4s infinite; }
+    @@keyframes pgp-pulse { 0% { box-shadow: 0 0 0 0 rgba(37,99,235,.45); } 70% { box-shadow: 0 0 0 18px rgba(37,99,235,0); } 100% { box-shadow: 0 0 0 0 rgba(37,99,235,0); } }
+    .pgp-grid > * { min-width: 0; }
+    .pgp-lines dd { overflow-wrap: anywhere; }
+    @@media (max-width: 860px) {
+        .pgp-grid { grid-template-columns: 1fr; gap: 14px; }
+        .pgp-summary { position: static; }
+    }
+    @@media (max-width: 575px) {
+        .pgp { gap: 12px; }
+        .pgp-top { flex-direction: column; align-items: stretch; gap: 10px; }
+        .pgp-back { align-self: flex-start; padding: 7px 12px; }
+        .pgp-steps { justify-content: center; font-size: .76rem; gap: 6px; }
+        .pgp-steps li + li::before { width: 14px; }
+        .pgp-card { padding: 14px; border-radius: 14px; }
+        .pgp-title { gap: 10px; padding-bottom: 12px; margin-bottom: 12px; }
+        .pgp-title-ico { flex-basis: 36px; height: 36px; font-size: 1rem; }
+        .pgp-title h2 { font-size: 1.05rem; }
+        .pgp-title small { font-size: .78rem; }
+        .pgp-amt-box { padding: 12px 14px; }
+        .pgp-amt-box strong { font-size: 1.4rem; }
+        .pgp-pay { padding: 12px 14px; font-size: .92rem; }
+        .pgp-trust { font-size: .68rem; }
+    }
+    html.dark-mode .pgp-card, html.dark-mode .pgp-back, html.dark-mode .pgp-busy-box { background: #1f2937; border-color: rgba(255,255,255,.1); }
+    html.dark-mode .pgp-title h2, html.dark-mode .pgp-lines dd, html.dark-mode .pgp-items div.total, html.dark-mode .pgp-busy-box h4 { color: #e5e7eb; }
+    html.dark-mode .pgp-back { color: #e5e7eb; }
+</style>
+@code {
+    public record Line(string Label, string Value);
+
+    [Parameter] public List<PaymentGatewayOption> Gateways { get; set; } = new();
+    [Parameter] public string? Amount { get; set; }
+    [Parameter] public List<Line> Lines { get; set; } = new();
+    [Parameter] public List<Line> Items { get; set; } = new();
+    [Parameter] public string BackText { get; set; } = "Back";
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback<string> OnPay { get; set; }
+    [Parameter] public EventCallback OnBack { get; set; }
+
+    private string? selected;
+
+    private string? SelectedName => Gateways.FirstOrDefault(g => string.Equals(g.Gateway, selected, StringComparison.OrdinalIgnoreCase))?.DisplayName;
+
+    private async Task Pay()
+    {
+        if (Busy || string.IsNullOrWhiteSpace(selected)) return;
+        await OnPay.InvokeAsync(selected);
+    }
+
+    private async Task Back()
+    {
+        if (Busy) return;
+        await OnBack.InvokeAsync();
+    }
+}

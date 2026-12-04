@@ -1,8 +1,21 @@
 namespace DomainModel.PaymentGateway
 {
+    public static class PaymentGatewayName
+    {
+        public const string HttpClientName = "PaymentGateway";
+        public const string PhonePe = "PHONEPE";
+        public const string PhonePeOld = "PHONEPAY";
+        public const string Paytm = "PAYTM";
+        public const string PaytmReturnKeyTag = "PTMR";
+    }
+
     public class PaymentGatewayOptions
     {
         public string BaseUrl { get; set; } = "";
+        public string TokenUrl { get; set; } = "";
+        public string CheckoutUrl { get; set; } = "";
+        public string CallbackUrl { get; set; } = "";
+        public string ClientVersion { get; set; } = "1";
         public int TimeoutSeconds { get; set; } = 30;
         public int OrderExpireSeconds { get; set; } = 1200;
     }
@@ -11,7 +24,52 @@ namespace DomainModel.PaymentGateway
     {
         public int PGID { get; set; }
         public string Gateway { get; set; } = "";
+        public string? GatewayType { get; set; }
+        public string? GatewayUrl { get; set; }
+        public string? VerifyUrl { get; set; }
         public string? MerchantId { get; set; }
+        public string MerchantKey { get; set; } = "";
+        public string MerchantSalt { get; set; } = "";
+        public string? HashKey { get; set; }
+        public string? ProductId { get; set; }
+    }
+
+    public static class PaymentFeeType
+    {
+        public const string RegistrationFee = "REGFEE";
+        public const string AdmissionFee = "ADMFEE";
+        public const string AlumniFee = "ALUMNIFEE";
+        public const string OptionalFee = "OPTFEE";
+        public const string TuitionFee = "TUTIONFEE";
+        public const string SummerActivity = "SUMMERACTIVITY";
+    }
+
+    public class PaymentGatewayFeeRequest
+    {
+        public string GroupCode { get; set; } = "";
+        public string BranchCode { get; set; } = "";
+        public string FeeType { get; set; } = "";
+        public long SessionId { get; set; }
+        public long StudentId { get; set; }
+        public string? Gateway { get; set; }
+    }
+
+    public class PaymentGatewayOption
+    {
+        public string Gateway { get; set; } = "";
+        public string DisplayName { get; set; } = "";
+    }
+
+    public static class PaymentGatewayInput
+    {
+        public const string Pattern = "^[A-Za-z0-9_]{1,20}$";
+        public const string Message = "Please select a payment method.";
+    }
+
+    public class PaymentGatewayForFee
+    {
+        public int PGID { get; set; }
+        public string Gateway { get; set; } = "";
     }
 
     public class PaymentOrderResult
