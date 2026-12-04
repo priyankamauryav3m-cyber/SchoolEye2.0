@@ -160,19 +160,20 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
             }
         }
 
-        // PhonePe: makes a new order and returns the PhonePe pay page url
         [EnableRateLimiting("V3MAPI_Call_Limit")]
         [HttpPost("StartGatewayPayment")]
         public async Task<IActionResult> StartGatewayPayment([FromBody] SummerActivityGatewayRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.Key))
                 return BadRequest(ApiResponse<SummerActivityGatewayStart>.Fail("This payment link is not valid."));
+            if (string.IsNullOrWhiteSpace(request.Gateway))
+                return BadRequest(ApiResponse<SummerActivityGatewayStart>.Fail(DomainModel.PaymentGateway.PaymentGatewayInput.Message));
 
             try
             {
-                var (code, start) = await _service.StartGatewayPaymentAsync(request.Key);
+                var (code, start) = await _service.StartGatewayPaymentAsync(request);
                 if (code == 1 && start != null)
-                    return Ok(ApiResponse<SummerActivityGatewayStart>.Ok(start, "Redirecting to PhonePe.", code: 1));
+                    return Ok(ApiResponse<SummerActivityGatewayStart>.Ok(start, "Redirecting to the payment page.", code: 1));
 
                 return Ok(new ApiResponse<SummerActivityGatewayStart>
                 {
@@ -184,8 +185,8 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
                         2 => "Fee is already paid for this registration.",
                         -1 => "Registration was not found for this payment link.",
                         -3 => "There is no fee to pay for this registration.",
-                        -4 => "Online payment is not available yet. Please contact the school.",
-                        -5 => "PhonePe is not responding right now. Please try again after some time.",
+                        -4 => "The selected payment method is not available. Please choose another one.",
+                        -5 => "Payment gateway is not responding right now. Please try again after some time.",
                         _ => "Unable to start the payment right now. Please try again."
                     }
                 });

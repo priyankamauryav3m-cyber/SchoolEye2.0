@@ -1,0 +1,114 @@
+@using DomainModel.PaymentGateway
+<div class="pgs">
+    @if (!string.IsNullOrWhiteSpace(Label))
+    {
+        <div class="pgs-label">@Label</div>
+    }
+    @if (Gateways.Count == 0)
+    {
+        <div class="pgs-empty"><i class="bi bi-info-circle"></i> Online payment is not available yet. Please contact the school.</div>
+    }
+    else
+    {
+        <div class="pgs-list" role="radiogroup" aria-label="@(string.IsNullOrWhiteSpace(Label) ? "Payment gateway" : Label)">
+            @foreach (var gateway in Gateways)
+            {
+                var on = string.Equals(Value, gateway.Gateway, StringComparison.OrdinalIgnoreCase);
+                var look = Look(gateway);
+                <button type="button" role="radio" aria-checked="@(on ? "true" : "false")"
+                        class="pgs-opt @(on ? "on" : "")" disabled="@Disabled" @onclick="() => Select(gateway.Gateway)">
+                    <span class="pgs-logo @look.Css">
+                        @switch (look.Css)
+                        {
+                            case "phonepe":
+                                <span class="pgs-pe">&#x92A;&#x947;</span><span class="pgs-word">PhonePe</span>
+                                break;
+                            case "paytm":
+                                <span class="pgs-pt"><b>pay</b><i>tm</i></span>
+                                break;
+                            default:
+                                <i class="bi bi-credit-card-2-front"></i>
+                                break;
+                        }
+                    </span>
+                    <span class="pgs-text">
+                        <strong>Pay via @gateway.DisplayName</strong>
+                        <small>@look.Tagline</small>
+                        <span class="pgs-methods">
+                            <span><i class="bi bi-qr-code-scan"></i> UPI</span>
+                            <span><i class="bi bi-credit-card"></i> Cards</span>
+                            <span><i class="bi bi-bank"></i> Net Banking</span>
+                            <span><i class="bi bi-wallet2"></i> Wallet</span>
+                        </span>
+                    </span>
+                    <span class="pgs-radio"><i class="bi bi-check-lg"></i></span>
+                </button>
+            }
+        </div>
+    }
+</div>
+<style>
+    .pgs { display: flex; flex-direction: column; gap: 10px; }
+    .pgs-label { font-weight: 600; font-size: .9rem; color: #374151; }
+    .pgs-list { display: flex; flex-direction: column; gap: 12px; }
+    .pgs-opt { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; padding: 14px 16px; border: 1.5px solid #e2e8f0; border-radius: 14px; background: #fff; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s, background .15s; }
+    .pgs-opt:hover:not(:disabled) { border-color: #93b4e8; box-shadow: 0 6px 18px rgba(30,64,175,.08); transform: translateY(-1px); }
+    .pgs-opt.on { border-color: #2563eb; background: #f5f8ff; box-shadow: 0 0 0 4px rgba(37,99,235,.12); }
+    .pgs-opt:disabled { opacity: .6; cursor: not-allowed; }
+    .pgs-logo { flex: 0 0 96px; height: 56px; border-radius: 12px; border: 1px solid #edf0f5; background: #fff; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #475569; font-size: 1.5rem; }
+    .pgs-pe { width: 30px; height: 30px; border-radius: 50%; background: #5f259f; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: 700; line-height: 1; }
+    .pgs-word { font-size: .78rem; font-weight: 700; color: #5f259f; }
+    .pgs-pt { font-size: 1.3rem; letter-spacing: -.5px; font-family: Arial, sans-serif; }
+    .pgs-pt b { color: #002970; font-weight: 800; }
+    .pgs-pt i { color: #00baf2; font-weight: 800; font-style: normal; }
+    .pgs-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+    .pgs-text strong { font-size: 1rem; color: #0f172a; }
+    .pgs-text small { color: #64748b; font-size: .8rem; }
+    .pgs-methods { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .pgs-methods span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: .72rem; font-weight: 600; }
+    .pgs-opt.on .pgs-methods span { background: #e0eaff; color: #1e40af; }
+    .pgs-radio { flex: 0 0 24px; height: 24px; border-radius: 50%; border: 2px solid #cbd5e1; display: inline-flex; align-items: center; justify-content: center; color: transparent; font-size: .8rem; transition: all .15s; }
+    .pgs-opt.on .pgs-radio { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .pgs-empty { padding: 12px 14px; border-radius: 10px; background: #fff7ed; color: #9a3412; font-size: .88rem; }
+    @@media (max-width: 575px) {
+        .pgs-opt { gap: 12px; padding: 12px; }
+        .pgs-logo { flex-basis: 72px; height: 48px; }
+        .pgs-word { display: none; }
+        .pgs-methods { display: none; }
+    }
+    html.dark-mode .pgs-opt { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.14); }
+    html.dark-mode .pgs-opt.on { background: rgba(37,99,235,.12); }
+    html.dark-mode .pgs-text strong, html.dark-mode .pgs-label { color: #e5e7eb; }
+    html.dark-mode .pgs-methods span { background: rgba(255,255,255,.08); color: #cbd5e1; }
+</style>
+@code {
+    [Parameter] public string? Label { get; set; } = "Pay using";
+    [Parameter] public List<PaymentGatewayOption> Gateways { get; set; } = new();
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    private record GatewayLook(string Css, string Tagline);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Gateways.Count == 1 && !string.Equals(Value, Gateways[0].Gateway, StringComparison.OrdinalIgnoreCase))
+            await Select(Gateways[0].Gateway);
+        else if (Value != null && !Gateways.Any(g => string.Equals(g.Gateway, Value, StringComparison.OrdinalIgnoreCase)))
+            await Select(null);
+    }
+
+    private async Task Select(string? gateway)
+    {
+        if (Disabled && gateway != null) return;
+        Value = gateway;
+        await ValueChanged.InvokeAsync(gateway);
+    }
+
+    private static GatewayLook Look(PaymentGatewayOption gateway) => gateway.Gateway.ToUpperInvariant() switch
+    {
+        PaymentGatewayName.PhonePe => new("phonepe", "Fast and secure checkout by PhonePe"),
+        PaymentGatewayName.Paytm => new("paytm", "Fast and secure checkout by Paytm"),
+        _ => new("other", "Secure online checkout")
+    };
+}

@@ -105,8 +105,7 @@ namespace DomainModel.SchoolAdmin
         public int SecondsLeft { get; set; }
         // local test payment is on (no money is charged)
         public bool IsTestMode { get; set; }
-        // gateway name ("PHONEPE", later "PAYTM" ...) = pay on the gateway page; "TEST" = local test payment
-        public string Gateway { get; set; } = "TEST";
+        public List<DomainModel.PaymentGateway.PaymentGatewayOption> Gateways { get; set; } = new();
         // filled when the fee is already paid
         public SummerActivityPaymentReceipt? Receipt { get; set; }
     }
@@ -138,6 +137,9 @@ namespace DomainModel.SchoolAdmin
         [StringLength(100, ErrorMessage = "Order was not found.")]
         [RegularExpression(@"^[A-Za-z0-9_\-]+$", ErrorMessage = "Order was not found.")]
         public string? OrderId { get; set; }
+
+        [RegularExpression(DomainModel.PaymentGateway.PaymentGatewayInput.Pattern, ErrorMessage = DomainModel.PaymentGateway.PaymentGatewayInput.Message)]
+        public string? Gateway { get; set; }
     }
 
     public class SummerActivityGatewayStart

@@ -31,7 +31,7 @@ BEGIN
     ),
     paid AS
     (
-        SELECT DISTINCT di.FeeHeadId
+        SELECT CAST(NULL AS INT) AS SeedId, di.FeeHeadId
           FROM dbo.V3M_FIN_MstStudentBankReceived br WITH (NOLOCK)
           INNER JOIN dbo.V3M_FIN_DetInvoice di WITH (NOLOCK)
                   ON di.InvoiceId = br.InvoiceId
@@ -42,6 +42,18 @@ BEGIN
            AND br.StudentId   = @StudentId
            AND br.Valid       = 1
            AND br.ReceiptType = 'OPTFee'
+        UNION
+        SELECT CASE WHEN d.ChallanId > 0 THEN CAST(d.ChallanId AS INT) END,
+               CASE WHEN d.ChallanId > 0 THEN NULL ELSE TRY_CAST(d.FeeHeadId AS INT) END
+          FROM dbo.V3M_FIN_Online_InitiateTransDetails t WITH (NOLOCK)
+          INNER JOIN dbo.V3M_FIN_Online_InitiateFeeDetails d WITH (NOLOCK)
+                  ON d.InitiateRefNo = t.RefNo
+         WHERE t.GroupCode  = @GroupCode
+           AND t.BranchCode = @BranchCode
+           AND t.SessionId  = @SessionId
+           AND t.StudentId  = CAST(@StudentId AS VARCHAR(50))
+           AND t.TransType  = 'OPTFee'
+           AND t.Status     = 1
     )
     SELECT s.StudentId,
            s.SessionId,
@@ -59,12 +71,12 @@ BEGIN
            m.Amount,
            m.TillDate,
            COUNT(*) OVER (PARTITION BY g.SeedId)                          AS FeeheadCount,
-           CASE WHEN p.FeeHeadId IS NULL THEN 0 ELSE 1 END                AS IsFeePaid,
-           CASE WHEN p.FeeHeadId IS NULL THEN 'Unpaid' ELSE 'Paid' END    AS PaymentStatus,
+           ISNULL(p.IsPaid, 0)                                            AS IsFeePaid,
+           CASE WHEN p.IsPaid IS NULL THEN 'Unpaid' ELSE 'Paid' END       AS PaymentStatus,
            CASE WHEN m.TillDate IS NOT NULL AND m.TillDate < CAST(GETDATE() AS DATE) THEN 1 ELSE 0 END AS IsExpired,
-           CASE WHEN p.FeeHeadId IS NOT NULL
+           CASE WHEN p.IsPaid IS NOT NULL
                   OR (m.TillDate IS NOT NULL AND m.TillDate < CAST(GETDATE() AS DATE)) THEN 1 ELSE 0 END AS IsDisabled,
-           CASE WHEN p.FeeHeadId IS NULL THEN 0 ELSE 1 END                AS IsCheck
+           ISNULL(p.IsPaid, 0)                                            AS IsCheck
       FROM stu s
       INNER JOIN dbo.V3M_FIN_DetOptionalGroupFeeHeadMapping m WITH (NOLOCK)
               ON m.ClassCode COLLATE DATABASE_DEFAULT = s.ClassCode COLLATE DATABASE_DEFAULT
@@ -79,7 +91,10 @@ BEGIN
               ON fh.FeeHeadId = m.FeeHeadId
              AND fh.GroupCode  COLLATE DATABASE_DEFAULT = g.GroupCode  COLLATE DATABASE_DEFAULT
              AND fh.BranchCode COLLATE DATABASE_DEFAULT = g.BranchCode COLLATE DATABASE_DEFAULT
-      LEFT JOIN paid p ON p.FeeHeadId = m.FeeHeadId
+      OUTER APPLY (SELECT TOP (1) 1 AS IsPaid
+                     FROM paid x
+                    WHERE x.SeedId = m.SeedId
+                       OR (x.SeedId IS NULL AND x.FeeHeadId = m.FeeHeadId)) p
      ORDER BY g.ActivityGroupName, g.SeedId, fh.DisplayOrder, fh.FeeHeadName;
 END
 GO

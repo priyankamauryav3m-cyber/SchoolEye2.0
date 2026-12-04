@@ -1,4 +1,4 @@
-using ApplicationInterface.OnlinePayment;
+﻿using ApplicationInterface.OnlinePayment;
 using ApplicationInterface.SchoolAdmin;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -38,7 +38,7 @@ namespace ServerWebAPI.PaymentGateway.Controllers
                 if (string.IsNullOrWhiteSpace(body))
                     return BadRequest();
 
-                var gateway = DomainModel.PaymentGateway.PhonePeOptions.GatewayName;
+                var gateway = DomainModel.PaymentGateway.PaymentGatewayName.PhonePe;
                 var authorization = Request.Headers.Authorization.ToString();
                 var ok = await _summerActivity.HandleGatewayWebhookAsync(gateway, authorization, body)
                          || await _optionalFee.HandleGatewayWebhookAsync(gateway, authorization, body);

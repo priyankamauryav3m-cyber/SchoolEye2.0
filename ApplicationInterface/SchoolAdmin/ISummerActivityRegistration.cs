@@ -25,7 +25,7 @@ namespace ApplicationInterface.SchoolAdmin
 
         Task<(int Code, string? Key)> GetPaymentKeyAsync(SummerActivityPaymentLinkRequest request);
 
-        Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(string key);
+        Task<(int Code, SummerActivityGatewayStart? Start)> StartGatewayPaymentAsync(SummerActivityGatewayRequest request);
 
         Task<(int Code, SummerActivityGatewayResult? Result)> VerifyGatewayPaymentAsync(SummerActivityGatewayRequest request);
 

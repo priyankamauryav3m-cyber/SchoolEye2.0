@@ -1,9 +1,10 @@
-@page "/summer-activity-checkout"
+﻿@page "/summer-activity-checkout"
 @layout Layout.LoginLayout
 @using DomainModel.SchoolAdmin
 @using MyApp.Common
 @using System.Globalization
 @using System.Text.RegularExpressions
+@using ServerWebUI.Components.Pages.CommonPages
 @inject Shared.IHttpService httpService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
@@ -43,7 +44,7 @@
         <div class="co-card co-center">
             <div class="co-spinner"></div>
             <h2>Confirming your payment</h2>
-            <p class="co-muted mb-0">Checking the payment with PhonePe. Please do not refresh or close this page.</p>
+            <p class="co-muted mb-0">Checking the payment with the bank. Please do not refresh or close this page.</p>
         </div>
     }
     else if (state == PageState.Pending)
@@ -51,10 +52,12 @@
         <div class="co-card co-center">
             <div class="co-state"><i class="bi bi-hourglass-split"></i></div>
             <h2>Payment Pending</h2>
-            <p class="co-muted">Your bank has not confirmed the payment yet. This usually takes a few seconds.<br />If money is deducted, it will be updated automatically. Please do not pay again.</p>
+            <p class="co-muted">Your bank has not confirmed the payment yet. This usually takes a few seconds.<br />If money is deducted, it will be updated automatically.</p>
+            <p class="co-muted"><b>Cancelled the payment or closed the payment page?</b> Tap Pay Again to choose a payment gateway.</p>
             <div class="co-success-btns justify-content-center">
                 <button type="button" class="co-btn ghost" @onclick="BackToSummary"><i class="bi bi-arrow-left"></i> Back</button>
-                <button type="button" class="co-btn" @onclick="VerifyReturn"><i class="bi bi-arrow-repeat"></i> Check Again</button>
+                <button type="button" class="co-btn ghost" @onclick="VerifyReturn"><i class="bi bi-arrow-repeat"></i> Check Again</button>
+                <button type="button" class="co-btn" @onclick="PayAgain"><i class="bi bi-credit-card"></i> Pay Again</button>
             </div>
         </div>
     }
@@ -88,28 +91,28 @@
             </div>
         </div>
     }
+    else if (checkout != null && IsGateway)
+    {
+        var pay = checkout.Payment;
+        <PaymentGatewayPanel Gateways="checkout.Gateways" Amount="@Money(pay.TotalAmount)" Busy="paying" Error="@payError"
+                             Lines="@(new() { new("Paid to", pay.SchoolName ?? "-"), new("Activity", pay.ActivityName ?? "-"), new("Slot", pay.SlotName ?? "-"), new("Registration No.", pay.RegistrationId.ToString()) })"
+                             Items="@(new() { new("Activity fee", Money(pay.ActivityFee)), new("Convenience fee", Money(pay.ConvenienceFee)) })"
+                             BackText="Back" OnPay="StartGatewayPayment" OnBack="BackToSummary" />
+    }
     else if (checkout != null)
     {
         var pay = checkout.Payment;
-        <div class="co-card co-main @(IsGateway ? "pp" : "")">
+        <div class="co-card co-main">
             <aside class="co-left">
                 <div class="co-merchant">
                     <span class="co-merchant-icon"><i class="bi bi-bank2"></i></span>
                     <div class="co-merchant-text">
                         <strong>@pay.SchoolName</strong>
-                        @if (IsGateway)
-                        {
-                            <small><i class="bi bi-patch-check-fill"></i> Verified merchant</small>
-                        }
                     </div>
                 </div>
 
                 <div class="co-amount">
-                    @if (IsGateway)
-                    {
-                        <small class="co-amount-label">Total payable</small>
-                    }
-                    <div class="co-paying">@(IsGateway ? "" : "Paying ")@Money(pay.TotalAmount)</div>
+                    <div class="co-paying">Paying @Money(pay.TotalAmount)</div>
                     <button type="button" class="co-link" @onclick="() => showDetails = !showDetails">
                         Inclusive fee of @Money(pay.ConvenienceFee) <span>View Details <i class="bi @(showDetails ? "bi-chevron-up" : "bi-chevron-down")"></i></span>
                     </button>
@@ -140,85 +143,21 @@
             </aside>
 
             <section class="co-options">
-                @if (IsGateway)
+                <h3>Select Payment Option</h3>
+                @foreach (var option in Options)
                 {
-                    <h3>Payment Options</h3>
-                    <div class="co-opt-group">UPI Payment</div>
-                    @foreach (var option in Options.Take(1))
-                    {
-                        @GatewayOption(option)
-                    }
-                    <div class="co-opt-group">Other Methods</div>
-                    @foreach (var option in Options.Skip(1))
-                    {
-                        @GatewayOption(option)
-                    }
-                    <p class="co-opt-note"><i class="bi bi-info-circle"></i> Choose any of these on the PhonePe page after you tap Pay.</p>
-                }
-                else
-                {
-                    <h3>Select Payment Option</h3>
-                    @foreach (var option in Options)
-                    {
-                        var selected = option.Key == "UPI";
-                        <div class="co-option @(selected ? "active" : "disabled")" title="@(selected ? "" : "Available soon")">
-                            <span class="co-opt-icon"><i class="bi @option.Icon"></i></span>
-                            <div class="co-opt-text">
-                                <strong>@option.Title @if (!selected) { <em>Soon</em> }</strong>
-                                <small>@option.Hint</small>
-                            </div>
-                            <span class="co-radio @(selected ? "on" : "")"><i class="bi bi-check"></i></span>
+                    var selected = option.Key == "UPI";
+                    <div class="co-option @(selected ? "active" : "disabled")" title="@(selected ? "" : "Available soon")">
+                        <span class="co-opt-icon"><i class="bi @option.Icon"></i></span>
+                        <div class="co-opt-text">
+                            <strong>@option.Title @if (!selected) { <em>Soon</em> }</strong>
+                            <small>@option.Hint</small>
                         </div>
-                    }
+                        <span class="co-radio @(selected ? "on" : "")"><i class="bi bi-check"></i></span>
+                    </div>
                 }
             </section>
 
-            @if (IsGateway)
-            {
-                <section class="co-pay">
-                    <div class="pp-card">
-                        <div class="pp-head">
-                            <span class="pp-logo">Pe</span>
-                            <div>
-                                <strong>Pay with PhonePe</strong>
-                                <small>Secure payment gateway</small>
-                            </div>
-                        </div>
-
-                        <div class="pp-amount">
-                            <small>Amount to pay</small>
-                            <strong>@Money(pay.TotalAmount)</strong>
-                        </div>
-
-                        @if (payError != null)
-                        {
-                            <div class="co-err"><i class="bi bi-exclamation-circle"></i> @payError</div>
-                        }
-
-                        <button type="button" class="pp-btn" @onclick="StartPhonePe" disabled="@paying">
-                            <i class="bi bi-lock-fill"></i>
-                            <span>Pay @Money(pay.TotalAmount)</span>
-                            <i class="bi bi-arrow-right pp-btn-arrow"></i>
-                        </button>
-
-                        <ul class="pp-steps">
-                            <li><span>1</span> Tap Pay, the PhonePe payment page opens</li>
-                            <li><span>2</span> Scan the QR or pay by UPI, card, net banking or wallet</li>
-                            <li><span>3</span> You come back here and the receipt is shown</li>
-                        </ul>
-                    </div>
-
-                    <div class="pp-trust">
-                        <div><i class="bi bi-shield-lock-fill"></i><span>Encrypted<br />payment</span></div>
-                        <div><i class="bi bi-credit-card-2-back"></i><span>Card details<br />not stored</span></div>
-                        <div><i class="bi bi-receipt"></i><span>Instant<br />receipt</span></div>
-                    </div>
-
-                    <div class="pp-foot">Payments are processed securely by <b>PhonePe</b></div>
-                </section>
-            }
-            else
-            {
             <section class="co-pay">
                 <div class="co-timer @(secondsLeft <= 60 ? "warn" : "")">
                     <i class="bi bi-clock-history"></i> This session will expire in
@@ -277,22 +216,13 @@
                     <div class="co-test"><i class="bi bi-info-circle"></i> Test mode: no money is charged. Any valid UPI ID completes the payment.</div>
                 }
             </section>
-            }
 
             @if (paying)
             {
                 <div class="co-processing">
-                    <div class="co-pulse"><i class="bi @(IsGateway ? "bi-shield-lock" : "bi-phone")"></i></div>
-                    @if (IsGateway)
-                    {
-                        <h4>Opening PhonePe</h4>
-                        <p>Taking you to the secure PhonePe payment page.<br />Please do not refresh or close this page.</p>
-                    }
-                    else
-                    {
-                        <h4>Waiting for payment confirmation</h4>
-                        <p>Approve the request of @Money(pay.TotalAmount) in your UPI app.<br />Please do not refresh or close this page.</p>
-                    }
+                    <div class="co-pulse"><i class="bi bi-phone"></i></div>
+                    <h4>Waiting for payment confirmation</h4>
+                    <p>Approve the request of @Money(pay.TotalAmount) in your UPI app.<br />Please do not refresh or close this page.</p>
                     <div class="co-bar"><span></span></div>
                 </div>
             }
@@ -308,8 +238,7 @@
     public string? Order { get; set; }
 
     private enum PageState { Loading, Ready, Success, Error, Verifying, Pending }
-    private const string TestGateway = "TEST";
-    private bool IsGateway => !string.IsNullOrWhiteSpace(checkout?.Gateway) && checkout.Gateway != TestGateway;
+    private bool IsGateway => checkout?.Gateways.Count > 0;
     private string? payError;
     private PageState state = PageState.Loading;
     private SummerActivityCheckoutInfo? checkout;
@@ -320,41 +249,20 @@
     private int secondsLeft;
     private System.Threading.Timer? timer;
 
-    private record PayOption(string Key, string Title, string Hint, string Icon, string GatewayHint, string[] Chips);
+    private record PayOption(string Key, string Title, string Hint, string Icon);
     private static readonly PayOption[] Options =
     {
-        new("UPI", "UPI", "Pay using any UPI app", "bi-phone", "Scan QR or pay with UPI apps, number or ID", new[] { "QR", "PhonePe", "GPay", "Paytm", "BHIM" }),
-        new("CARD", "Cards", "Debit / credit card", "bi-credit-card-2-front", "Debit / credit card", new[] { "VISA", "Mastercard", "RuPay" }),
-        new("NB", "Net Banking", "All major banks supported", "bi-bank", "All major banks supported", new[] { "SBI", "HDFC", "ICICI", "+50" }),
-        new("WALLET", "Wallet", "Pay using a wallet", "bi-wallet2", "PhonePe wallet", Array.Empty<string>())
-    };
-
-    private static RenderFragment GatewayOption(PayOption option) => __builder =>
-    {
-        <div class="co-option pp-option @(option.Key == "UPI" ? "active" : "")">
-            <span class="co-opt-icon"><i class="bi @option.Icon"></i></span>
-            <div class="co-opt-text">
-                <strong>@option.Title</strong>
-                <small>@option.GatewayHint</small>
-                @if (option.Chips.Length > 0)
-                {
-                    <span class="pp-chips">
-                        @foreach (var chip in option.Chips)
-                        {
-                            <span class="pp-chip">@chip</span>
-                        }
-                    </span>
-                }
-            </div>
-            <i class="bi bi-check-circle-fill pp-opt-check"></i>
-        </div>
+        new("UPI", "UPI", "Pay using any UPI app", "bi-phone"),
+        new("CARD", "Cards", "Debit / credit card", "bi-credit-card-2-front"),
+        new("NB", "Net Banking", "All major banks supported", "bi-bank"),
+        new("WALLET", "Wallet", "Pay using a wallet", "bi-wallet2")
     };
 
     private static readonly Regex UpiPattern = new(@"^[A-Za-z0-9][A-Za-z0-9.\-_]{1,255}@[A-Za-z][A-Za-z0-9]{1,63}$", RegexOptions.Compiled);
 
     private string TimerText => $"{Math.Max(secondsLeft, 0) / 60:00}:{Math.Max(secondsLeft, 0) % 60:00}";
 
-    private static string Money(decimal amount) => "₹" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
+    private static string Money(decimal amount) => "\u20B9" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -388,7 +296,7 @@
                         state = PageState.Success;
                         break;
                     case "FAILED":
-                        Fail(response.Message ?? "Payment failed. Please try again.");
+                        await RetryAfterFailure();
                         return;
                     default:
                         state = PageState.Pending;
@@ -409,18 +317,23 @@
         StateHasChanged();
     }
 
-    private async Task StartPhonePe()
+    private async Task StartGatewayPayment(string? gateway)
     {
         if (paying || checkout == null) return;
+        if (string.IsNullOrWhiteSpace(gateway))
+        {
+            payError = "Please select a payment method.";
+            return;
+        }
         paying = true;
         payError = null;
         StateHasChanged();
         try
         {
             var response = await httpService.Post<ApiResponse<SummerActivityGatewayStart>>("SummerActivityRegistration/StartGatewayPayment",
-                new SummerActivityGatewayRequest { Key = Key });
+                new SummerActivityGatewayRequest { Key = Key, Gateway = gateway });
             if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
-                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttps || url.IsLoopback))
             {
                 Navigation.NavigateTo(url.ToString(), forceLoad: true);
                 return;
@@ -441,23 +354,21 @@
         StateHasChanged();
     }
 
-    private async Task RedirectToPhonePe()
+
+    private Task RetryAfterFailure() =>
+        OpenGatewayChoice("Your last payment was not completed. If money was deducted, the bank will refund it. Please choose a payment gateway and try again.");
+
+    private Task PayAgain() =>
+        OpenGatewayChoice("Your last payment was not confirmed. If money was deducted, it will be updated automatically. Choose a payment gateway to pay again.");
+
+    private async Task OpenGatewayChoice(string message)
     {
-        try
+        Navigation.NavigateTo($"summer-activity-checkout?key={Uri.EscapeDataString(Key ?? "")}", replace: true);
+        await StartCheckout();
+        if (state == PageState.Ready && IsGateway)
         {
-            var response = await httpService.Post<ApiResponse<SummerActivityGatewayStart>>("SummerActivityRegistration/StartGatewayPayment",
-                new SummerActivityGatewayRequest { Key = Key });
-            if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
-                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
-            {
-                Navigation.NavigateTo(url.ToString(), forceLoad: true);
-                return;
-            }
-            Fail(response?.Message ?? "Unable to start the payment right now. Please try again.");
-        }
-        catch (Exception)
-        {
-            Fail("Unable to start the payment right now. Please try again after some time.");
+            payError = message;
+            StateHasChanged();
         }
     }
 
@@ -487,8 +398,7 @@
                 }
                 else if (IsGateway)
                 {
-                    await RedirectToPhonePe();
-                    return;
+                    state = PageState.Ready;
                 }
                 else
                 {

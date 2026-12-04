@@ -2,6 +2,7 @@
 @layout Layout.LoginLayout
 @using DomainModel.OnlinePayment
 @using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
 @using System.Globalization
 @inject Shared.IHttpService httpService
 @inject IJSRuntime JS
@@ -69,9 +70,11 @@
             <div class="opf-card opf-center">
                 <div class="opf-state warn"><i class="bi bi-hourglass-split"></i></div>
                 <h2>Payment Pending</h2>
-                <p class="opf-muted">Your bank has not confirmed the payment yet. This usually takes a few seconds.<br />If money is deducted, it will be updated automatically. Please do not pay again.</p>
+                <p class="opf-muted">Your bank has not confirmed the payment yet. This usually takes a few seconds.<br />If money is deducted, it will be updated automatically.</p>
+                <p class="opf-muted"><b>Cancelled the payment or closed the payment page?</b> Tap Pay Again to choose the fee and payment gateway again.</p>
                 <div class="opf-actions">
-                    <button type="button" class="opf-btn" @onclick="VerifyAsync"><i class="bi bi-arrow-repeat"></i> Check Again</button>
+                    <button type="button" class="opf-btn ghost" @onclick="VerifyAsync"><i class="bi bi-arrow-repeat"></i> Check Again</button>
+                    <button type="button" class="opf-btn" @onclick="ReloadFees"><i class="bi bi-credit-card"></i> Pay Again</button>
                 </div>
             </div>
         }
@@ -112,6 +115,12 @@
                     </div>
                 </div>
             </div>
+        }
+        else if (info != null && showGateways)
+        {
+            <PaymentGatewayPanel Gateways="info.Gateways" Amount="@Money(Total)" Lines="SummaryLines" Items="SummaryItems"
+                                 BackText="Back to Fee Details" Busy="paying" Error="@payError"
+                                 OnPay="StartPaymentAsync" OnBack="CloseGateways" />
         }
         else if (info != null)
         {
@@ -193,13 +202,16 @@
                     </div>
                 }
 
+                @if (UnpaidHeads.Any() && info.Gateways.Count == 0)
+                {
+                    <div class="opf-gateway">
+                        <PaymentGatewaySelector Gateways="info.Gateways" Label="" />
+                    </div>
+                }
+
                 @if (payError != null)
                 {
                     <div class="opf-alert"><i class="bi bi-exclamation-circle"></i> @payError</div>
-                }
-                else if (!info.IsOnlinePaymentAvailable && UnpaidHeads.Any())
-                {
-                    <div class="opf-alert warn"><i class="bi bi-info-circle"></i> Online payment is not available yet. Please contact the school.</div>
                 }
 
                 <div class="opf-paybar">
@@ -209,21 +221,13 @@
                     </div>
                     <div class="opf-paybar-r">
                         <span><i class="bi bi-lock-fill"></i> UPI, card or net banking on next screen</span>
-                        <button type="button" class="opf-pay" @onclick="StartPaymentAsync"
-                                disabled="@(paying || selected.Count == 0 || !info.IsOnlinePaymentAvailable)">
-                            @if (paying)
-                            {
-                                <span class="spinner-border spinner-border-sm"></span> <span>Opening payment page...</span>
-                            }
-                            else
-                            {
-                                <span>Proceed to Pay</span> <i class="bi bi-arrow-right"></i>
-                            }
+                        <button type="button" class="opf-pay" @onclick="OpenGateways"
+                                disabled="@(paying || selected.Count == 0 || info.Gateways.Count == 0)">
+                            <span>Proceed to Pay</span> <i class="bi bi-arrow-right"></i>
                         </button>
                     </div>
                 </div>
-            </section>
-        }
+            </section>        }
     </main>
 
     <footer class="opf-footer">© @DateTime.Now.Year <b>@SchoolName</b> · Powered by <img src="images/logo.png" alt="V3M" /></footer>
@@ -245,15 +249,23 @@
     private OptionalFeeReceipt? receipt;
     private readonly HashSet<int> selected = new();
     private string errorTitle = "Something went wrong";
-    private string? errorMessage, payError;
-    private bool loaded, paying, canReload;
+    private string? errorMessage, payError, gateway;
+    private bool loaded, paying, canReload, showGateways;
 
     private string SchoolName => receipt?.SchoolName ?? (string.IsNullOrWhiteSpace(info?.School.SchoolName) ? FallbackSchoolName : info.School.SchoolName);
     private IEnumerable<OptionalFeeHead> UnpaidHeads => info?.Heads.Where(x => !x.IsFeePaid && !x.IsExpired) ?? Enumerable.Empty<OptionalFeeHead>();
     private bool AllSelected => UnpaidHeads.Any() && UnpaidHeads.All(x => selected.Contains(x.ActGroupFeeHeadID));
-    private decimal Total => UnpaidHeads.Where(x => selected.Contains(x.ActGroupFeeHeadID)).Sum(x => x.Amount);
+    private List<PaymentGatewayPanel.Line> SummaryLines => info == null ? new() : new()
+    {
+        new("Student", Text(info.Student.StudentName)),
+        new("Admission No.", Text(info.Student.AdmissionNo)),
+        new("Class / Section", Text(info.Student.ClassSection))
+    };
+    private List<PaymentGatewayPanel.Line> SummaryItems => UnpaidHeads.Where(x => selected.Contains(x.ActGroupFeeHeadID))
+        .Select(x => new PaymentGatewayPanel.Line(x.FeeHeadName ?? "-", Money(x.Amount))).ToList();
+    private decimal Total =>UnpaidHeads.Where(x => selected.Contains(x.ActGroupFeeHeadID)).Sum(x => x.Amount);
 
-    private static string Money(decimal amount) => "₹" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
+    private static string Money(decimal amount) => "\u20B9" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
     private static string Text(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
     private static string Initials(string? name) => string.Concat((name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
 
@@ -322,12 +334,38 @@
         payError = null;
     }
 
-    private async Task StartPaymentAsync()
+    private void OpenGateways()
     {
         if (paying || info == null) return;
         if (selected.Count == 0)
         {
             payError = "Please select at least one fee head.";
+            return;
+        }
+        payError = null;
+        showGateways = true;
+    }
+
+    private void CloseGateways()
+    {
+        if (paying) return;
+        showGateways = false;
+        payError = null;
+    }
+
+    private async Task StartPaymentAsync(string? chosen)
+    {
+        if (paying || info == null) return;
+        gateway = chosen;
+        if (selected.Count == 0)
+        {
+            showGateways = false;
+            payError = "Please select at least one fee head.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(gateway))
+        {
+            payError = "Please select a payment method.";
             return;
         }
 
@@ -336,22 +374,23 @@
         StateHasChanged();
         try
         {
-            var response = await httpService.Post<ApiResponse<OptionalFeeGatewayStart>>("OptionalFeePayment/StartPayment",
-                new OptionalFeePayRequest { Key = Key, HeadIds = selected.ToList() });
+            var response = await httpService.Post<ApiResponse<OptionalFeeGatewayStart>>("OptionalFeePayment/StartPayment",new OptionalFeePayRequest { Key = Key, HeadIds = selected.ToList(), Gateway = gateway });
             if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
-                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
+                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && (url.Scheme == Uri.UriSchemeHttps || url.IsLoopback))
             {
                 Nav.NavigateTo(url.ToString(), forceLoad: true);
                 return;
             }
             if (response?.Code == -1)
             {
+                showGateways = false;
                 Fail("Session expired", response.Message ?? "Your session has expired. Please login again.", reload: false);
                 return;
             }
             if (response?.Code is -3 or -4)
             {
                 paying = false;
+                showGateways = false;
                 await LoadFeesAsync();
                 payError = response.Message;
                 return;

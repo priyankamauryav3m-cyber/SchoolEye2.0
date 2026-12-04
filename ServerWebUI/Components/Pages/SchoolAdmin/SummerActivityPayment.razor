@@ -108,10 +108,6 @@
                             }
                             else
                             {
-                                @if (payError != null)
-                                {
-                                    <div class="co-err"><i class="bi bi-exclamation-circle"></i> @payError</div>
-                                }
                                 <button type="button" class="pay-btn" @onclick="ProceedToPay" disabled="@(info.TotalAmount <= 0 || paying)">
                                     @if (paying)
                                     {
@@ -143,7 +139,6 @@
     private SummerActivityPaymentInfo? info;
     private string? errorMessage;
     private bool loaded, paying;
-    private string? payError;
 
     private static string Money(decimal amount) => "₹" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
 
@@ -185,41 +180,11 @@
         StateHasChanged();
     }
 
-    private async Task ProceedToPay()
+    private void ProceedToPay()
     {
         if (paying || info == null) return;
-        if (info.IsFeePaid)
-        {
-            OpenCheckout();
-            return;
-        }
-
         paying = true;
-        payError = null;
-        StateHasChanged();
-        try
-        {
-            var response = await httpService.Post<ApiResponse<SummerActivityGatewayStart>>("SummerActivityRegistration/StartGatewayPayment",
-                new SummerActivityGatewayRequest { Key = Key });
-            if (response != null && response.Success && !string.IsNullOrWhiteSpace(response.Data?.RedirectUrl)
-                && Uri.TryCreate(response.Data.RedirectUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps)
-            {
-                Navigation.NavigateTo(url.ToString(), forceLoad: true);
-                return;
-            }
-            if (response?.Code is 2 or -4)
-            {
-                OpenCheckout();
-                return;
-            }
-            payError = response?.Message ?? "Unable to start the payment right now. Please try again.";
-        }
-        catch (Exception)
-        {
-            payError = "Unable to start the payment right now. Please try again.";
-        }
-        paying = false;
-        StateHasChanged();
+        OpenCheckout();
     }
 
     private void OpenCheckout() =>

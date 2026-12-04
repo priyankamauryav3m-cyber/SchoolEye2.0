@@ -404,3 +404,14 @@ window.closeDropdown = (toggleId) => {
         bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
     }
 };
+
+// Payment pages: coming back from a payment gateway (browser Back) shows the old page from the back-forward cache,
+// whose Blazor connection is closed. Load it again so Proceed to Pay / Choose payment gateway works.
+(function () {
+    var paymentPages = /^\/(summer-activity-payment|summer-activity-checkout|pay-optional-fee)(\/|$)/i;
+    window.addEventListener("pageshow", function (e) {
+        if (e.persisted && paymentPages.test(location.pathname)) {
+            location.reload();
+        }
+    });
+})();
