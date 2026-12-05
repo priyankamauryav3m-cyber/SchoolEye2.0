@@ -24,6 +24,9 @@ namespace Infrastructure.SchoolAdmin
         private const string SettlementFailed = "FAILED";
         private const string SettledBy = "system";
         private const int MaxSettleDays = 31;
+        private const string PrintAllTransTypes = "0";
+        private const string PrintCallFor = "Print";
+        private static readonly DateTime PrintMinDate = new(2000, 1, 1);
 
         private readonly string _connectionString;
         private readonly IEnumerable<IPaymentGatewayService> _gateways;
@@ -64,6 +67,56 @@ namespace Infrastructure.SchoolAdmin
             return await con.QueryAsync<OnlineTransSummerActivityRow>("V3M_FIN_GetOnlineTransForSummerActivity", param,
                 commandType: CommandType.StoredProcedure, commandTimeout: 120);
         }
+
+        public async Task<List<OnlineTransPrintRow>> GetPrintAsync(OnlineTransSummerActivitySearch search)
+        {
+            var gateways = string.IsNullOrWhiteSpace(search.PaymentGateway)
+                ? (await GetPaymentGatewaysAsync(new PaymentGatewaySearch { GroupCode = search.GroupCode, BranchCode = search.BranchCode }))
+                    .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                : new List<string> { search.PaymentGateway.Trim() };
+
+            var hasDates = search.TransFromDate.HasValue || search.TransToDate.HasValue;
+            var rows = new List<OnlineTransPrintRow>();
+            using var con = new SqlConnection(_connectionString);
+            foreach (var gateway in gateways)
+            {
+                var param = new DynamicParameters();
+                param.Add("@GroupCode", search.GroupCode, DbType.AnsiString, size: 20);
+                param.Add("@BranchCode", search.BranchCode, DbType.AnsiString, size: 20);
+                param.Add("@SessionId", search.SessionId, DbType.Int64);
+                param.Add("@TransType", PrintAllTransTypes, DbType.AnsiString, size: 30);
+                param.Add("@IsDateApp", hasDates ? 1 : 0, DbType.Int32);
+                param.Add("@TransFromDate", (search.TransFromDate ?? PrintMinDate).Date, DbType.Date);
+                param.Add("@TransToDate", (search.TransToDate ?? DateTime.Today).Date, DbType.Date);
+                param.Add("@TransStatus", search.TransStatus.ToString(), DbType.AnsiString, size: 5);
+                param.Add("@FirstName", "", DbType.AnsiString, size: 30);
+                param.Add("@ControlNo", "", DbType.AnsiString, size: 30);
+                param.Add("@OrderId", search.OrderId?.Trim() ?? "", DbType.AnsiString, size: 50);
+                param.Add("@CallFor", PrintCallFor, DbType.AnsiString, size: 20);
+                param.Add("@PaymentGateWay", gateway, DbType.AnsiString, size: 20);
+                param.Add("@StudentId", 0L, DbType.Int64);
+
+                var data = await con.QueryAsync("V3M_FIN_GetOnlineTrans", param, commandType: CommandType.StoredProcedure, commandTimeout: 120);
+                foreach (IDictionary<string, object?> r in data)
+                {
+                    rows.Add(new OnlineTransPrintRow
+                    {
+                        TransId = Text(r, "Trans. Id"),
+                        StudentNo = Text(r, "Student No."),
+                        StudentName = Text(r, "Student Name"),
+                        Amount = r.TryGetValue("Amount", out var amount) && amount != null ? Convert.ToDecimal(amount) : null,
+                        TransDate = Text(r, "Trans Date"),
+                        FeeType = Text(r, "Fee Type"),
+                        Status = Text(r, "Status"),
+                        IsSettled = Text(r, "IsSettled")
+                    });
+                }
+            }
+            return rows;
+        }
+
+        private static string? Text(IDictionary<string, object?> row, string column) =>
+            row.TryGetValue(column, out var value) && value != null ? value.ToString()?.Trim() : null;
 
         public async Task<OnlineTransVerifyResult> VerifyAsync(OnlineTransVerifyRequest request, CancellationToken ct = default)
         {

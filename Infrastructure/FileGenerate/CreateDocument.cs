@@ -1,6 +1,7 @@
-﻿using DocumentFormat.OpenXml.EMMA;
+using DocumentFormat.OpenXml.EMMA;
 using DomainModel.Admin;
 using DomainModel.FinanceMNGT;
+using DomainModel.SchoolAdmin;
 using Microsoft.AspNetCore.Hosting;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -2666,6 +2667,109 @@ namespace Infrastructure.FileGenerate
     }
 
     // Chq Combine -> PDF (Fin_GetOnlyChqCombineReport): portrait, one row per cheque
+    // Online Transactions -> Print -> PDF (V3M_FIN_GetOnlineTrans @CallFor = 'Print')
+    public class OnlineTransPdfDocument : IDocument
+    {
+        internal const string Title = "Online Transaction Status";
+        internal static readonly string[] Headers = { "Trans. Id", "Student No.", "Student Name", "Amount", "Trans Date", "Fee Type", "Status", "IsSettled" };
+
+        private readonly List<OnlineTransPrintRow> _data;
+
+        public OnlineTransPdfDocument(List<OnlineTransPrintRow> data)
+        {
+            _data = data ?? new List<OnlineTransPrintRow>();
+        }
+
+        public DocumentMetadata GetMetadata() => DocumentMetadata.Default;
+
+        public DocumentSettings GetSettings() => DocumentSettings.Default;
+
+        public void Compose(IDocumentContainer container)
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.MarginHorizontal(20);
+                page.MarginVertical(15);
+                page.PageColor(Colors.White);
+                page.DefaultTextStyle(x => x.FontSize(8f));
+
+                page.Header().Element(ComposeHeader);
+                page.Content().Element(ComposeContent);
+                page.Footer().Element(StudentReceiptListPdfDocument.ComposeFooter);
+            });
+        }
+
+        private static void ComposeHeader(IContainer container)
+        {
+            var logo = ReportHeaderContext.LogoPath;
+
+            container.Column(col =>
+            {
+                col.Item().Row(row =>
+                {
+                    if (File.Exists(logo))
+                        row.ConstantItem(70).Height(40).AlignMiddle().Image(logo).FitArea();
+                    else
+                        row.ConstantItem(70);
+
+                    row.RelativeItem().Column(c =>
+                    {
+                        c.Item().AlignCenter().Text(ReportHeaderContext.SchoolName).FontSize(16).Bold();
+                        c.Item().AlignCenter().Text(ReportHeaderContext.Address).FontSize(9).SemiBold();
+                        if (ReportHeaderContext.HasWebsite)
+                            c.Item().AlignCenter().Text(ReportHeaderContext.Website).FontSize(8).SemiBold();
+                        c.Item().AlignCenter().Text(Title).FontSize(11).SemiBold();
+                    });
+
+                    row.ConstantItem(70);
+                });
+
+                col.Item().PaddingTop(4).AlignRight().Text($"Date :{DateTime.Now:dd'/'MM'/'yyyy HH:mm:ss}").FontSize(8);
+                col.Item().PaddingTop(2);
+            });
+        }
+
+        private void ComposeContent(IContainer container)
+        {
+            container.Column(col =>
+            {
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.RelativeColumn(4f);     // Trans. Id
+                        c.RelativeColumn(3f);     // Student No.
+                        c.RelativeColumn(5.5f);   // Student Name
+                        c.RelativeColumn(3f);     // Amount
+                        c.RelativeColumn(3f);     // Trans Date
+                        c.RelativeColumn(3.2f);   // Fee Type
+                        c.RelativeColumn(3f);     // Status
+                        c.RelativeColumn(2.4f);   // IsSettled
+                    });
+
+                    table.Header(header =>
+                    {
+                        foreach (var title in Headers)
+                            header.Cell().Element(StudentChequeReportLayout.HeaderCell).Text(title);
+                    });
+
+                    foreach (var r in _data)
+                    {
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignCenter().Text(r.TransId ?? "");
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignCenter().Text(r.StudentNo ?? "");
+                        table.Cell().Element(StudentChequeReportLayout.Cell).Text(r.StudentName ?? "");
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignRight().Text((r.Amount ?? 0).ToString("0.##"));
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignCenter().Text(r.TransDate ?? "");
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignCenter().Text(r.FeeType ?? "");
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignCenter().Text(r.Status ?? "");
+                        table.Cell().Element(StudentChequeReportLayout.Cell).AlignCenter().Text(r.IsSettled ?? "");
+                    }
+                });
+            });
+        }
+    }
+
     public class ChqCombineReportPdfDocument : IDocument
     {
         private readonly StudentChequeReportRequest _request;

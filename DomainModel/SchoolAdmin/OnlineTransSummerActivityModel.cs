@@ -135,6 +135,19 @@ namespace DomainModel.SchoolAdmin
         public List<OnlineTransSettleRow> Rows { get; set; } = new();
     }
 
+    // V3M_FIN_GetOnlineTrans @CallFor = 'Print'
+    public class OnlineTransPrintRow
+    {
+        public string? TransId { get; set; }
+        public string? StudentNo { get; set; }
+        public string? StudentName { get; set; }
+        public decimal? Amount { get; set; }
+        public string? TransDate { get; set; }
+        public string? FeeType { get; set; }
+        public string? Status { get; set; }
+        public string? IsSettled { get; set; }
+    }
+
     public class PaymentGatewaySearch
     {
         [Required(ErrorMessage = "Group is required.")]
