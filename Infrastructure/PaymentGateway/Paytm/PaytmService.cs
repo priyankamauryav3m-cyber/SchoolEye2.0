@@ -13,6 +13,8 @@ namespace Infrastructure.PaymentGateway.Paytm
     public partial class PaytmService : PaymentGatewayServiceBase
     {
         private const int MaxFormFields = 50;
+        private const int SettlementPageSize = 20;
+        private const int SettlementMaxPages = 50;
 
         private readonly ISecureKeyService _secureKey;
 
@@ -90,6 +92,142 @@ namespace Infrastructure.PaymentGateway.Paytm
                 PaymentMode = response.PaymentMode,
                 Utr = response.BankTxnId
             };
+        }
+
+        public override bool CanSettle => true;
+
+        protected override async Task<PaymentSettlementResult> GetSettlementsCoreAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct)
+        {
+            if (!IsHttpsUrl(settings.SettlementUrl) || string.IsNullOrWhiteSpace(settings.MerchantId) || string.IsNullOrWhiteSpace(settings.MerchantKey))
+            {
+                Logger.LogError("Paytm SettlementURL or merchant settings are not configured");
+                return PaymentSettlementResult.Fail("Paytm settlement URL / merchant details are not configured.");
+            }
+
+            var url = settings.SettlementUrl!.Trim();
+            var list = new List<PaymentSettlement>();
+            var totalPages = 1;
+            for (var page = 1; page <= totalPages && page <= SettlementMaxPages; page++)
+            {
+                var parameters = new Dictionary<string, string?>(StringComparer.Ordinal)
+                {
+                    ["MID"] = settings.MerchantId.Trim(),
+                    ["utrProcessedStartTime"] = transactionDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    ["pageNum"] = page.ToString(CultureInfo.InvariantCulture),
+                    ["pageSize"] = SettlementPageSize.ToString(CultureInfo.InvariantCulture)
+                };
+                parameters["checksumHash"] = PaytmChecksum.Generate(parameters, settings.MerchantKey);
+
+                var (text, status) = await PostSettlementAsync(url, JsonSerializer.Serialize(parameters), ct);
+                if (text == null)
+                    return PaymentSettlementResult.Fail(SettlementError(DisplayName, status));
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(text);
+                    var root = doc.RootElement;
+                    var state = ReadText(root, "status");
+                    if (!string.Equals(state, "SUCCESS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var message = ReadText(root, "statusMessage") ?? ReadText(root, "message") ?? ReadText(root, "statusCode") ?? state ?? "no status";
+                        Logger.LogWarning("Paytm settlement for {Date:yyyy-MM-dd} returned {Status}: {Message}", transactionDate, state, message);
+                        return PaymentSettlementResult.Fail($"Paytm settlement for {transactionDate:dd-MM-yyyy}: {message}");
+                    }
+
+                    var container = Find(root, "settlementListResponse") ?? Find(root, "settlementSearchResponseVO");
+                    if (container == null)
+                        break;
+
+                    if (int.TryParse(ReadText(container.Value, "paginatorTotalPage"), out var pages) && pages > 0)
+                        totalPages = pages;
+
+                    var rows = Find(container.Value, "settlementTransactionList") ?? Find(container.Value, "settlementDetailList");
+                    if (rows == null || rows.Value.ValueKind != JsonValueKind.Array || rows.Value.GetArrayLength() == 0)
+                        break;
+
+                    foreach (var row in rows.Value.EnumerateArray())
+                    {
+                        var txnId = ReadText(row, "TXNID");
+                        var orderId = ReadText(row, "ORDERID");
+                        var utr = ReadText(row, "UTR");
+                        var settledOn = ReadText(row, "SETTLED DATE");
+                        if (string.IsNullOrWhiteSpace(txnId) || string.IsNullOrWhiteSpace(settledOn) || settledOn == "0"
+                            || list.Any(x => x.SettlementId == txnId))
+                            continue;
+
+                        list.Add(new PaymentSettlement
+                        {
+                            SettlementId = txnId,
+                            OrderId = orderId,
+                            Utr = utr,
+                            State = "SETTLED",
+                            PaymentMode = ReadText(row, "PAYMENTMODE"),
+                            SettledOn = DateTime.TryParse(settledOn, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null
+                        });
+                    }
+                }
+                catch (JsonException ex)
+                {
+                    Logger.LogWarning(ex, "Paytm settlement response for {Date:yyyy-MM-dd} could not be read", transactionDate);
+                    return PaymentSettlementResult.Fail($"Paytm settlement response for {transactionDate:dd-MM-yyyy} could not be read.");
+                }
+            }
+            return PaymentSettlementResult.Ok(list);
+        }
+
+        private async Task<(string? Text, int Status)> PostSettlementAsync(string url, string json, CancellationToken ct)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url);
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+
+                using var timeout = CreateTimeout(ct);
+                var client = CreateClient();
+                using var response = await client.SendAsync(request, timeout.Token);
+                var text = await response.Content.ReadAsStringAsync(timeout.Token);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Logger.LogWarning("Paytm settlement returned {Status}", (int)response.StatusCode);
+                    return (null, (int)response.StatusCode);
+                }
+                return (text, (int)response.StatusCode);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                Logger.LogWarning("Paytm settlement timed out");
+                return (null, 0);
+            }
+            catch (HttpRequestException ex)
+            {
+                Logger.LogWarning(ex, "Paytm settlement failed");
+                return (null, 0);
+            }
+        }
+
+        private static JsonElement? Find(JsonElement element, string name)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+                return null;
+            foreach (var property in element.EnumerateObject())
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return property.Value;
+            return null;
+        }
+
+        private static string? ReadText(JsonElement element, string name)
+        {
+            var value = Find(element, name);
+            if (value == null)
+                return null;
+            var text = value.Value.ValueKind switch
+            {
+                JsonValueKind.String => value.Value.GetString(),
+                JsonValueKind.Number => value.Value.GetRawText(),
+                _ => null
+            };
+            return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         }
 
         public override string? ReadWebhookOrderId(string body)

@@ -78,6 +78,36 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
             }
         }
 
+        [HttpPost("SettleTransactions")]
+        public async Task<IActionResult> SettleTransactions([FromBody] PaymentGatewaySearch request, CancellationToken ct)
+        {
+            if (request == null || !ModelState.IsValid)
+                return BadRequest(ApiResponse<OnlineTransSettleResult>.Fail("Group / branch not found."));
+
+            try
+            {
+                var data = await _service.SettleAsync(request, ct);
+                return Ok(new ApiResponse<OnlineTransSettleResult>
+                {
+                    Success = true,
+                    Code = 1,
+                    Status = 200,
+                    Message = data.Rows.Count == 0 ? "No payment gateway is configured for settlement in this branch." : "Success",
+                    Data = data
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                return StatusCode(499, ApiResponse<OnlineTransSettleResult>.Fail("Settlement was cancelled."));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "OnlineTransSummerActivity SettleTransactions failed");
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<OnlineTransSettleResult>.Fail("An error occurred while settling the transactions."));
+            }
+        }
+
         [HttpPost("Search")]
         public async Task<IActionResult> Search([FromBody] OnlineTransSummerActivitySearch search)
         {

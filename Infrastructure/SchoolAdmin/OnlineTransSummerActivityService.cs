@@ -21,6 +21,9 @@ namespace Infrastructure.SchoolAdmin
         private const string VerifyType = "dbo.FIN_SummerActivityVerifyType";
         private const int SaveSuccessful = 1;
         private const int SaveFailed = 2;
+        private const string SettlementFailed = "FAILED";
+        private const string SettledBy = "system";
+        private const int MaxSettleDays = 31;
 
         private readonly string _connectionString;
         private readonly IEnumerable<IPaymentGatewayService> _gateways;
@@ -158,6 +161,111 @@ namespace Infrastructure.SchoolAdmin
             }
 
             return result;
+        }
+
+        public async Task<OnlineTransSettleResult> SettleAsync(PaymentGatewaySearch request, CancellationToken ct = default)
+        {
+            var groupCode = request.GroupCode!.Trim();
+            var branchCode = request.BranchCode!.Trim();
+            var result = new OnlineTransSettleResult();
+
+            foreach (var gateway in _gateways.Where(g => g.CanSettle))
+            {
+                var settings = await gateway.GetSettingsAsync(groupCode, branchCode);
+                if (settings == null)
+                    continue;
+
+                var row = new OnlineTransSettleRow { Gateway = gateway.DisplayName };
+                result.Rows.Add(row);
+
+                if (!settings.IsSettlementProcess)
+                {
+                    row.Message = "Settlement is not enabled for this gateway.";
+                    continue;
+                }
+
+                var dates = (await GetDatesToSettleAsync(groupCode, branchCode, gateway.GatewayName)).Take(MaxSettleDays).ToList();
+                if (dates.Count == 0)
+                {
+                    row.Success = true;
+                    row.Message = "Already settled up to yesterday.";
+                    continue;
+                }
+
+                foreach (var date in dates)
+                {
+                    PaymentSettlementResult settlements;
+                    try
+                    {
+                        settlements = await gateway.GetSettlementsAsync(settings, date, ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogError(ex, "Settlement fetch failed for {Gateway} {Date:yyyy-MM-dd}", gateway.GatewayName, date);
+                        settlements = PaymentSettlementResult.Fail("Gateway did not respond. Please try again.");
+                    }
+
+                    if (!settlements.Success)
+                    {
+                        row.Message = $"{date:dd-MM-yyyy}: {settlements.Error}";
+                        break;
+                    }
+
+                    var saved = await SaveSettlementsAsync(groupCode, branchCode, gateway.GatewayName, settings.PGID, SettledBy, date, settlements.Items);
+                    if (saved < 0)
+                        throw new InvalidOperationException("Settlement could not be saved.");
+
+                    row.DaysSettled++;
+                    row.SettlementsSaved += saved;
+                }
+
+                if (row.Message == null)
+                {
+                    row.Success = true;
+                    row.Message = $"Settled up to {dates[^1]:dd-MM-yyyy}.";
+                }
+            }
+
+            return result;
+        }
+
+        private async Task<List<DateTime>> GetDatesToSettleAsync(string groupCode, string branchCode, string gatewayName)
+        {
+            using var con = new SqlConnection(_connectionString);
+            var param = new DynamicParameters();
+            param.Add("@GroupCode", groupCode, DbType.AnsiString, size: 10);
+            param.Add("@BranchCode", branchCode, DbType.AnsiString, size: 10);
+            param.Add("@Gateway", gatewayName, DbType.AnsiString, size: 20);
+            return (await con.QueryAsync<DateTime>("V3M_FIN_ONLINE_GetAllDaysBetweenTwoDate", param,
+                commandType: CommandType.StoredProcedure, commandTimeout: 120)).ToList();
+        }
+
+        private async Task<int> SaveSettlementsAsync(string groupCode, string branchCode, string gatewayName, int societyId, string createdBy,
+            DateTime date, List<PaymentSettlement> settlements)
+        {
+            var utrNos = settlements
+                .Where(s => !string.IsNullOrWhiteSpace(s.Utr) && !string.Equals(s.State, SettlementFailed, StringComparison.OrdinalIgnoreCase))
+                .Select(s => Truncate(s.Utr!.Trim().Replace(",", ""), 50))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            var refNos = settlements
+                .Where(s => !string.IsNullOrWhiteSpace(s.OrderId) && !string.IsNullOrWhiteSpace(s.Utr))
+                .Select(s => Truncate(s.OrderId!.Trim().Replace(",", ""), 100))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            using var con = new SqlConnection(_connectionString);
+            var param = new DynamicParameters();
+            param.Add("@GroupCode", groupCode, DbType.AnsiString, size: 10);
+            param.Add("@BranchCode", branchCode, DbType.AnsiString, size: 10);
+            param.Add("@Gateway", gatewayName, DbType.AnsiString, size: 20);
+            param.Add("@SocietyId", societyId, DbType.Int32);
+            param.Add("@SettelementDate", date.Date, DbType.Date);
+            param.Add("@UTRNos", string.Join(",", utrNos), DbType.AnsiString, size: -1);
+            param.Add("@RefNos", string.Join(",", refNos), DbType.String, size: -1);
+            param.Add("@CreatedBy", Truncate(createdBy, 50), DbType.AnsiString, size: 50);
+            param.Add("@Saved", dbType: DbType.Int32, direction: ParameterDirection.Output);
+            await con.ExecuteAsync("V3M_FIN_ONLINE_SaveTransSettlement", param,
+                commandType: CommandType.StoredProcedure, commandTimeout: 120);
+            return param.Get<int?>("@Saved") ?? -99;
         }
 
         private async Task<OnlineTransVerifyOrder?> GetOrderAsync(string refNo)

@@ -15,5 +15,8 @@ namespace ApplicationInterface.SchoolAdmin
 
         // gateway status of the selected orders, saved in one go (TVP dbo.FIN_SummerActivityVerifyType)
         Task<OnlineTransVerifyResult> VerifyAsync(OnlineTransVerifyRequest request, CancellationToken ct = default);
+
+        // settlements (UTR) of every gateway of the branch with IsSettlementProcess on, day after the last settled date .. yesterday
+        Task<OnlineTransSettleResult> SettleAsync(PaymentGatewaySearch request, CancellationToken ct = default);
     }
 }

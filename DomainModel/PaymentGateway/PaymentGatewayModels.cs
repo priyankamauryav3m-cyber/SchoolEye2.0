@@ -32,6 +32,28 @@ namespace DomainModel.PaymentGateway
         public string MerchantSalt { get; set; } = "";
         public string? HashKey { get; set; }
         public string? ProductId { get; set; }
+        public string? SettlementUrl { get; set; }
+        public bool IsSettlementProcess { get; set; }
+    }
+
+    public class PaymentSettlement
+    {
+        public string SettlementId { get; set; } = "";
+        public string? Utr { get; set; }
+        public string? State { get; set; }
+        public DateTime? SettledOn { get; set; }
+        public string? OrderId { get; set; }
+        public string? PaymentMode { get; set; }
+    }
+
+    public class PaymentSettlementResult
+    {
+        public bool Success { get; set; }
+        public string? Error { get; set; }
+        public List<PaymentSettlement> Items { get; set; } = new();
+
+        public static PaymentSettlementResult Fail(string error) => new() { Error = error };
+        public static PaymentSettlementResult Ok(List<PaymentSettlement> items) => new() { Success = true, Items = items };
     }
 
     public static class PaymentFeeType

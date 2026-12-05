@@ -270,12 +270,21 @@
                         <span class="otsa-sel">@selectedRefNos.Count selected</span>
                     }
                     <div class="form-box">
-                        <button class="table-btn" @onclick="VerifyTransactions" disabled="@isVerifying" title="Check the selected transactions with the payment gateway">
+                        <button class="table-btn" @onclick="VerifyTransactions" disabled="@(isVerifying || isSettling)" title="Check the selected transactions with the payment gateway">
                             @if (isVerifying)
                             {
                                 <span class="spinner-border spinner-border-sm me-1"></span>
                             }
                             Verify Transaction
+                        </button>
+                    </div>
+                    <div class="form-box">
+                        <button class="table-btn" @onclick="SettleTransactions" disabled="@(isVerifying || isSettling)" title="Get the settlement (UTR) details from the payment gateway">
+                            @if (isSettling)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            Settle Transaction
                         </button>
                     </div>
                 </div>
@@ -513,6 +522,60 @@
             await Alert.ShowWarning(text);
 
         await SearchTrans();
+    }
+
+    // ---------- Settle Transaction (gateway settlements of the branch) ----------
+    private bool isSettling;
+
+    private async Task SettleTransactions()
+    {
+        if (isSettling || isVerifying)
+            return;
+        if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
+        {
+            await Alert.ShowWarning("Please select the group and branch.");
+            return;
+        }
+
+        ApiResponse<OnlineTransSettleResult>? response = null;
+        try
+        {
+            isSettling = true;
+            IsLoading = true;
+            StateHasChanged();
+
+            response = await httpService.Post<ApiResponse<OnlineTransSettleResult>>("OnlineTransSummerActivity/SettleTransactions",
+                new PaymentGatewaySearch { GroupCode = groupCode, BranchCode = branchCode });
+        }
+        catch (Exception)
+        {
+            response = null;
+        }
+        finally
+        {
+            isSettling = false;
+            IsLoading = false;
+            StateHasChanged();
+        }
+
+        if (response == null || !response.Success || response.Data == null)
+        {
+            await Alert.ShowError(response?.Message ?? "Unable to settle the transactions right now. Please try again.");
+            return;
+        }
+
+        var rows = response.Data.Rows;
+        if (rows.Count == 0)
+        {
+            await Alert.ShowWarning(response.Message ?? "No payment gateway is configured for settlement in this branch.");
+            return;
+        }
+
+        var text = string.Join("; ", rows.Select(x => $"{x.Gateway}: {x.Message} (days: {x.DaysSettled}, settlements: {x.SettlementsSaved})"));
+        if (rows.All(x => x.Success))
+            await Alert.ShowSuccess(text);
+        else
+            await Alert.ShowWarning(text);
     }
 
     private async Task SetStatusFilter(string value)

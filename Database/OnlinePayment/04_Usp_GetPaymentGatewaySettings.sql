@@ -5,6 +5,7 @@
        EncryptionKey -> MerchantKey   (PhonePe client id   / Paytm merchant key)
        Salt          -> MerchantSalt  (PhonePe client secret / Paytm website name)
        HashSequence  -> HashKey       (PhonePe webhook credential)
+       SettlementURL / IsSettlementProcess -> SettlementUrl / IsSettlementProcess (Settle Transaction)
    @PGID 0 = latest valid row of the gateway. PHONEPE also matches the old name PHONEPAY.
    EXEC Usp_GetPaymentGatewaySettings '01','01','PAYTM'
    EXEC Usp_GetPaymentGatewaySettings '01','01','PHONEPE',2
@@ -35,7 +36,9 @@ BEGIN
            LTRIM(RTRIM(pg.EncryptionKey))   AS MerchantKey,
            LTRIM(RTRIM(pg.Salt))            AS MerchantSalt,
            LTRIM(RTRIM(pg.HashSequence))    AS HashKey,
-           LTRIM(RTRIM(pg.ProductId))       AS ProductId
+           LTRIM(RTRIM(pg.ProductId))       AS ProductId,
+           LTRIM(RTRIM(pg.SettlementURL))   AS SettlementUrl,
+           ISNULL(pg.IsSettlementProcess, 0) AS IsSettlementProcess
     FROM dbo.V3M_FIN_PaymentGateway pg WITH (NOLOCK)
     WHERE pg.GroupCode = @GroupCode
       AND pg.BranchCode = @BranchCode

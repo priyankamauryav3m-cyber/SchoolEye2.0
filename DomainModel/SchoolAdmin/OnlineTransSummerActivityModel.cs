@@ -121,6 +121,20 @@ namespace DomainModel.SchoolAdmin
         public int Skipped => Rows.Count(x => x.Result == OnlineTransVerifyRow.Skipped);
     }
 
+    public class OnlineTransSettleRow
+    {
+        public string Gateway { get; set; } = "";
+        public bool Success { get; set; }
+        public int DaysSettled { get; set; }
+        public int SettlementsSaved { get; set; }
+        public string? Message { get; set; }
+    }
+
+    public class OnlineTransSettleResult
+    {
+        public List<OnlineTransSettleRow> Rows { get; set; } = new();
+    }
+
     public class PaymentGatewaySearch
     {
         [Required(ErrorMessage = "Group is required.")]

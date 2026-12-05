@@ -13,6 +13,10 @@ namespace Infrastructure.PaymentGateway.PhonePe
     {
         private static readonly ConcurrentDictionary<string, (string Token, DateTimeOffset ExpiresAt)> Tokens = new();
         private static readonly SemaphoreSlim TokenLock = new(1, 1);
+        private static readonly TimeSpan IndiaOffset = TimeSpan.FromHours(5.5);
+        private const string SettlementPath = "/settlements/v1/range";
+        private const int SettlementPageSize = 10;
+        private const int SettlementMaxPages = 50;
 
         public PhonePeService(IConfiguration configuration, IHttpClientFactory httpClientFactory, ILogger<PhonePeService> logger)
             : base(configuration, httpClientFactory, logger)
@@ -67,6 +71,45 @@ namespace Infrastructure.PaymentGateway.PhonePe
             };
         }
 
+        public override bool CanSettle => false;
+
+        protected override async Task<PaymentSettlementResult> GetSettlementsCoreAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct)
+        {
+            var url = IsHttpsUrl(settings.SettlementUrl)
+                ? settings.SettlementUrl!.Split('?')[0]
+                : Options.BaseUrl.TrimEnd('/') + SettlementPath;
+
+            var from = new DateTimeOffset(transactionDate.Date, IndiaOffset);
+            var fromMs = from.ToUnixTimeMilliseconds();
+            var toMs = from.AddDays(1).AddMilliseconds(-1).ToUnixTimeMilliseconds();
+
+            var list = new List<PaymentSettlement>();
+            for (var page = 0; page < SettlementMaxPages; page++)
+            {
+                var (response, status) = await SendWithStatusAsync<PhonePeSettlementResponse>(settings, HttpMethod.Get,
+                    $"{url}?from={fromMs}&to={toMs}&limit={SettlementPageSize}&offset={page * SettlementPageSize}", null, ct);
+                if (response == null)
+                    return PaymentSettlementResult.Fail(SettlementError("PhonePe", status));
+
+                foreach (var s in response.Settlements ?? new List<PhonePeSettlement>())
+                {
+                    if (string.IsNullOrWhiteSpace(s.SettlementId) || list.Any(x => x.SettlementId == s.SettlementId))
+                        continue;
+                    list.Add(new PaymentSettlement
+                    {
+                        SettlementId = s.SettlementId.Trim(),
+                        Utr = s.Utr?.Trim(),
+                        State = s.State?.Trim().ToUpperInvariant(),
+                        SettledOn = s.Date > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(s.Date).ToOffset(IndiaOffset).DateTime : null
+                    });
+                }
+
+                if (!response.HasNext || (response.Settlements?.Count ?? 0) == 0)
+                    break;
+            }
+            return PaymentSettlementResult.Ok(list);
+        }
+
         public override string? ReadWebhookOrderId(string body)
         {
             try
@@ -99,21 +142,25 @@ namespace Infrastructure.PaymentGateway.PhonePe
                 Encoding.ASCII.GetBytes(received.ToLowerInvariant()));
         }
 
-        private async Task<T?> SendAsync<T>(PaymentGatewaySettings settings, HttpMethod method, string path, object? body, CancellationToken ct) where T : class
+        private async Task<T?> SendAsync<T>(PaymentGatewaySettings settings, HttpMethod method, string path, object? body, CancellationToken ct) where T : class =>
+            (await SendWithStatusAsync<T>(settings, method, path, body, ct)).Data;
+
+        private async Task<(T? Data, int Status)> SendWithStatusAsync<T>(PaymentGatewaySettings settings, HttpMethod method, string path, object? body, CancellationToken ct) where T : class
         {
-            if (string.IsNullOrWhiteSpace(Options.BaseUrl))
+            var isAbsolute = IsHttpsUrl(path);
+            if (!isAbsolute && string.IsNullOrWhiteSpace(Options.BaseUrl))
             {
                 Logger.LogError("PhonePe BaseUrl is not configured");
-                return null;
+                return (null, 0);
             }
 
             try
             {
                 var token = await GetTokenAsync(settings, ct);
                 if (token == null)
-                    return null;
+                    return (null, 0);
 
-                using var request = new HttpRequestMessage(method, Options.BaseUrl.TrimEnd('/') + path);
+                using var request = new HttpRequestMessage(method, isAbsolute ? path : Options.BaseUrl.TrimEnd('/') + path);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 request.Headers.TryAddWithoutValidation("Authorization", "O-Bearer " + token);
                 if (body != null)
@@ -130,19 +177,19 @@ namespace Infrastructure.PaymentGateway.PhonePe
                 if (!response.IsSuccessStatusCode)
                 {
                     Logger.LogWarning("PhonePe {Path} returned {Status}", path.Split('?')[0], (int)response.StatusCode);
-                    return null;
+                    return (null, (int)response.StatusCode);
                 }
-                return JsonSerializer.Deserialize<T>(text, Json);
+                return (JsonSerializer.Deserialize<T>(text, Json), (int)response.StatusCode);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 Logger.LogWarning("PhonePe {Path} timed out", path.Split('?')[0]);
-                return null;
+                return (null, 0);
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException)
             {
                 Logger.LogWarning(ex, "PhonePe {Path} failed", path.Split('?')[0]);
-                return null;
+                return (null, 0);
             }
         }
 
