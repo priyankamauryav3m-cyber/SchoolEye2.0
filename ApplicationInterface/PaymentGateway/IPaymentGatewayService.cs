@@ -1,4 +1,6 @@
 using DomainModel.PaymentGateway;
+using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,5 +24,9 @@ namespace ApplicationInterface.PaymentGateway
         string? ReadWebhookOrderId(string body);
 
         bool IsValidWebhook(PaymentGatewaySettings settings, string? authorization, string body);
+
+        bool CanSettle { get; }
+
+        Task<PaymentSettlementResult> GetSettlementsAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct = default);
     }
 }

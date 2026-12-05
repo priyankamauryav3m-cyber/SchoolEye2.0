@@ -88,6 +88,27 @@ namespace Infrastructure.PaymentGateway
         public bool IsValidWebhook(PaymentGatewaySettings settings, string? authorization, string body) =>
             IsOwn(settings) && IsValidWebhookCore(settings, authorization, body);
 
+        public virtual bool CanSettle => false;
+
+        public Task<PaymentSettlementResult> GetSettlementsAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct = default)
+        {
+            if (!CanSettle || !IsOwn(settings))
+                return Task.FromResult(PaymentSettlementResult.Fail("Settlement is not supported for this gateway."));
+            if (!settings.IsSettlementProcess)
+                return Task.FromResult(PaymentSettlementResult.Fail("Settlement is not enabled for this gateway."));
+            return GetSettlementsCoreAsync(settings, transactionDate.Date, ct);
+        }
+
+        protected static string SettlementError(string gatewayName, int httpStatus) => httpStatus switch
+        {
+            0 => $"{gatewayName} did not respond. Please try again.",
+            401 or 403 => $"{gatewayName} refused the settlement request (HTTP {httpStatus}). Settlement access for this merchant / server IP is not enabled.",
+            _ => $"{gatewayName} returned HTTP {httpStatus} for the settlement request."
+        };
+
+        protected virtual Task<PaymentSettlementResult> GetSettlementsCoreAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct) =>
+            Task.FromResult(PaymentSettlementResult.Fail("Settlement is not supported for this gateway."));
+
         protected HttpClient CreateClient() => HttpClientFactory.CreateClient(PaymentGatewayName.HttpClientName);
 
         protected static long ToPaise(decimal amount) => (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero);

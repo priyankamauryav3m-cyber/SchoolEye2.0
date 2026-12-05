@@ -60,4 +60,18 @@ namespace DomainModel.PaymentGateway
         public string? Utr { get; set; }
         public string? UpiTransactionId { get; set; }
     }
+
+    public class PhonePeSettlementResponse
+    {
+        public List<PhonePeSettlement>? Settlements { get; set; }
+        public bool HasNext { get; set; }
+    }
+
+    public class PhonePeSettlement
+    {
+        public string? State { get; set; }
+        public string? SettlementId { get; set; }
+        public string? Utr { get; set; }
+        public long Date { get; set; }
+    }
 }
