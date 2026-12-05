@@ -287,6 +287,15 @@
                             Settle Transaction
                         </button>
                     </div>
+                    <div class="form-box">
+                        <button class="table-btn" @onclick="OnPrintClick" disabled="@(isVerifying || isSettling || isPrinting)" title="Print the online transactions (PDF / Excel)">
+                            @if (isPrinting)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1"></span>
+                            }
+                            Print
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -576,6 +585,74 @@
             await Alert.ShowSuccess(text);
         else
             await Alert.ShowWarning(text);
+    }
+
+    // ---------- Print (V3M_FIN_GetOnlineTrans, PDF / Excel) ----------
+    private bool isPrinting;
+
+    private async Task OnPrintClick()
+    {
+        if (isPrinting || isVerifying || isSettling)
+            return;
+        if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
+        {
+            await Alert.ShowWarning("Please select the group and branch.");
+            return;
+        }
+        if (search.TransFromDate.HasValue && search.TransToDate.HasValue && search.TransFromDate.Value.Date > search.TransToDate.Value.Date)
+        {
+            await Alert.ShowWarning("Trans. date from cannot be after trans. date to.");
+            return;
+        }
+
+        var choice = await JS.InvokeAsync<System.Text.Json.JsonElement>("showPrintConfirm");
+        var isPdf = choice.TryGetProperty("isConfirmed", out var pdf) && pdf.GetBoolean();
+        var isExcel = choice.TryGetProperty("isDenied", out var excel) && excel.GetBoolean();
+        if (!isPdf && !isExcel)
+            return;
+
+        var request = new OnlineTransSummerActivitySearch
+        {
+            GroupCode = groupCode,
+            BranchCode = branchCode,
+            SessionId = search.SessionId,
+            PaymentGateway = search.PaymentGateway,
+            OrderId = search.OrderId?.Trim(),
+            TransStatus = search.TransStatus,
+            TransFromDate = search.TransFromDate,
+            TransToDate = search.TransToDate
+        };
+
+        ApiResponse<string>? response = null;
+        try
+        {
+            isPrinting = true;
+            IsLoading = true;
+            StateHasChanged();
+            response = await httpService.Post<ApiResponse<string>>(
+                isPdf ? "OnlineTransSummerActivity/PrintPdf" : "OnlineTransSummerActivity/PrintExcel", request);
+        }
+        catch (Exception)
+        {
+            response = null;
+        }
+        finally
+        {
+            isPrinting = false;
+            IsLoading = false;
+            StateHasChanged();
+        }
+
+        if (response == null || !response.Success || string.IsNullOrWhiteSpace(response.Data))
+        {
+            await Alert.ShowWarning(response?.Message ?? "Unable to print the transactions right now. Please try again.");
+            return;
+        }
+
+        if (isPdf)
+            await JS.InvokeVoidAsync("viewPdf", response.Data);
+        else
+            await JS.InvokeVoidAsync("downloadExcel", response.Data, "OnlineTransactionStatus.xlsx");
     }
 
     private async Task SetStatusFilter(string value)

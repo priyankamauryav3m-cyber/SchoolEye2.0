@@ -1,5 +1,6 @@
-﻿    using DomainModel.Admin;
+    using DomainModel.Admin;
 using DomainModel.FinanceMNGT;
+using DomainModel.SchoolAdmin;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -65,5 +66,7 @@ namespace ApplicationInterface.GenerateFile
         Task<byte[]> GenerateStudentReceiptHeadWisePdf(StudentReceiptHeadWiseRequest request, List<StudentReceiptHeadWiseResponse> data);
         Task<byte[]> GenerateStudentReceiptHeadWiseExcel(StudentReceiptHeadWiseRequest request,List<StudentReceiptHeadWiseResponse> data);
         Task<byte[]> GenerateStudentLedgerPdf(List<StudentLedgerResponse> ledger);
+        Task<byte[]> GenerateOnlineTransPdf(List<OnlineTransPrintRow> data);
+        Task<byte[]> GenerateOnlineTransExcel(List<OnlineTransPrintRow> data);
     }
 }

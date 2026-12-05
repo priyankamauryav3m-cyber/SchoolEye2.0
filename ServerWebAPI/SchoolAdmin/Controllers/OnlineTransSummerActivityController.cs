@@ -1,3 +1,4 @@
+using ApplicationInterface.GenerateFile;
 using ApplicationInterface.SchoolAdmin;
 using DomainModel.SchoolAdmin;
 using Microsoft.AspNetCore.Authorization;
@@ -14,11 +15,54 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
     {
         private readonly IOnlineTransSummerActivity _service;
         private readonly ILogger<OnlineTransSummerActivityController> _logger;
+        private readonly IPrintStudentRec _generateFile;
 
-        public OnlineTransSummerActivityController(IOnlineTransSummerActivity service, ILogger<OnlineTransSummerActivityController> logger)
+        public OnlineTransSummerActivityController(IOnlineTransSummerActivity service, ILogger<OnlineTransSummerActivityController> logger, IPrintStudentRec generateFile)
         {
             _service = service;
             _logger = logger;
+            _generateFile = generateFile;
+        }
+
+        [HttpPost("PrintPdf")]
+        [ServerWebAPI.Authorization.ReportHeader]
+        public Task<IActionResult> PrintPdf([FromBody] OnlineTransSummerActivitySearch search) =>
+            Print(search, data => _generateFile.GenerateOnlineTransPdf(data), "PDF");
+
+        [HttpPost("PrintExcel")]
+        [ServerWebAPI.Authorization.ReportHeader]
+        public Task<IActionResult> PrintExcel([FromBody] OnlineTransSummerActivitySearch search) =>
+            Print(search, data => _generateFile.GenerateOnlineTransExcel(data), "Excel");
+
+        private async Task<IActionResult> Print(OnlineTransSummerActivitySearch search, Func<List<OnlineTransPrintRow>, Task<byte[]>> generate, string kind)
+        {
+            if (search == null || !ModelState.IsValid)
+                return BadRequest(ApiResponse<string>.Fail("Invalid print request."));
+            if (search.TransFromDate.HasValue && search.TransToDate.HasValue && search.TransFromDate.Value.Date > search.TransToDate.Value.Date)
+                return BadRequest(ApiResponse<string>.Fail("Trans. date from cannot be after trans. date to."));
+
+            try
+            {
+                var data = await _service.GetPrintAsync(search);
+                if (data.Count == 0)
+                    return Ok(new ApiResponse<string> { Success = false, Code = 0, Status = 200, Message = "No transaction found to print." });
+
+                var bytes = await generate(data);
+                return Ok(new ApiResponse<string>
+                {
+                    Success = true,
+                    Code = 1,
+                    Status = 200,
+                    Message = $"Online transaction {kind} generated successfully.",
+                    Data = Convert.ToBase64String(bytes)
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "OnlineTransSummerActivity Print {Kind} failed", kind);
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<string>.Fail($"An error occurred while generating the {kind}."));
+            }
         }
 
         [HttpPost("GetPaymentGateways")]

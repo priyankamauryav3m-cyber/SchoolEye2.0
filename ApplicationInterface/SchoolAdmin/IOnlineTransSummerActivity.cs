@@ -18,5 +18,8 @@ namespace ApplicationInterface.SchoolAdmin
 
         // settlements (UTR) of every gateway of the branch with IsSettlementProcess on, day after the last settled date .. yesterday
         Task<OnlineTransSettleResult> SettleAsync(PaymentGatewaySearch request, CancellationToken ct = default);
+
+        // V3M_FIN_GetOnlineTrans @CallFor = 'Print' (all gateways of the branch when none is selected)
+        Task<List<OnlineTransPrintRow>> GetPrintAsync(OnlineTransSummerActivitySearch search);
     }
 }

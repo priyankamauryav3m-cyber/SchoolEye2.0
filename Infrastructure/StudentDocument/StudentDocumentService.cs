@@ -1,8 +1,9 @@
-﻿using ApplicationInterface.GenerateFile;
+using ApplicationInterface.GenerateFile;
 using Azure.Core;
 using ClosedXML.Excel;
 using DomainModel.Admin;
 using DomainModel.FinanceMNGT;
+using DomainModel.SchoolAdmin;
 using Infrastructure.FileGenerate;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
@@ -649,6 +650,68 @@ namespace Infrastructure.StudentDocument
                 ("Concession", data.Sum(x => x.Concession ?? 0), true),
                 ("Paid Amount", data.Sum(x => x.Paid ?? 0), true)
             });
+
+            return SaveWorkbook(ws, workbook, headerRow, row - 1);
+        }
+
+        public async Task<byte[]> GenerateOnlineTransPdf(List<OnlineTransPrintRow> data)
+        {
+            QuestPDF.Settings.License = LicenseType.Community;
+            return new OnlineTransPdfDocument(data).GeneratePdf();
+        }
+
+        // same columns as the Online Transactions PDF: school name, address, website, title, then the list
+        public async Task<byte[]> GenerateOnlineTransExcel(List<OnlineTransPrintRow> data)
+        {
+            data ??= new List<OnlineTransPrintRow>();
+            using var workbook = new XLWorkbook();
+            var ws = workbook.AddWorksheet("Online Transactions");
+            var headers = OnlineTransPdfDocument.Headers;
+            int totalColumns = headers.Length;
+
+            var titleLines = new List<(string Text, double Size)> { (ReportHeaderContext.SchoolName, 16), (ReportHeaderContext.Address, 11) };
+            if (ReportHeaderContext.HasWebsite)
+                titleLines.Add((ReportHeaderContext.Website, 11));
+            titleLines.Add((OnlineTransPdfDocument.Title, 13));
+
+            int row = 1;
+            foreach (var (text, size) in titleLines)
+            {
+                ws.Range(row, 1, row, totalColumns).Merge();
+                ws.Cell(row, 1).Value = text;
+                ws.Cell(row, 1).Style.Font.Bold = true;
+                ws.Cell(row, 1).Style.Font.FontSize = size;
+                ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                row++;
+            }
+
+            int headerRow = row;
+            for (int c = 0; c < totalColumns; c++)
+                ws.Cell(headerRow, c + 1).Value = headers[c];
+            var headerRange = ws.Range(headerRow, 1, headerRow, totalColumns);
+            headerRange.Style.Font.Bold = true;
+            headerRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            headerRange.Style.Fill.BackgroundColor = XLColor.FromHtml("#EEEEEE");
+
+            row = headerRow + 1;
+            foreach (var r in data)
+            {
+                ws.Cell(row, 1).SetValue(r.TransId ?? "");
+                ws.Cell(row, 2).SetValue(r.StudentNo ?? "");
+                ws.Cell(row, 3).SetValue(r.StudentName ?? "");
+                ws.Cell(row, 4).Value = r.Amount ?? 0;
+                ws.Cell(row, 5).SetValue(r.TransDate ?? "");
+                ws.Cell(row, 6).SetValue(r.FeeType ?? "");
+                ws.Cell(row, 7).SetValue(r.Status ?? "");
+                ws.Cell(row, 8).SetValue(r.IsSettled ?? "");
+                row++;
+            }
+
+            var table = ws.Range(headerRow, 1, Math.Max(headerRow, row - 1), totalColumns);
+            table.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            table.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            if (row - 1 > headerRow)
+                ws.Range(headerRow + 1, 4, row - 1, 4).Style.NumberFormat.Format = "General";
 
             return SaveWorkbook(ws, workbook, headerRow, row - 1);
         }
