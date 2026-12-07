@@ -463,6 +463,7 @@ namespace DomainModel.Admin
         public string? Gender { get; set; }
         public string? DateOfBirth { get; set; }
         public string? AppliedDate { get; set; } = "";
+        public string? AdmissionDate { get; set; } = "";
         public string? ApplicationStatus { get; set; } = "";
         public string? FatherName { get; set; } = "";
         public string? ClassName { get; set; }
