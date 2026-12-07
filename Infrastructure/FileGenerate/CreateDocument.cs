@@ -1362,7 +1362,7 @@ namespace Infrastructure.FileGenerate
         {
             container.Page(page =>
             {
-                page.Size(PageSizes.A4);
+                page.Size(new PageSize(PageSizes.A4.Width, PageSizes.A4.Height / 2));
                 page.Margin(20);
                 page.PageColor(Colors.White);
                 page.DefaultTextStyle(x => x.FontSize(10));
@@ -1473,7 +1473,7 @@ namespace Infrastructure.FileGenerate
                          });
                      });
 
-                     col.Item().PaddingTop(50)
+                     col.Item().PaddingTop(20)
                          .AlignLeft()
                          .Text("This receipt is computer generated and doesn't require signature.")
                          .FontSize(8)
@@ -1485,7 +1485,7 @@ namespace Infrastructure.FileGenerate
 
         void ComposeFooter(IContainer container)
         {
-            container.PaddingTop(40).Column(col =>
+            container.PaddingTop(10).Column(col =>
             {
                 col.Item().Row(row =>
                 {
