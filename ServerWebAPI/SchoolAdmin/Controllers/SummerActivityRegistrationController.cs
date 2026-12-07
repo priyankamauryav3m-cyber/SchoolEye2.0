@@ -122,44 +122,6 @@ namespace ServerWebAPI.SchoolAdmin.Controllers
             }
         }
 
-        // local TEST payment (no money is charged): works only when SummerActivity:TestPayment is true.
-        // The real gateway will confirm the payment server-side instead of this call.
-        [EnableRateLimiting("V3MAPI_Call_Limit")]
-        [HttpPost("PayTest")]
-        public async Task<IActionResult> PayTest([FromBody] SummerActivityPayRequest request)
-        {
-            if (request == null)
-                return BadRequest(ApiResponse<SummerActivityPaymentReceipt>.Fail("This payment link is not valid."));
-
-            try
-            {
-                var (code, receipt) = await _service.CompleteTestPaymentAsync(request);
-                if (code == 1 && receipt != null)
-                    return Ok(ApiResponse<SummerActivityPaymentReceipt>.Ok(receipt, "Payment successful.", code: 1));
-
-                return Ok(new ApiResponse<SummerActivityPaymentReceipt>
-                {
-                    Success = false,
-                    Code = code,
-                    Status = code switch { -1 => 404, -2 => 409, -3 => 410, -4 => 403, _ => 500 },
-                    Message = code switch
-                    {
-                        -1 => "Order was not found. Please start the payment again.",
-                        -2 => "Fee is already paid for this registration.",
-                        -3 => "This payment session has expired. Please start the payment again.",
-                        -4 => "Online payment is not available yet. Please contact the school.",
-                        _ => "Payment could not be completed. Please try again."
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "SummerActivityRegistration PayTest failed");
-                return StatusCode(StatusCodes.Status500InternalServerError,
-                    ApiResponse<SummerActivityPaymentReceipt>.Fail("Payment could not be completed. Please try again."));
-            }
-        }
-
         [EnableRateLimiting("V3MAPI_Call_Limit")]
         [HttpPost("StartGatewayPayment")]
         public async Task<IActionResult> StartGatewayPayment([FromBody] SummerActivityGatewayRequest request)

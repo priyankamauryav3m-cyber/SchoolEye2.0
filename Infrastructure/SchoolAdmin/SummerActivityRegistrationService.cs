@@ -47,11 +47,7 @@ namespace Infrastructure.SchoolAdmin
                 ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
             _secureKey = secureKey;
             _header = header;
-            // local test payment (no money): only when switched on in the config; never on live
-            _testPayment = configuration.GetValue<bool>("SummerActivity:TestPayment");
         }
-
-        private readonly bool _testPayment;
 
         private sealed record LinkKey(string GroupCode, string BranchCode, long SessionId, int SAId);
 
@@ -287,12 +283,9 @@ namespace Infrastructure.SchoolAdmin
         }
 
 
-        private const string TestGateway = "TEST";
-        private const int OrderValidMinutes = 10;
-
         public async Task<(int Code, SummerActivityCheckoutInfo? Info)> InitiatePaymentAsync(string key)
         {
-            var k = ReadKey(key);   // last part = OAId
+            var k = ReadKey(key);  
             if (k == null)
                 return (-1, null);
 
@@ -305,81 +298,7 @@ namespace Infrastructure.SchoolAdmin
             if (payment.TotalAmount <= 0)
                 return (-3, null);
             var gateways = await _gatewayProvider.ListForFeeAsync(FeeRequest(k, null));
-            if (gateways.Count > 0)
-                return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateways = gateways });
-
-            using var con = new SqlConnection(_connectionString);
-            var param = new DynamicParameters();
-            param.Add("@GroupCode", k.GroupCode);
-            param.Add("@BranchCode", k.BranchCode);
-            param.Add("@SessionId", k.SessionId);
-            param.Add("@OAId", k.SAId);
-            param.Add("@PaymentGateway", TestGateway);
-            param.Add("@ValidMinutes", OrderValidMinutes);
-            param.Add("@RefNo", dbType: DbType.String, size: 100, direction: ParameterDirection.Output);
-            param.Add("@SecondsLeft", dbType: DbType.Int32, direction: ParameterDirection.Output);
-            param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
-            await con.ExecuteAsync("Usp_InitiateSummerActivityPayment", param, commandType: CommandType.StoredProcedure);
-
-            var code = param.Get<int?>("@Result") ?? -99;
-            if (code == -2)
-            {
-                payment.IsFeePaid = true;
-                return (2, new SummerActivityCheckoutInfo { Payment = payment, Receipt = await GetReceiptAsync(k, payment) });
-            }
-            if (code != 1)
-                return (code, null);
-
-            return (1, new SummerActivityCheckoutInfo
-            {
-                Payment = payment,
-                OrderId = param.Get<string?>("@RefNo"),
-                SecondsLeft = param.Get<int?>("@SecondsLeft") ?? 0,
-                IsTestMode = _testPayment
-            });
-        }
-
-        public async Task<(int Code, SummerActivityPaymentReceipt? Receipt)> CompleteTestPaymentAsync(SummerActivityPayRequest request)
-        {
-            if (!_testPayment)
-                return (-4, null);
-
-            var k = ReadKey(request.Key);
-            if (k == null)
-                return (-1, null);
-            var payment = await GetPaymentAsync(request.Key!);
-            if (payment == null)
-                return (-1, null);
-
-            var transId = "TXN" + DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture)
-                          + System.Security.Cryptography.RandomNumberGenerator.GetInt32(100, 1000);
-            var utr = System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString(CultureInfo.InvariantCulture)
-                      + System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000, 1000000).ToString(CultureInfo.InvariantCulture);
-
-            using var con = new SqlConnection(_connectionString);
-            var param = new DynamicParameters();
-            param.Add("@GroupCode", k.GroupCode);
-            param.Add("@BranchCode", k.BranchCode);
-            param.Add("@SessionId", k.SessionId);
-            param.Add("@OAId", k.SAId);
-            param.Add("@RefNo", request.OrderId!.Trim());
-            param.Add("@ModeOfPayment", "UPI");
-            param.Add("@TransId", transId);
-            param.Add("@UTRNo", utr);
-            param.Add("@ValidMinutes", OrderValidMinutes);
-            param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
-            await con.ExecuteAsync("Usp_CompleteSummerActivityPayment", param, commandType: CommandType.StoredProcedure);
-
-            var code = param.Get<int?>("@Result") ?? -99;
-            if (code != 1)
-            {
-                if (code is -3 or -99)
-                    await LogPaymentAsync(k, payment, "SUMMER_PAYMENT_FAILED", "Summer Activity Payment Failed", DomainModel.Admin.ActivityLogStatus.Failed);
-                return (code, null);
-            }
-            payment.IsFeePaid = true;
-            await LogPaymentAsync(k, payment, "SUMMER_PAYMENT", "Summer Activity Fee Paid (UPI)", DomainModel.Admin.ActivityLogStatus.Completed);
-            return (1, await GetReceiptAsync(k, payment));
+            return (1, new SummerActivityCheckoutInfo { Payment = payment, Gateways = gateways });
         }
 
         private const int GatewayCompleteMinutes = 24 * 60;
@@ -435,7 +354,7 @@ namespace Infrastructure.SchoolAdmin
             var returnUrl = $"{_checkoutPageUrl}?key={Uri.EscapeDataString(key.Trim())}&order={Uri.EscapeDataString(refNo)}";
             var order = await gateway.CreateOrderAsync(settings, refNo, payment.TotalAmount, returnUrl);
             if (!order.Success)
-                return (-5, null);
+                return (-5, null);  
 
             return (1, new SummerActivityGatewayStart { RedirectUrl = order.RedirectUrl });
         }
