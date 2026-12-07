@@ -1,5 +1,6 @@
 ﻿using ApplicationInterface.OnlinePayment;
 using ApplicationInterface.SchoolAdmin;
+using DomainModel.PaymentGateway;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Text;
@@ -32,17 +33,26 @@ namespace ServerWebAPI.PaymentGateway.Controllers
             try
             {
                 string body;
-                using (var reader = new StreamReader(Request.Body, Encoding.UTF8))
+                using (StreamReader reader = new StreamReader(Request.Body, Encoding.UTF8))
+                {
                     body = await reader.ReadToEndAsync();
+                }
 
                 if (string.IsNullOrWhiteSpace(body))
+                {
                     return BadRequest();
+                }
 
-                var gateway = DomainModel.PaymentGateway.PaymentGatewayName.PhonePe;
-                var authorization = Request.Headers.Authorization.ToString();
-                var ok = await _summerActivity.HandleGatewayWebhookAsync(gateway, authorization, body)
-                         || await _optionalFee.HandleGatewayWebhookAsync(gateway, authorization, body);
-                if (!ok)
+                string gateway = PaymentGatewayName.PhonePe;
+                string authorization = Request.Headers.Authorization.ToString();
+
+                bool accepted = await _summerActivity.HandleGatewayWebhookAsync(gateway, authorization, body);
+                if (!accepted)
+                {
+                    accepted = await _optionalFee.HandleGatewayWebhookAsync(gateway, authorization, body);
+                }
+
+                if (!accepted)
                 {
                     _logger.LogWarning("PhonePe webhook rejected");
                     return Unauthorized();

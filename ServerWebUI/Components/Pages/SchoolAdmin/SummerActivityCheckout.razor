@@ -3,12 +3,10 @@
 @using DomainModel.SchoolAdmin
 @using MyApp.Common
 @using System.Globalization
-@using System.Text.RegularExpressions
 @using ServerWebUI.Components.Pages.CommonPages
 @inject Shared.IHttpService httpService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
-@implements IDisposable
 @rendermode InteractiveServer
 
 <PageTitle>Secure Checkout</PageTitle>
@@ -91,142 +89,13 @@
             </div>
         </div>
     }
-    else if (checkout != null && IsGateway)
+    else if (checkout != null)
     {
         var pay = checkout.Payment;
         <PaymentGatewayPanel Gateways="checkout.Gateways" Amount="@Money(pay.TotalAmount)" Busy="paying" Error="@payError"
                              Lines="@(new() { new("Paid to", pay.SchoolName ?? "-"), new("Activity", pay.ActivityName ?? "-"), new("Slot", pay.SlotName ?? "-"), new("Registration No.", pay.RegistrationId.ToString()) })"
                              Items="@(new() { new("Activity fee", Money(pay.ActivityFee)), new("Convenience fee", Money(pay.ConvenienceFee)) })"
                              BackText="Back" OnPay="StartGatewayPayment" OnBack="BackToSummary" />
-    }
-    else if (checkout != null)
-    {
-        var pay = checkout.Payment;
-        <div class="co-card co-main">
-            <aside class="co-left">
-                <div class="co-merchant">
-                    <span class="co-merchant-icon"><i class="bi bi-bank2"></i></span>
-                    <div class="co-merchant-text">
-                        <strong>@pay.SchoolName</strong>
-                    </div>
-                </div>
-
-                <div class="co-amount">
-                    <div class="co-paying">Paying @Money(pay.TotalAmount)</div>
-                    <button type="button" class="co-link" @onclick="() => showDetails = !showDetails">
-                        Inclusive fee of @Money(pay.ConvenienceFee) <span>View Details <i class="bi @(showDetails ? "bi-chevron-up" : "bi-chevron-down")"></i></span>
-                    </button>
-                    @if (showDetails)
-                    {
-                        <div class="co-breakup">
-                            <div><span>Activity fee</span><b>@Money(pay.ActivityFee)</b></div>
-                            <div><span>Convenience fee</span><b>@Money(pay.ConvenienceFee)</b></div>
-                            <div class="total"><span>Total</span><b>@Money(pay.TotalAmount)</b></div>
-                        </div>
-                    }
-                </div>
-
-                <div class="co-order">
-                    <div><small>Activity</small><strong>@pay.ActivityName</strong></div>
-                    <div><small>Slot</small><strong>@pay.SlotName</strong></div>
-                    <div><small>Registration No.</small><strong>@pay.RegistrationId</strong></div>
-                    @if (!string.IsNullOrWhiteSpace(checkout.OrderId))
-                    {
-                        <div><small>Order ID</small><strong>@checkout.OrderId</strong></div>
-                    }
-                </div>
-
-                <div class="co-left-foot">
-                    <i class="bi bi-shield-check"></i> 100% SECURE <span class="sep"></span> POWERED BY
-                    <img src="images/v3m-favicon.png" alt="V3M" /> <b>V3M</b>
-                </div>
-            </aside>
-
-            <section class="co-options">
-                <h3>Select Payment Option</h3>
-                @foreach (var option in Options)
-                {
-                    var selected = option.Key == "UPI";
-                    <div class="co-option @(selected ? "active" : "disabled")" title="@(selected ? "" : "Available soon")">
-                        <span class="co-opt-icon"><i class="bi @option.Icon"></i></span>
-                        <div class="co-opt-text">
-                            <strong>@option.Title @if (!selected) { <em>Soon</em> }</strong>
-                            <small>@option.Hint</small>
-                        </div>
-                        <span class="co-radio @(selected ? "on" : "")"><i class="bi bi-check"></i></span>
-                    </div>
-                }
-            </section>
-
-            <section class="co-pay">
-                <div class="co-timer @(secondsLeft <= 60 ? "warn" : "")">
-                    <i class="bi bi-clock-history"></i> This session will expire in
-                    @foreach (var ch in TimerText)
-                    {
-                        if (ch == ':') { <span class="colon">:</span> }
-                        else { <span class="digit">@ch</span> }
-                    }
-                </div>
-
-                <div class="co-upi-card">
-                    <div class="co-upi-head">
-                        <span class="co-upi-badge">UPI</span>
-                        <div>
-                            <strong>Pay using UPI ID</strong>
-                            <small>Any UPI app: BHIM, Google Pay, PhonePe and more</small>
-                        </div>
-                    </div>
-
-                    <div class="co-input-wrap @(upiError != null ? "err" : "")">
-                        <i class="bi bi-at"></i>
-                        <input type="text" maxlength="100" placeholder="Enter UPI ID" autocomplete="off" spellcheck="false"
-                               value="@upiId" disabled="@(paying || secondsLeft <= 0)"
-                               @oninput="e => { upiId = e.Value?.ToString(); upiError = null; }"
-                               @onkeyup="OnUpiKeyUp" />
-                    </div>
-                    @if (upiError != null)
-                    {
-                        <div class="co-err"><i class="bi bi-exclamation-circle"></i> @upiError</div>
-                    }
-                    else
-                    {
-                        <div class="co-hint">Eg: yourname@okbank, 98XXXXXX03@upi</div>
-                    }
-
-                    @if (secondsLeft <= 0)
-                    {
-                        <button type="button" class="co-btn full" @onclick="Restart"><i class="bi bi-arrow-clockwise"></i> Session expired, Start Again</button>
-                    }
-                    else
-                    {
-                        <button type="button" class="co-btn full" @onclick="Pay" disabled="@paying">
-                            <i class="bi bi-lock-fill"></i> Pay @Money(pay.TotalAmount)
-                        </button>
-                    }
-
-                    <ul class="co-steps">
-                        <li><span>1</span> Enter your UPI ID and tap Pay</li>
-                        <li><span>2</span> Approve the request in your UPI app</li>
-                        <li><span>3</span> Your receipt is shown here</li>
-                    </ul>
-                </div>
-
-                @if (checkout.IsTestMode)
-                {
-                    <div class="co-test"><i class="bi bi-info-circle"></i> Test mode: no money is charged. Any valid UPI ID completes the payment.</div>
-                }
-            </section>
-
-            @if (paying)
-            {
-                <div class="co-processing">
-                    <div class="co-pulse"><i class="bi bi-phone"></i></div>
-                    <h4>Waiting for payment confirmation</h4>
-                    <p>Approve the request of @Money(pay.TotalAmount) in your UPI app.<br />Please do not refresh or close this page.</p>
-                    <div class="co-bar"><span></span></div>
-                </div>
-            }
-        </div>
     }
 </div>
 
@@ -238,29 +107,12 @@
     public string? Order { get; set; }
 
     private enum PageState { Loading, Ready, Success, Error, Verifying, Pending }
-    private bool IsGateway => checkout?.Gateways.Count > 0;
     private string? payError;
     private PageState state = PageState.Loading;
     private SummerActivityCheckoutInfo? checkout;
     private SummerActivityPaymentReceipt? receipt;
     private string? errorMessage;
-    private bool loaded, paying, showDetails;
-    private string? upiId, upiError;
-    private int secondsLeft;
-    private System.Threading.Timer? timer;
-
-    private record PayOption(string Key, string Title, string Hint, string Icon);
-    private static readonly PayOption[] Options =
-    {
-        new("UPI", "UPI", "Pay using any UPI app", "bi-phone"),
-        new("CARD", "Cards", "Debit / credit card", "bi-credit-card-2-front"),
-        new("NB", "Net Banking", "All major banks supported", "bi-bank"),
-        new("WALLET", "Wallet", "Pay using a wallet", "bi-wallet2")
-    };
-
-    private static readonly Regex UpiPattern = new(@"^[A-Za-z0-9][A-Za-z0-9.\-_]{1,255}@[A-Za-z][A-Za-z0-9]{1,63}$", RegexOptions.Compiled);
-
-    private string TimerText => $"{Math.Max(secondsLeft, 0) / 60:00}:{Math.Max(secondsLeft, 0) % 60:00}";
+    private bool loaded, paying;
 
     private static string Money(decimal amount) => "\u20B9" + amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
 
@@ -365,7 +217,7 @@
     {
         Navigation.NavigateTo($"summer-activity-checkout?key={Uri.EscapeDataString(Key ?? "")}", replace: true);
         await StartCheckout();
-        if (state == PageState.Ready && IsGateway)
+        if (state == PageState.Ready)
         {
             payError = message;
             StateHasChanged();
@@ -396,14 +248,8 @@
                     receipt = checkout.Receipt;
                     state = PageState.Success;
                 }
-                else if (IsGateway)
-                {
-                    state = PageState.Ready;
-                }
                 else
                 {
-                    secondsLeft = checkout.SecondsLeft;
-                    StartTimer();
                     state = PageState.Ready;
                 }
             }
@@ -421,86 +267,6 @@
         StateHasChanged();
     }
 
-    private void StartTimer()
-    {
-        timer?.Dispose();
-        timer = new System.Threading.Timer(_ =>
-        {
-            if (secondsLeft <= 0 || paying) return;
-            secondsLeft--;
-            if (secondsLeft <= 0) timer?.Dispose();
-            InvokeAsync(StateHasChanged);
-        }, null, 1000, 1000);
-    }
-
-    private async Task OnUpiKeyUp(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-            await Pay();
-    }
-
-    private async Task Pay()
-    {
-        if (paying || checkout == null || secondsLeft <= 0) return;
-
-        var value = upiId?.Trim();
-        if (string.IsNullOrEmpty(value))
-        {
-            upiError = "Please enter your UPI ID.";
-            return;
-        }
-        if (!UpiPattern.IsMatch(value))
-        {
-            upiError = "Please enter a valid UPI ID (e.g. name@okbank).";
-            return;
-        }
-
-        paying = true;
-        upiError = null;
-        StateHasChanged();
-        try
-        {
-            await Task.Delay(2200);
-            var response = await httpService.Post<ApiResponse<SummerActivityPaymentReceipt>>("SummerActivityRegistration/PayTest",
-                new SummerActivityPayRequest { Key = Key, OrderId = checkout.OrderId, UpiId = value });
-
-            if (response != null && response.Success && response.Data != null)
-            {
-                timer?.Dispose();
-                receipt = response.Data;
-                state = PageState.Success;
-            }
-            else if (response?.Code == 2 || response?.Code == -2)
-            {
-                await StartCheckout();
-            }
-            else if (response?.Code == -3)
-            {
-                secondsLeft = 0;
-                upiError = response.Message;
-            }
-            else
-            {
-                upiError = response?.Message ?? "Payment could not be completed. Please try again.";
-            }
-        }
-        catch (Exception)
-        {
-            upiError = "Payment could not be completed. Please try again.";
-        }
-        finally
-        {
-            paying = false;
-            StateHasChanged();
-        }
-    }
-
-    private async Task Restart()
-    {
-        upiError = null;
-        await StartCheckout();
-    }
-
     private async Task PrintReceipt() => await JS.InvokeVoidAsync("print");
 
     private void BackToSummary() =>
@@ -508,11 +274,8 @@
 
     private void Fail(string message)
     {
-        timer?.Dispose();
         errorMessage = message;
         state = PageState.Error;
         StateHasChanged();
     }
-
-    public void Dispose() => timer?.Dispose();
 }

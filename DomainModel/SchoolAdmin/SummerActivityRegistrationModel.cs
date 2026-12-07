@@ -95,36 +95,13 @@ namespace DomainModel.SchoolAdmin
         public bool IsFeePaid { get; set; }
     }
 
-    // checkout page (/summer-activity-checkout?key=PaymentKey): the order of Usp_InitiateSummerActivityPayment
+    // checkout page (/summer-activity-checkout?key=PaymentKey)
     public class SummerActivityCheckoutInfo
     {
         public SummerActivityPaymentInfo Payment { get; set; } = new();
-        // order id (RefNo) of the pending transaction
-        public string? OrderId { get; set; }
-        // seconds left to pay this order
-        public int SecondsLeft { get; set; }
-        // local test payment is on (no money is charged)
-        public bool IsTestMode { get; set; }
         public List<DomainModel.PaymentGateway.PaymentGatewayOption> Gateways { get; set; } = new();
         // filled when the fee is already paid
         public SummerActivityPaymentReceipt? Receipt { get; set; }
-    }
-
-    public class SummerActivityPayRequest
-    {
-        [Required(ErrorMessage = "This payment link is not valid.")]
-        [StringLength(500, ErrorMessage = "This payment link is not valid.")]
-        public string? Key { get; set; }
-
-        [Required(ErrorMessage = "Order was not found.")]
-        [StringLength(100, ErrorMessage = "Order was not found.")]
-        public string? OrderId { get; set; }
-
-        // UPI id: name@bank (checked only, not saved)
-        [Required(ErrorMessage = "Please enter your UPI ID.")]
-        [StringLength(100, ErrorMessage = "Please enter a valid UPI ID.")]
-        [RegularExpression(@"^[A-Za-z0-9][A-Za-z0-9.\-_]{1,255}@[A-Za-z][A-Za-z0-9]{1,63}$", ErrorMessage = "Please enter a valid UPI ID (e.g. name@okbank).")]
-        public string? UpiId { get; set; }
     }
 
     // PhonePe: start (Key only) / verify on return (Key + OrderId)

@@ -14,6 +14,14 @@ namespace Infrastructure.PaymentGateway
     {
         private const string SettingsProcedure = "Usp_GetPaymentGatewaySettings";
         private const string ConfigSection = "PaymentGateway";
+        private const int MinTimeoutSeconds = 5;
+        private const int MaxTimeoutSeconds = 120;
+
+        protected static readonly JsonSerializerOptions Json = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        };
 
         protected readonly IHttpClientFactory HttpClientFactory;
         protected readonly ILogger Logger;
@@ -21,31 +29,37 @@ namespace Infrastructure.PaymentGateway
         private readonly string _connectionString;
         private PaymentGatewayOptions? _options;
 
-        protected PaymentGatewayOptions Options =>_options ??= ReadOptions(_configuration, GatewayName);
-
-        protected static readonly JsonSerializerOptions Json = new()
-        {
-            PropertyNameCaseInsensitive = true,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-        };
-
         protected PaymentGatewayServiceBase(IConfiguration configuration, IHttpClientFactory httpClientFactory, ILogger logger)
         {
-            _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString") ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
+            _connectionString = configuration.GetValue<string>("DatabaseSettings1:ConnectionString")
+                ?? throw new ArgumentNullException("DatabaseSettings1:ConnectionString");
             _configuration = configuration;
             HttpClientFactory = httpClientFactory;
             Logger = logger;
         }
 
-        public static PaymentGatewayOptions ReadOptions(IConfiguration configuration, string gatewayName) =>
-            configuration.GetSection($"{ConfigSection}:{gatewayName}").Get<PaymentGatewayOptions>() ?? new PaymentGatewayOptions();
-
         public abstract string GatewayName { get; }
 
         public abstract string DisplayName { get; }
 
-        protected abstract Task<PaymentOrderResult> CreateOrderAsync(PaymentGatewaySettings settings, string merchantOrderId, long paise,
-            string redirectUrl, CancellationToken ct);
+        public virtual bool CanSettle
+        {
+            get { return false; }
+        }
+
+        protected PaymentGatewayOptions Options
+        {
+            get
+            {
+                if (_options == null)
+                {
+                    _options = ReadOptions(_configuration, GatewayName);
+                }
+                return _options;
+            }
+        }
+
+        protected abstract Task<PaymentOrderResult> CreateOrderCoreAsync(PaymentGatewaySettings settings, string merchantOrderId, long paise, string redirectUrl, CancellationToken ct);
 
         protected abstract Task<PaymentOrderStatus?> GetOrderStatusCoreAsync(PaymentGatewaySettings settings, string merchantOrderId, CancellationToken ct);
 
@@ -53,81 +67,219 @@ namespace Infrastructure.PaymentGateway
 
         public abstract string? ReadWebhookOrderId(string body);
 
-        public virtual bool IsNamed(string? gatewayName) =>
-            string.Equals(GatewayName, gatewayName?.Trim(), StringComparison.OrdinalIgnoreCase);
+        protected virtual Task<PaymentSettlementResult> GetSettlementsCoreAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct)
+        {
+            PaymentSettlementResult result = PaymentSettlementResult.Fail("Settlement is not supported for this gateway.");
+            return Task.FromResult(result);
+        }
+
+        public static PaymentGatewayOptions ReadOptions(IConfiguration configuration, string gatewayName)
+        {
+            string sectionName = ConfigSection + ":" + gatewayName;
+            PaymentGatewayOptions? options = configuration.GetSection(sectionName).Get<PaymentGatewayOptions>();
+            if (options == null)
+            {
+                options = new PaymentGatewayOptions();
+            }
+            return options;
+        }
+
+        public virtual bool IsNamed(string? gatewayName)
+        {
+            if (string.IsNullOrWhiteSpace(gatewayName))
+            {
+                return false;
+            }
+            return string.Equals(GatewayName, gatewayName.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
 
         public async Task<PaymentGatewaySettings?> GetSettingsAsync(string groupCode, string branchCode, int pgid = 0)
         {
             if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
+            {
                 return null;
+            }
 
-            using var con = new SqlConnection(_connectionString);
-            var settings = await con.QueryFirstOrDefaultAsync<PaymentGatewaySettings>(SettingsProcedure,
-                new { GroupCode = groupCode.Trim(), BranchCode = branchCode.Trim(), Gateway = GatewayName, PGID = Math.Max(pgid, 0) },
-                commandType: CommandType.StoredProcedure);
-            if (settings != null)
-                settings.Gateway = GatewayName;
-            return settings;
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                var param = new DynamicParameters();
+                param.Add("@GroupCode", groupCode.Trim());
+                param.Add("@BranchCode", branchCode.Trim());
+                param.Add("@Gateway", GatewayName);
+                param.Add("@PGID", Math.Max(pgid, 0));
+
+                PaymentGatewaySettings? settings = await con.QueryFirstOrDefaultAsync<PaymentGatewaySettings>(
+                    SettingsProcedure,
+                    param,
+                    commandType: CommandType.StoredProcedure);
+
+                if (settings != null)
+                {
+                    settings.Gateway = GatewayName;
+                }
+                return settings;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "{Gateway} settings could not be read", GatewayName);
+                throw;
+            }
         }
 
-        public Task<PaymentOrderResult> CreateOrderAsync(PaymentGatewaySettings settings, string merchantOrderId, decimal amount, string redirectUrl, CancellationToken ct = default)
+        public async Task<PaymentOrderResult> CreateOrderAsync(PaymentGatewaySettings settings, string merchantOrderId, decimal amount, string redirectUrl, CancellationToken ct = default)
         {
-            var paise = ToPaise(amount);
+            long paise = ToPaise(amount);
             if (!IsOwn(settings) || paise < 100 || string.IsNullOrWhiteSpace(merchantOrderId))
-                return Task.FromResult(new PaymentOrderResult());
-            return CreateOrderAsync(settings, merchantOrderId, paise, redirectUrl, ct);
+            {
+                return new PaymentOrderResult();
+            }
+
+            try
+            {
+                return await CreateOrderCoreAsync(settings, merchantOrderId, paise, redirectUrl, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "{Gateway} order {OrderId} could not be created", GatewayName, merchantOrderId);
+                return new PaymentOrderResult();
+            }
         }
 
-        public Task<PaymentOrderStatus?> GetOrderStatusAsync(PaymentGatewaySettings settings, string merchantOrderId, CancellationToken ct = default)
+        public async Task<PaymentOrderStatus?> GetOrderStatusAsync(PaymentGatewaySettings settings, string merchantOrderId, CancellationToken ct = default)
         {
             if (!IsOwn(settings) || string.IsNullOrWhiteSpace(merchantOrderId))
-                return Task.FromResult<PaymentOrderStatus?>(null);
-            return GetOrderStatusCoreAsync(settings, merchantOrderId, ct);
+            {
+                return null;
+            }
+
+            try
+            {
+                return await GetOrderStatusCoreAsync(settings, merchantOrderId, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "{Gateway} status of order {OrderId} could not be read", GatewayName, merchantOrderId);
+                return null;
+            }
         }
 
-        public bool IsValidWebhook(PaymentGatewaySettings settings, string? authorization, string body) =>
-            IsOwn(settings) && IsValidWebhookCore(settings, authorization, body);
+        public bool IsValidWebhook(PaymentGatewaySettings settings, string? authorization, string body)
+        {
+            if (!IsOwn(settings))
+            {
+                return false;
+            }
 
-        public virtual bool CanSettle => false;
+            try
+            {
+                return IsValidWebhookCore(settings, authorization, body);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "{Gateway} webhook could not be checked", GatewayName);
+                return false;
+            }
+        }
 
-        public Task<PaymentSettlementResult> GetSettlementsAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct = default)
+        public async Task<PaymentSettlementResult> GetSettlementsAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct = default)
         {
             if (!CanSettle || !IsOwn(settings))
-                return Task.FromResult(PaymentSettlementResult.Fail("Settlement is not supported for this gateway."));
+            {
+                return PaymentSettlementResult.Fail("Settlement is not supported for this gateway.");
+            }
             if (!settings.IsSettlementProcess)
-                return Task.FromResult(PaymentSettlementResult.Fail("Settlement is not enabled for this gateway."));
-            return GetSettlementsCoreAsync(settings, transactionDate.Date, ct);
+            {
+                return PaymentSettlementResult.Fail("Settlement is not enabled for this gateway.");
+            }
+
+            try
+            {
+                return await GetSettlementsCoreAsync(settings, transactionDate.Date, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "{Gateway} settlement for {Date:yyyy-MM-dd} failed", GatewayName, transactionDate);
+                return PaymentSettlementResult.Fail(DisplayName + " settlement could not be read. Please try again.");
+            }
         }
 
-        protected static string SettlementError(string gatewayName, int httpStatus) => httpStatus switch
+        protected static string SettlementError(string gatewayName, int httpStatus)
         {
-            0 => $"{gatewayName} did not respond. Please try again.",
-            401 or 403 => $"{gatewayName} refused the settlement request (HTTP {httpStatus}). Settlement access for this merchant / server IP is not enabled.",
-            _ => $"{gatewayName} returned HTTP {httpStatus} for the settlement request."
-        };
+            if (httpStatus == 0)
+            {
+                return gatewayName + " did not respond. Please try again.";
+            }
+            if (httpStatus == 401 || httpStatus == 403)
+            {
+                return gatewayName + " refused the settlement request (HTTP " + httpStatus + "). Settlement access for this merchant / server IP is not enabled.";
+            }
+            return gatewayName + " returned HTTP " + httpStatus + " for the settlement request.";
+        }
 
-        protected virtual Task<PaymentSettlementResult> GetSettlementsCoreAsync(PaymentGatewaySettings settings, DateTime transactionDate, CancellationToken ct) =>
-            Task.FromResult(PaymentSettlementResult.Fail("Settlement is not supported for this gateway."));
-
-        protected HttpClient CreateClient() => HttpClientFactory.CreateClient(PaymentGatewayName.HttpClientName);
-
-        protected static long ToPaise(decimal amount) => (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero);
-
-        protected static decimal FromPaise(long paise) => paise / 100m;
-
-        protected static bool IsHttpsUrl(string? url) =>
-            Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
-
-        protected static bool IsWebUrl(string? url) =>
-            Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+        protected HttpClient CreateClient()
+        {
+            return HttpClientFactory.CreateClient(PaymentGatewayName.HttpClientName);
+        }
 
         protected CancellationTokenSource CreateTimeout(CancellationToken ct)
         {
-            var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(Options.TimeoutSeconds, 5, 120)));
+            int seconds = Math.Clamp(Options.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds);
+            CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
             return timeout;
         }
 
-        private bool IsOwn(PaymentGatewaySettings? settings) => settings != null && IsNamed(settings.Gateway);
+        protected static long ToPaise(decimal amount)
+        {
+            decimal paise = Math.Round(amount * 100m, MidpointRounding.AwayFromZero);
+            return (long)paise;
+        }
+
+        protected static decimal FromPaise(long paise)
+        {
+            return paise / 100m;
+        }
+
+        protected static bool IsHttpsUrl(string? url)
+        {
+            Uri? uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri))
+            {
+                return false;
+            }
+            return uri.Scheme == Uri.UriSchemeHttps;
+        }
+
+        protected static bool IsWebUrl(string? url)
+        {
+            Uri? uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri))
+            {
+                return false;
+            }
+            return uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp;
+        }
+
+        private bool IsOwn(PaymentGatewaySettings? settings)
+        {
+            if (settings == null)
+            {
+                return false;
+            }
+            return IsNamed(settings.Gateway);
+        }
     }
 }
