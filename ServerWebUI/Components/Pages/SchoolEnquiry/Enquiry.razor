@@ -19,7 +19,7 @@
 @rendermode InteractiveServer
 @inject CommonMethod EnquiryState
 <style>
-    
+
     .quickgrid thead th:nth-last-child(2) {
         min-width: 75px;
     }
@@ -209,28 +209,31 @@
                             <QuickGrid Items="@moduleQuery" Pagination="@pagination" Class="table" RowClass="GetRowClass">
                                 <TemplateColumn Title="" Align="Align.Center">
                                     <ChildContent>
-                                        @* <div class="d-flex align-items-center justify-content-center">
-                                            <input @bind="context.IsSelected" @onclick:stopPropagation="true" type="checkbox" />
-                                        </div> *@
                                         <div>
                                             <input type="radio" name="studentSelect" class="redio-button-grid" checked="@context.IsSelected" @onchange="@(() => SelectStudent(context))" @onclick:stopPropagation="true" />
                                         </div>
                                     </ChildContent>
                                 </TemplateColumn>
-                                <PropertyColumn Property="@(x => x.EnquiryNo)" Sortable="true" Title="Enq No." Class="text-center">
+                                <TemplateColumn Title="Enq No." Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.EnquiryNo)" Align="Align.Center" Class="text-center">
+                                    <ChildContent>
+                                        @(string.IsNullOrWhiteSpace(context.EnquiryNo) ? " " : context.EnquiryNo)
+                                    </ChildContent>
                                     <ColumnOptions>
                                         <div class="search-box">
                                             <input type="search" @bind="nameFilter" @bind:event="oninput" placeholder="EnquiryNo...." />
                                         </div>
                                     </ColumnOptions>
-                                </PropertyColumn>
-                                <PropertyColumn Sortable="true" Property="@(x => x.StudentFirstName)" Title="Student Name">
+                                </TemplateColumn>
+                                <TemplateColumn Title="Student Name" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.StudentFirstName)">
+                                    <ChildContent>
+                                        @(string.IsNullOrWhiteSpace(context.StudentFirstName) ? " " : context.StudentFirstName)
+                                    </ChildContent>
                                     <ColumnOptions>
                                         <div class="search-box">
                                             <input type="search" @bind="nameFilter" @bind:event="oninput" placeholder="Studentname...." />
                                         </div>
                                     </ColumnOptions>
-                                </PropertyColumn>
+                                </TemplateColumn>
                                 <TemplateColumn Title="Father Name" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.FatherName)" Align="Align.Left">
                                     <ChildContent>
                                         @(string.IsNullOrWhiteSpace(context.FatherName) ? " " : context.FatherName)
@@ -241,9 +244,9 @@
                                         </div>
                                     </ColumnOptions>
                                 </TemplateColumn>
-                                <TemplateColumn Title="Contact No." Sortable="true" class="text-center" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.MobileNo)" Align="Align.Center">
+                                <TemplateColumn Title="Contact No." Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.MobileNo)" Align="Align.Center" Class="text-center">
                                     <ChildContent>
-                                        @PiiMask.Mobile(context.MobileNo)
+                                        @(string.IsNullOrWhiteSpace(context.MobileNo) ? " " : PiiMask.Mobile(context.MobileNo))
                                     </ChildContent>
                                     <ColumnOptions>
                                         <div class="search-box">
@@ -251,44 +254,51 @@
                                         </div>
                                     </ColumnOptions>
                                 </TemplateColumn>
-                                <PropertyColumn Property="@(x => x.Gender)" Sortable="true" Title="Gender" Align="Align.Center" Class="text-center" />
+                                <TemplateColumn Title="Gender" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.Gender)" Align="Align.Center" Class="text-center">
+                                    <ChildContent>
+                                        @(string.IsNullOrWhiteSpace(context.Gender) ? " " : context.Gender)
+                                    </ChildContent>
+                                </TemplateColumn>
                                 <TemplateColumn Title="Class Name" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.ClassName)" Align="Align.Center" Class="text-center">
                                     <ChildContent>
                                         @(string.IsNullOrWhiteSpace(context.ClassName) ? " " : context.ClassName)
                                     </ChildContent>
                                 </TemplateColumn>
-                                <PropertyColumn Property="@(x => PiiMask.Dob(x.DateOfBirth))" Class="text-center" Align="Align.Center" Title="Date Of Birth" />
-                                <PropertyColumn Format="dd-MM-yyyy" Align="Align.Center" Class="text-center" Property="@(x => x.EnquiryDate)" Title="Enquiry Date" />
-                                <TemplateColumn Title="Followup Date" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.NextFollowupDate)" Class="text-center" Align="Align.Center">
+                                <TemplateColumn Title="Date Of Birth" Align="Align.Center" Class="text-center">
                                     <ChildContent>
-                                        <span class="text-primary">
-                                            @(string.IsNullOrWhiteSpace(context.NextFollowupDate) ? " " : context.NextFollowupDate)
-                                        </span>
+                                        @(context.DateOfBirth == null ? " " : PiiMask.Dob(context.DateOfBirth))
                                     </ChildContent>
                                 </TemplateColumn>
-                                <TemplateColumn Align="Align.Center" Title="Action">
-                                    @* <ActionButtonGroup  CurrentUrl="@currentUrl" OnEditClick="() => EditEnqiry(context)"  /> *@
-                                    <div class="action-btn-group">
-                                        @if (IsRegistered(context))
-                                        {
-                                            @* proceeded to registration: view only (eye), no edit; followup disabled *@
-                                            <button class="btn-icon edit-btn custom-tooltip " data-tooltip="View" @onclick="() => ViewEnquiry(context)">
-                                                <i class="bi bi-eye"></i>
+                                <TemplateColumn Title="Enquiry Date" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.EnquiryDate)" Align="Align.Center" Class="text-center">
+                                    <ChildContent>
+                                        @(context.EnquiryDate == null ? " " : context.EnquiryDate.ToString("dd-MM-yyyy"))
+                                    </ChildContent>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Followup Date" Sortable="true" SortBy="GridSort<EnquiryListResponse>.ByAscending(x => x.NextFollowupDate)" Align="Align.Center" Class="text-center">
+                                    <ChildContent>
+                                        <span class="text-primary">@(string.IsNullOrWhiteSpace(context.NextFollowupDate) ? " " : context.NextFollowupDate)</span>
+                                    </ChildContent>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Action" Align="Align.Center">
+                                    <ChildContent>
+                                        <div class="action-btn-group">
+                                            @if (IsRegistered(context))
+                                            {
+                                                <button class="btn-icon edit-btn custom-tooltip" data-tooltip="View" @onclick="() => ViewEnquiry(context)">
+                                                    <i class="bi bi-eye"></i>
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <button class="btn-icon edit-btn custom-tooltip" data-tooltip="Edit" @onclick="() => EditEnqiry(context)">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+                                            }
+                                            <button class="btn-icon inactive-btn custom-tooltip" data-tooltip="@(IsRegistered(context) ? "Registration done" : "Followup")" disabled="@IsRegistered(context)" style="@(IsRegistered(context) ? "opacity:.4;cursor:not-allowed;" : "")" @onclick="() => AddFollowup(context)">
+                                                <i class="bi bi-hand-index-thumb"></i>
                                             </button>
-                                        }
-                                        else
-                                        {
-                                            <button class="btn-icon edit-btn custom-tooltip " data-tooltip="Edit" @onclick="() => EditEnqiry(context)">
-                                                <i class="bi bi-pencil-square"></i>
-                                            </button>
-                                        }
-
-                                        <button class="btn-icon inactive-btn custom-tooltip " data-tooltip="@(IsRegistered(context) ? "Registration done" : "Followup")"
-                                                disabled="@IsRegistered(context)" style="@(IsRegistered(context) ? "opacity:.4;cursor:not-allowed;" : "")"
-                                                @onclick="() => AddFollowup(context)">
-                                            <i class="bi bi-hand-index-thumb"></i>
-                                        </button>
-                                    </div>
+                                        </div>
+                                    </ChildContent>
                                 </TemplateColumn>
                             </QuickGrid>
                         </div>
@@ -344,189 +354,189 @@
                 <EditForm Model="@enquiryModel" OnValidSubmit="OnSaveEnquiry">
                     <DataAnnotationsValidator />
                     <fieldset disabled="@IsEnquiryViewOnly">
-                    <div class="modal-body">
-                        <div class="row m-0 form-row">
+                        <div class="modal-body">
+                            <div class="row m-0 form-row">
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group static-label">
-                                    <InputSelect class="floating-input" placeholder=" " @bind-Value="@CurrentSession">
-                                        <option value="" selected>--Select--</option>
-                                        @foreach (var data in sessionlist.Where(x => x.IsValid == true))
-                                        {
-                                            <option value="@data.SessionId">@data.SessionName </option>
-                                        }
-                                    </InputSelect>
-                                    <label class="floating-label">Session</label>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group static-label">
+                                        <InputSelect class="floating-input" placeholder=" " @bind-Value="@CurrentSession">
+                                            <option value="" selected>--Select--</option>
+                                            @foreach (var data in sessionlist.Where(x => x.IsValid == true))
+                                            {
+                                                <option value="@data.SessionId">@data.SessionName </option>
+                                            }
+                                        </InputSelect>
+                                        <label class="floating-label">Session</label>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputDate class="floating-input" placeholder=" " @bind-Value="enquiryModel.EnquiryDate" min="1900-01-01" max="9999-12-31" />
-                                    <label class="floating-label">Enq. Date <span class="required">*</span></label>
-                                    <ValidationMessage For="@(() => enquiryModel.EnquiryDate)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputDate class="floating-input" placeholder=" " @bind-Value="enquiryModel.EnquiryDate" min="1900-01-01" max="9999-12-31" />
+                                        <label class="floating-label">Enq. Date <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => enquiryModel.EnquiryDate)" />
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group static-label">
-                                    <InputSelect class="floating-input" placeholder=" " @bind-Value="enquiryModel.ClassCode" autocomplete="off">
-                                        <option value="" selected>--Select--</option>
-                                        @foreach (var cs in classlist.Where(x => x.IsValid == true))
-                                        {
-                                            <option Value="@cs.ClassCode">@cs.ClassName</option>
-                                        }
-                                    </InputSelect>
-                                    <label class="floating-label">Class Name <span class="required">*</span></label>
-                                    <ValidationMessage For="@(() => enquiryModel.ClassCode)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group static-label">
+                                        <InputSelect class="floating-input" placeholder=" " @bind-Value="enquiryModel.ClassCode" autocomplete="off">
+                                            <option value="" selected>--Select--</option>
+                                            @foreach (var cs in classlist.Where(x => x.IsValid == true))
+                                            {
+                                                <option Value="@cs.ClassCode">@cs.ClassName</option>
+                                            }
+                                        </InputSelect>
+                                        <label class="floating-label">Class Name <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => enquiryModel.ClassCode)" />
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.StudentFirstName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z]$/.test(event.key)" />
-                                    <label class="floating-label">Student First Name <span class="required">*</span></label>
-                                    <ValidationMessage For="@(() => enquiryModel.StudentFirstName)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.StudentFirstName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z]$/.test(event.key)" />
+                                        <label class="floating-label">Student First Name <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => enquiryModel.StudentFirstName)" />
+                                    </div>
                                 </div>
-                            </div>
 
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.StudentMiddleName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z]$/.test(event.key)" />
-                                    <label class="floating-label">Student Middle Name</label>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.StudentMiddleName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z]$/.test(event.key)" />
+                                        <label class="floating-label">Student Middle Name</label>
+                                    </div>
                                 </div>
-                            </div>
 
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.StudentLastName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z]$/.test(event.key)" />
-                                    <label class="floating-label">Student Last Name</label>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.StudentLastName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z]$/.test(event.key)" />
+                                        <label class="floating-label">Student Last Name</label>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group static-label">
-                                    <InputSelect class="floating-input" placeholder=" " autocomplete="off" @bind-Value="enquiryModel.Gender" maxlength="10">
-                                        <option value="" selected>--Select--</option>
-                                        @foreach (var cs in genderModallist.Where(x => x.IsValid == true))
-                                        {
-                                            <option Value="@cs.GenderName">@cs.GenderName</option>
-                                        }
-                                    </InputSelect>
-                                    <label class="floating-label">Gender <span class="required">*</span></label>
-                                    <ValidationMessage For="@(() => enquiryModel.Gender)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group static-label">
+                                        <InputSelect class="floating-input" placeholder=" " autocomplete="off" @bind-Value="enquiryModel.Gender" maxlength="10">
+                                            <option value="" selected>--Select--</option>
+                                            @foreach (var cs in genderModallist.Where(x => x.IsValid == true))
+                                            {
+                                                <option Value="@cs.GenderName">@cs.GenderName</option>
+                                            }
+                                        </InputSelect>
+                                        <label class="floating-label">Gender <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => enquiryModel.Gender)" />
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group static-label">
-                                    <InputDate class="floating-input" placeholder=" " @bind-Value="enquiryModel.DateOfBirth" min="1900-01-01" max="@DateTime.Today.ToString("yyyy-MM-dd")" autocomplete="off" />
-                                    <label class="floating-label">Date Of Birth</label>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group static-label">
+                                        <InputDate class="floating-input" placeholder=" " @bind-Value="enquiryModel.DateOfBirth" min="1900-01-01" max="@DateTime.Today.ToString("yyyy-MM-dd")" autocomplete="off" />
+                                        <label class="floating-label">Date Of Birth</label>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.MobileNo" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                    <label class="floating-label">Mobile No. <span class="required">*</span></label>
-                                    <ValidationMessage For="@(() => enquiryModel.MobileNo)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.MobileNo" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                        <label class="floating-label">Mobile No. <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => enquiryModel.MobileNo)" />
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.FatherName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z ]$/.test(event.key)" />
-                                    <label class="floating-label">Father's Name <span class="required">*</span></label>
-                                    <ValidationMessage For="@(() => enquiryModel.FatherName)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.FatherName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z ]$/.test(event.key)" />
+                                        <label class="floating-label">Father's Name <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => enquiryModel.FatherName)" />
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.MotherName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z ]$/.test(event.key)" />
-                                    <label class="floating-label">Mother's Name</label>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.MotherName" autocomplete="off" maxlength="100" onkeypress="return /^[a-zA-Z ]$/.test(event.key)" />
+                                        <label class="floating-label">Mother's Name</label>
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.ContactNo" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                    <label class="floating-label">Alternate No.</label>
-                                    <ValidationMessage For="@(() => enquiryModel.ContactNo)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.ContactNo" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                        <label class="floating-label">Alternate No.</label>
+                                        <ValidationMessage For="@(() => enquiryModel.ContactNo)" />
+                                    </div>
                                 </div>
-                            </div>
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.Email" autocomplete="off" maxlength="100" oninput="this.value=this.value.replace(/\s/g,'')" />
-                                    <label class="floating-label">E-Mail Id</label>
-                                    <ValidationMessage For="@(() => enquiryModel.Email)" />
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.Email" autocomplete="off" maxlength="100" oninput="this.value=this.value.replace(/\s/g,'')" />
+                                        <label class="floating-label">E-Mail Id</label>
+                                        <ValidationMessage For="@(() => enquiryModel.Email)" />
+                                    </div>
                                 </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                @* <div class="form-box-group">
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    @* <div class="form-box-group">
                                     <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.SourceOfEnquiry" autocomplete="off" maxlength="100" />
                                     <label class="floating-label">Source of Enquiry</label>
                                 </div> *@
-                                <div class="form-box-group static-label">
-                                    <InputSelect @bind-Value="enquiryModel.SourceOfEnquiry" class="floating-input">
-                                        <option value="">-- Select Source --</option>
-                                        @foreach (var source in sourceOfEnquirilist)
+                                    <div class="form-box-group static-label">
+                                        <InputSelect @bind-Value="enquiryModel.SourceOfEnquiry" class="floating-input">
+                                            <option value="">-- Select Source --</option>
+                                            @foreach (var source in sourceOfEnquirilist)
+                                            {
+                                                <option value="@source.SourceName">@source.SourceName</option>
+                                            }
+                                        </InputSelect>
+                                        <label class="floating-label">Source of Enquiry</label>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group static-label">
+                                        <InputSelect @bind-Value="enquiryModel.EnquiryType" class="floating-input">
+                                            <option value="Registration">Registration</option>
+                                            <option value="Enquiry">Enquiry</option>
+                                        </InputSelect>
+                                        <label class="floating-label">Enquiry Type</label>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.LastSchool" autocomplete="off" maxlength="100" />
+                                        <label class="floating-label">Last School</label>
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-8">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" @bind-Value="enquiryModel.Address" @oninput="OnAddressInput" autocomplete="off" maxlength="@AddressMaxLength"></InputText>
+                                        <label class="floating-label">Address <span class="required">*</span></label>
+                                        @if (!string.IsNullOrEmpty(enquiryModel.Address))
                                         {
-                                            <option value="@source.SourceName">@source.SourceName</option>
+                                            <div class="validation-message" style="left: auto; right: 2px; color: #6c757d;"> @enquiryModel.Address.Length/@AddressMaxLength</div>
                                         }
-                                    </InputSelect>
-                                    <label class="floating-label">Source of Enquiry</label>
+                                        else
+                                        {
+                                            <ValidationMessage For="@(() => enquiryModel.Address)" />
+                                        }
+                                    </div>
                                 </div>
-                            </div>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-6">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.Area" autocomplete="off" maxlength="100" />
+                                        <label class="floating-label">Area</label>
+                                    </div>
+                                </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group static-label">
-                                    <InputSelect @bind-Value="enquiryModel.EnquiryType" class="floating-input">
-                                        <option value="Registration">Registration</option>
-                                        <option value="Enquiry">Enquiry</option>
-                                    </InputSelect>
-                                    <label class="floating-label">Enquiry Type</label>
+                                <div class="col-12 col-sm-6 col-md-4 col-lg-6">
+                                    <div class="form-box-group">
+                                        <InputText class="floating-input" @bind-Value="enquiryModel.Remarks" autocomplete="off"></InputText>
+                                        <label class="floating-label">Remark</label>
+                                    </div>
                                 </div>
-                            </div>
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.LastSchool" autocomplete="off" maxlength="100" />
-                                    <label class="floating-label">Last School</label>
-                                </div>
-                            </div>
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-8">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" @bind-Value="enquiryModel.Address" @oninput="OnAddressInput" autocomplete="off" maxlength="@AddressMaxLength"></InputText>
-                                    <label class="floating-label">Address <span class="required">*</span></label>
-                                    @if (!string.IsNullOrEmpty(enquiryModel.Address))
-                                    {
-                                        <div class="validation-message" style="left: auto; right: 2px; color: #6c757d;"> @enquiryModel.Address.Length/@AddressMaxLength</div>
-                                    }
-                                    else
-                                    {
-                                        <ValidationMessage For="@(() => enquiryModel.Address)" />
-                                    }
-                                </div>
-                            </div>
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-6">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" placeholder=" " @bind-Value="enquiryModel.Area" autocomplete="off" maxlength="100" />
-                                    <label class="floating-label">Area</label>
-                                </div>
-                            </div>
 
-                            <div class="col-12 col-sm-6 col-md-4 col-lg-6">
-                                <div class="form-box-group">
-                                    <InputText class="floating-input" @bind-Value="enquiryModel.Remarks" autocomplete="off"></InputText>
-                                    <label class="floating-label">Remark</label>
-                                </div>
                             </div>
-
                         </div>
-                    </div>
                     </fieldset>
 
                     <div class="modal-footer">
@@ -1236,8 +1246,6 @@ else
         groupcode = groupResult.Value;
         var username = await sessionStorage.GetAsync<string>("UserName");
         UserName = username.Value;
-        // var dashboard = await sessionStorage.GetAsync<string>("Dashboard");
-        // PermissionState.DashboardUrl = "/" + dashboard.Value;
         sourceOfEnquirilist = await httpService.Get<List<SourceOfEnquiryModel>>("SourceOfEnquiry/GetSourceOfEnquiry") ?? new();
         IsLoading = false;
 
@@ -1251,9 +1259,9 @@ else
             if (!string.IsNullOrEmpty(nameFilter))
             {
                 result = result.Where(x => (x.EnquiryNo != null && x.EnquiryNo.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
-            (x.StudentFirstName != null && x.StudentFirstName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
-             (x.FatherName != null && x.FatherName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase))
-                );
+                (x.StudentFirstName != null && x.StudentFirstName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
+                (x.MobileNo != null && x.MobileNo.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
+                (x.FatherName != null && x.FatherName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)));
 
             }
             return result;
