@@ -16,6 +16,7 @@
 @inject HttpClient Http
 @inject IStringLocalizer<Resource> Localizer
 @inject SweetAlertService Alert
+@inject RegistrationAgeChecker AgeChecker
 @inject IWebHostEnvironment env
 @inject PermissionState PermissionState
 @implements IDisposable
@@ -173,7 +174,7 @@
                                                         }
                                                         else
                                                         {
-                                                            <InputDate class="floating-input" placeholder=" " @bind-Value="viewchildDetails.DateOfBirth" autocomplete="off" maxlength="12" @bind-Value:after="OnDOBChanged" />
+                                                            <InputDate class="floating-input" placeholder=" " @bind-Value="viewchildDetails.DateOfBirth" autocomplete="off" maxlength="12" @bind-Value:after="OnDOBEdited" />
                                                         }
                                                         <label class="floating-label">Date of Birth <sup class="text-red fw-bold">*</sup></label>
                                                         <ValidationMessage For="@(() => viewchildDetails.DateOfBirth)" />
@@ -2163,6 +2164,7 @@
 
     }
     private string _originalSnapshot = "";
+    private DateTime? savedStudentDob;
     private string _originalparents = "";
     private string _originalsibling = "";
     private string _originaladdress = "";
@@ -2276,6 +2278,7 @@
     protected override void OnInitialized()
     {
         _originalSnapshot = CreateSnapshot(viewchildDetails);
+        savedStudentDob = viewchildDetails.DateOfBirth?.Date;
         UrlData = CurrectUrl;
         PermissionState.OnChange += OnPermissionChanged;
     }
@@ -2337,6 +2340,26 @@
             addressDetails.EmergencyPersonAddress = string.Empty;
         }
     }
+    // DOB typed / picked by the user: age text + class age criteria
+    private async Task OnDOBEdited()
+    {
+        OnDOBChanged();
+        await CheckClassAge();
+    }
+
+    // DOB must be as per the Min / Max age of the student's class (Registration Format > Map Class);
+    // checked only when the DOB is changed, so an old record opens and saves other details without an alert
+    private async Task<bool> CheckClassAge()
+    {
+        if (savedStudentDob == viewchildDetails.DateOfBirth?.Date)
+            return true;
+        var ageError = await AgeChecker.GetErrorAsync(SessionId, viewchildDetails.ClassCode, viewchildDetails.DateOfBirth);
+        if (ageError == null)
+            return true;
+        await customAlert.ShowCustomAlert(ageError, false);
+        return false;
+    }
+
     private void OnDOBChanged()
     {
         try
@@ -2605,6 +2628,7 @@
         parentsDetails = await httpService.Post<StudentParentDetailsModel>("ViewStudent/GetStudentParentDetails", searchAnyRequest) ?? new();
         ImagePreview = string.IsNullOrEmpty(viewchildDetails.ImagePath) ? "https://demo.schooleye.in/Images/NoPhoto.gif" : viewchildDetails.ImagePath;
         _originalSnapshot = CreateSnapshot(viewchildDetails);
+        savedStudentDob = viewchildDetails.DateOfBirth?.Date;
         string ApiUri = "occupation/AllOccupation";
         getoccupationlist = await httpService.Get<List<OccupationModal>>(ApiUri) ?? new();
         mstPassportlist = await httpService.Get<List<MstPassportTypeName>>("ClassSection/GetPassportTypeName") ?? new();
@@ -2658,6 +2682,8 @@
             }
             if (IsEdited(viewchildDetails, _originalSnapshot))
             {
+                if (!await CheckClassAge())
+                    return;
                 viewchildDetails.StudentId = StudentId;
                 viewchildDetails.CreatedBy = username;
                 viewchildDetails.GroupCode = groupcode;
@@ -2957,6 +2983,7 @@
     {
         _childFormDisabled = flag;
         _originalSnapshot = CreateSnapshot(viewchildDetails);
+        savedStudentDob = viewchildDetails.DateOfBirth?.Date;
     }
     private void parentsDisEnableform(bool flag)
     {

@@ -452,6 +452,8 @@ namespace DomainModel.Admin
         [StringLength(20)]
         public string? RegistrationNo { get; set; }
         public int EnquiryId { get; set; }
+        // only for Registration/ConfirmOnlineRegistration (online registration to confirm); 0 for a new registration
+        public long RegistrationId { get; set; }
     }
     public record RegistrationDto
     {
@@ -473,6 +475,7 @@ namespace DomainModel.Admin
         public decimal? RegistrationFee { get; set; }
         public string? PaymentMode { get; set; } = "";
         public string? FatherEMail { get; set; }
+        public string? SourceOfRegistration { get; set; }
         public int Points { get; set; } = 0;
         public int IsReservedSeat { get; set; } = 0;
     }

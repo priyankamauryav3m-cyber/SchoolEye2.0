@@ -425,7 +425,7 @@ else
     private bool OpenDetail;
     public bool IsSelected { get; set; }
     private List<BranchClassModel> classlist = new();
-    private bool IsLoading = false;
+    private bool IsLoading = true;
     private List<GenderModal> genderModallist = new();
     private List<SessionModel> sessionlist = new();
     private StudentListRequest request = new();
@@ -554,26 +554,33 @@ else
     {
         if (firstRender)
         {
-            await LoadData();
-            //sessionvalue = await _commonmethod.SetCurrentSession();
-            CurrentSession = await _commonmethod.SetCurrentSessionData();
-            foreach (var item in classlist)
+            try
             {
-                item.IsSelected = true;
+                await LoadData();
+                //sessionvalue = await _commonmethod.SetCurrentSession();
+                CurrentSession = await _commonmethod.SetCurrentSessionData();
+                foreach (var item in classlist)
+                {
+                    item.IsSelected = true;
+                }
+                await GetSectionData();
+                // from dashboard: its filter (Admission / Today / ThisWeek / ThisMonth / ThisYear), otherwise today's admissions
+                DashboardValue = EnquiryState.DashboardValue ?? "";
+                if (!string.IsNullOrWhiteSpace(DashboardValue))
+                {
+                    await SearchByStudent(DashboardValue);
+                }
+                else
+                {
+                    await SearchByStudent("Today");
+                }
+                //  await SearchByStudent();
             }
-            await GetSectionData();
-            // from dashboard: its filter (Admission / Today / ThisWeek / ThisMonth / ThisYear), otherwise today's admissions
-            DashboardValue = EnquiryState.DashboardValue ?? "";
-            if (!string.IsNullOrWhiteSpace(DashboardValue))
+            finally
             {
-                await SearchByStudent(DashboardValue);
+                IsLoading = false;
+                StateHasChanged();
             }
-            else
-            {
-                await SearchByStudent("Today");
-            }
-            //  await SearchByStudent();
-            StateHasChanged();
         }
     }
     protected IQueryable<StudentListResponse> moduleQuery
@@ -592,13 +599,11 @@ else
     }
     protected override async Task OnInitializedAsync()
     {
-        IsLoading = true;
         PermissionState.OnChange += StateHasChanged;
         currentUrl = Nav.Uri;
         StateHasChanged();
         request.StudentStatus = "-1";
         request.OrderBy = "1";
-        IsLoading = false;
     }
     private async Task PrintBonafideCertificate()
     {

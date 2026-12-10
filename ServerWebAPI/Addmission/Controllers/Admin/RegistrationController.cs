@@ -22,9 +22,11 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
     {
         private readonly IRegistrationRepository _service;
         private readonly IStringLocalizer<Resource> _localizer;
-        public RegistrationController(IRegistrationRepository service, IStringLocalizer<Resource> localizer)
+        private readonly IRegistrationAgeRule _ageRule;
+        public RegistrationController(IRegistrationRepository service, IStringLocalizer<Resource> localizer, IRegistrationAgeRule ageRule)
         {
             _service = service;
+            _ageRule = ageRule;
             _localizer = localizer;
         }
 
@@ -82,6 +84,11 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
             }
             try
             {
+                // date of birth must be as per the class age criteria of the Registration Format
+                var age = await _ageRule.CheckAsync(res.GroupCode ?? "", res.BranchCode ?? "", res.SessionId, res.ClassCode, res.DateOfBirth);
+                if (!age.Allowed)
+                    return Ok(new ApiResponse<object> { Success = false, Code = -7, Message = age.Message });
+
                 var registrationNo = await _service.AddStudentRegistration(res);
                 if (string.IsNullOrWhiteSpace(registrationNo))
                 {
@@ -109,6 +116,44 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                         Success = false,
                         Message = "An error occurred while processing registration."
                     });
+            }
+        }
+        // View Registration > Enter Registration Fee: online registration (TMP no., status 0) gets the real RegistrationNo
+        [HttpPost("ConfirmOnlineRegistration")]
+        public async Task<IActionResult> ConfirmOnlineRegistration([FromBody] RegistrationModal res)
+        {
+            var user = HttpContext.Items["User"] as DomainModel.User.UserModels;
+            if (res == null || res.RegistrationId <= 0 || res.SessionId <= 0)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = _localizer["InvalidData", "registration"] });
+            if (user == null || string.IsNullOrWhiteSpace(user.GroupCode) || string.IsNullOrWhiteSpace(user.BranchCode))
+                return Unauthorized(new ApiResponse<object> { Success = false, Message = "Please login again." });
+            if (res.RegistrationFee <= 0)
+                return BadRequest(new ApiResponse<object> { Success = false, Code = -4, Message = "Please enter the registration fee." });
+            try
+            {
+                // school and user always from the login, never from the request
+                res.GroupCode = user.GroupCode;
+                res.BranchCode = user.BranchCode;
+                res.CreatedBy = string.IsNullOrWhiteSpace(user.LoginName) ? user.Username : user.LoginName;
+
+                var age = await _ageRule.CheckAsync(res.GroupCode, res.BranchCode, res.SessionId, res.ClassCode, res.DateOfBirth);
+                if (!age.Allowed)
+                    return Ok(new ApiResponse<object> { Success = false, Code = -7, Message = age.Message });
+
+                var (result, registrationNo) = await _service.ConfirmOnlineRegistration(res);
+                return result switch
+                {
+                    1 => Ok(new ApiResponse<object> { Success = true, Code = 1, Message = _localizer["Submit"], Data = registrationNo }),
+                    -1 => NotFound(new ApiResponse<object> { Success = false, Code = -1, Message = "Registration record was not found." }),
+                    -2 => Ok(new ApiResponse<object> { Success = false, Code = -2, Message = "Registration fee is already entered for this student." }),
+                    -3 => Ok(new ApiResponse<object> { Success = false, Code = -3, Message = "Registration number could not be generated. Please check the Generation Id Configuration." }),
+                    _ => StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Code = 0, Message = "An error occurred while processing registration." })
+                };
+            }
+            catch
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    new ApiResponse<object> { Success = false, Message = "An error occurred while processing registration." });
             }
         }
         [HttpPost("registrationchildupdate")]

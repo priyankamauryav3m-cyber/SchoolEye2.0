@@ -15,6 +15,7 @@
 @inject HttpClient Http
 @inject IStringLocalizer<Resource> Localizer
 @inject SweetAlertService Alert
+@inject RegistrationAgeChecker AgeChecker
 @rendermode InteractiveServer
 <section class="@classs">
     <div class="row m-0 main-row">
@@ -44,6 +45,22 @@
                     <EditForm Model="@registration" OnValidSubmit="OnSave">
                         <DataAnnotationsValidator />
                         <div class="row p-1 form-row">
+                            @if (IsConfirmMode)
+                            {
+                                <div class="col-12 px-2 pt-2">
+                                    <div class="reg-confirm-note">
+                                        <i class="bi bi-info-circle-fill"></i>
+                                        <span>
+                                            Online registration <b>@TempRegistrationNo</b>. Check the details, enter the registration fee and submit:
+                                            the registration number will be generated and the status will become Done.
+                                        </span>
+                                    </div>
+                                </div>
+                                @if (confirmLoading)
+                                {
+                                    <div class="col-12 px-2 py-2 text-center text-muted">Loading registration details...</div>
+                                }
+                            }
                             @* <div class="col-12 col-sm-6 col-md-4 col-lg-3 px-2 ">
                                 <div class="form-box-group static-label">
                                     <InputSelect class="floating-input" placeholder=" " autocomplete="off" @bind-Value="registration.BranchCode" maxlength="10">
@@ -55,7 +72,7 @@
 
                             <div class="col-12 col-sm-6 col-md-4 col-lg-3 px-2 ">
                                 <div class="form-box-group static-label">
-                                    <InputSelect class="mandatory floating-input" placeholder=" " autocomplete="off" @bind-Value="registration.ClassCode" maxlength="10">
+                                    <InputSelect class="mandatory floating-input" placeholder=" " autocomplete="off" @bind-Value="registration.ClassCode" @bind-Value:after="CheckClassAge" maxlength="10">
                                         <option value="" selected>--Select--</option>
                                         @foreach (var cs in classlist.Where(x=>x.IsValid==true))
                                         {
@@ -147,13 +164,13 @@
                                     <label class="floating-label">EWS|Sibling</label>
                                     <div class="border-box d-flex justify-content-center align-items-center gap-3">
                                         <div class="d-flex align-items-center gap-1">
-                                            <input type="checkbox" class="form-input" @onchange='() => OnEwsChanged("Ews")' />
+                                            <input type="checkbox" class="form-input" checked="@(registration.EWS == 1)" @onchange='() => OnEwsChanged("Ews")' />
                                             <label class="form-label">
                                                 EWS
                                             </label>
                                         </div>
                                         <div class="d-flex align-items-center gap-1">
-                                            <input type="checkbox" class="form-input" @onchange='() => OnEwsChanged("Sibling")' />
+                                            <input type="checkbox" class="form-input" checked="@(registration.Sibling == 1)" @onchange='() => OnEwsChanged("Sibling")' />
                                             <label class="form-label">
                                                 Sibling
                                             </label>
@@ -336,7 +353,7 @@
                             <div class="col-12 col-sm-6 col-md-4 col-lg-3 px-2 ">
                                 <div class="form-box-group">
                                     <InputNumber class="floating-input" placeholder=" " autocomplete="off" @bind-Value="registration.RegistrationFee" oninput="if(this.value.length > 6) this.value = this.value.slice(0,6);" />
-                                    <label class="floating-label">Registration Fee</label>
+                                    <label class="floating-label">Registration Fee @if (IsConfirmMode) { <span class="required">*</span> }</label>
                                     <ValidationMessage For="@(() => registration.RegistrationFee)" />
                                 </div>
                             </div>
@@ -361,8 +378,8 @@
                             <div class="col-12 col-sm-12 col-md-12 col-lg-12 px-2 ">
                                 <div class="tab-buttons d-flex justify-content-end gap-2">
 
-                                    <button type="submit" class="ui animated button form-btn backBtn" tabindex="0">
-                                        <div class="visible content">Save</div>
+                                    <button type="submit" class="ui animated button form-btn backBtn" tabindex="0" disabled="@(confirmLoading || confirmBusy)">
+                                        <div class="visible content">@(IsConfirmMode ? "Submit" : "Save")</div>
                                         <div class="hidden content">
                                             <i class="fa fa fa-save"></i>
                                         </div>
@@ -381,7 +398,32 @@
 </section>
 
 <CustomAlert @ref="customAlert" Title="Alert" />
+<style>
+    .reg-confirm-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: #eef6ff;
+        border: 1px solid #b6d4fe;
+        color: #1e3a5f;
+        font-size: 13px;
+    }
+
+        .reg-confirm-note i {
+            color: #0d6efd;
+            margin-top: 2px;
+        }
+</style>
 @code{
+    // View Registration > Enter Registration Fee: online (temporary TMP) registration to confirm
+    [Parameter] public long ConfirmRegistrationId { get; set; }
+    [Parameter] public long ConfirmSessionId { get; set; }
+    [Parameter] public string? TempRegistrationNo { get; set; }
+    private bool IsConfirmMode => ConfirmRegistrationId > 0;
+    private bool confirmLoading;
+    private bool confirmBusy;
     private List<SessionModel> sessionlist = new();
     [Parameter]
     public string? classs { get; set; } = "main-container";
@@ -427,9 +469,12 @@
         if (firstRender)
         {
             SetIncomingData();
+            confirmLoading = IsConfirmMode;
             CurrentSession = await _commonmethod.SetCurrentSessionData();
             StateHasChanged();
             await LoadData();
+            if (IsConfirmMode)
+                await LoadOnlineRegistration();
             //CurrentSession = await _commonmethod.SetCurrentSession();
             //registration.SessionId = CurrentSession;
             StateHasChanged();
@@ -468,13 +513,14 @@
     {
         if (value != null)
         {
+            // tick / untick
             if (value == "Ews")
             {
-                registration.EWS = 1;
+                registration.EWS = registration.EWS == 1 ? 0 : 1;
             }
             else if (value == "Sibling")
             {
-                registration.Sibling = 1;
+                registration.Sibling = registration.Sibling == 1 ? 0 : 1;
             }
         }
         else
@@ -517,6 +563,7 @@
                 }
                 var dateOfBirth = Convert.ToDateTime(registration.DateOfBirth);
                 datecalulate = _commonmethod.CalculateAge(dateOfBirth);
+                await CheckClassAge();
             }
             else
             {
@@ -566,11 +613,42 @@
 
     }
 
+    // DOB must be as per the Min / Max age of the selected class (Registration Format > Map Class)
+    private async Task<bool> CheckClassAge()
+    {
+        var ageError = await AgeChecker.GetErrorAsync(IsConfirmMode ? ConfirmSessionId : CurrentSession, registration.ClassCode, registration.DateOfBirth);
+        if (ageError == null)
+            return true;
+        await customAlert.ShowCustomAlert(ageError, false);
+        return false;
+    }
+
+    // on save: age outside the criteria blocks; no criteria set for the class only alerts, then the registration is saved
+    private async Task<bool> CheckClassAgeOnSave()
+    {
+        var (ageError, ageWarning) = await AgeChecker.CheckForSaveAsync(IsConfirmMode ? ConfirmSessionId : CurrentSession, registration.ClassCode, registration.DateOfBirth);
+        if (ageError != null)
+        {
+            await customAlert.ShowCustomAlert(ageError, false);
+            return false;
+        }
+        if (ageWarning != null)
+            return await customAlert.ShowConfirmationAlert(ageWarning + " It will be saved without the age check. Do you want to continue?");
+        return true;
+    }
+
     private async Task OnSave()
     {
 
         try
         {
+            if (!await CheckClassAgeOnSave())
+                return;
+            if (IsConfirmMode)
+            {
+                await ConfirmOnlineRegistration();
+                return;
+            }
             if (OnClose.HasDelegate)
                 await OnClose.InvokeAsync();
             var submit = await Alert.ShowConfirm("Do you want to submit registration?");
@@ -632,6 +710,13 @@
                     await OnClose.InvokeAsync();
 
             }
+            else if (apiResponse.Code == -7)
+            {
+                // age not as per the class criteria (checked again by the API)
+                await customAlert.ShowCustomAlert(apiResponse.Message ?? "Age is not as per the class criteria.", false);
+                if (OnOpen.HasDelegate)
+                    await OnOpen.InvokeAsync();
+            }
             else
             {
                 await Alert.ShowCustomAlert(@Localizer["Admin"]);
@@ -646,12 +731,157 @@
         }
         finally
         {
-           if (SubmitSearch.HasDelegate)
+           if (!IsConfirmMode && SubmitSearch.HasDelegate)
                 await SubmitSearch.InvokeAsync();
             StateHasChanged();
         }
 
 
+    }
+
+    // fill the form with the saved online registration (child, parents, current address)
+    private async Task LoadOnlineRegistration()
+    {
+        confirmLoading = true;
+        try
+        {
+            var query = $"?groupCode={Uri.EscapeDataString(groupcode ?? "")}&branchCode={Uri.EscapeDataString(branchcode ?? "")}&sessionId={ConfirmSessionId}&registrationId={ConfirmRegistrationId}";
+            var child = await httpService.Get<ChildDetails>("Registration/get-registration-child" + query);
+            if (child != null)
+            {
+                registration.FirstName = child.ChildFirstName;
+                registration.MiddleName = child.ChildMiddleName;
+                registration.LastName = child.ChildLastName;
+                registration.Gender = child.Gender;
+                registration.DateOfBirth = child.DateOfBirth;
+                registration.ClassCode = child.ClassCode;
+                registration.CBSERollNo = child.CBSERollNo;
+            }
+            var parents = await httpService.Get<ParentsDetails>("Registration/get-registration-childParent" + query);
+            if (parents != null)
+            {
+                registration.FatherTitle = string.IsNullOrWhiteSpace(parents.FatherTitle) ? "Mr" : parents.FatherTitle;
+                registration.FatherName = parents.FatherName;
+                registration.FatherContactNo = parents.FatherContactNo;
+                registration.FatherEmailId = parents.FatherEMail;
+                registration.MotherTitle = string.IsNullOrWhiteSpace(parents.MotherTitle) ? "Mrs" : parents.MotherTitle;
+                registration.MotherName = parents.MotherName;
+                registration.MotherContactNo = parents.MotherContactNo;
+                registration.MotherEmailId = parents.MotherEMail;
+                registration.SMSMobileNo = parents.SMSMobileNo;
+            }
+            try
+            {
+                var address = await httpService.Get<ApiResponse<AddressDetails>>("Registration/get-registration-AddressInformation" + query + "&AddressType=C");
+                if (address?.Success == true && address.Data != null)
+                {
+                    registration.AddressLine1 = address.Data.Line1;
+                    registration.AddressLine2 = address.Data.Line2;
+                    registration.Pincode = address.Data.PinCode;
+                    registration.ContactNo = address.Data.ContactNo;
+                }
+            }
+            catch (Exception)
+            {
+                // no address saved online: the fields stay empty
+            }
+            registration.SessionId = ConfirmSessionId;
+            registration.RegistrationId = ConfirmRegistrationId;
+            registration.RegistrationFee = 500;
+            if (registration.PaymentMode == null || registration.PaymentMode.Trim() == "")
+                registration.PaymentMode = "Cash";
+            if (registration.DateOfBirth.HasValue)
+                datecalulate = _commonmethod.CalculateAge(registration.DateOfBirth.Value);
+        }
+        catch (Exception)
+        {
+            await customAlert.ShowCustomAlert("Unable to load the registration details right now. Please try again.", false);
+        }
+        finally
+        {
+            confirmLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // fee entered -> real registration number, status Done (API Registration/ConfirmOnlineRegistration)
+    private async Task ConfirmOnlineRegistration()
+    {
+        if (confirmBusy)
+            return;
+        if (registration.RegistrationFee <= 0)
+        {
+            await customAlert.ShowCustomAlert("Please enter the registration fee.", false);
+            return;
+        }
+        confirmBusy = true;
+        // the popup is only hidden (not closed), so the alerts show above it and the entered details stay
+        if (OnClose.HasDelegate)
+            await OnClose.InvokeAsync();
+        var done = false;
+        try
+        {
+            var submit = await Alert.ShowConfirm($"Do you want to submit the registration fee of {registration.RegistrationFee:0.00} for {TempRegistrationNo}?");
+            if (!submit)
+                return;
+            registration.GroupCode = groupcode;
+            registration.BranchCode = branchcode;
+            registration.CreatedBy = username;
+            registration.StreamCode = "-1";
+            registration.SessionId = ConfirmSessionId;
+            registration.RegistrationId = ConfirmRegistrationId;
+            var apiResponse = await httpService.Post<ApiResponse<object>>("Registration/ConfirmOnlineRegistration", registration);
+            if (apiResponse?.Success == true && apiResponse.Code == 1)
+            {
+                done = true;
+                var regNo = apiResponse.Data?.ToString();
+                bool isYes = await Alert.ShowRegistrationSuccess($"{@Localizer["RegSave"]}<br/>" + $"<b>Registration No:</b> {regNo} <br/>" + $"Do you want to print receipt?");
+                if (isYes && !string.IsNullOrWhiteSpace(regNo))
+                {
+                    var printSearch = new RegistrationSearchDto
+                    {
+                        GroupCode = groupcode,
+                        BranchCode = branchcode,
+                        SessionId = ConfirmSessionId,
+                        RegistrationNo = regNo,
+                        DateFrom = null,
+                        DateTo = null
+                    };
+                    var found = await httpService.Post<ApiResponse<List<RegistrationDto>>>("registration/SearchRegistration", printSearch);
+                    selectedRow = found?.Data?.FirstOrDefault();
+                    if (selectedRow != null)
+                        await PrintRec();
+                }
+            }
+            else if (apiResponse?.Code == -2)
+            {
+                // someone else already entered the fee: close and refresh the list
+                done = true;
+                await Alert.ShowWarning(apiResponse.Message ?? "Registration fee is already entered for this student.");
+            }
+            else
+            {
+                await Alert.ShowCustomAlert(apiResponse?.Message ?? @Localizer["Admin"]);
+            }
+        }
+        catch (Exception ex)
+        {
+            await Alert.ShowError(ex.Message);
+        }
+        finally
+        {
+            confirmBusy = false;
+            if (done)
+            {
+                if (SubmitSearch.HasDelegate)
+                    await SubmitSearch.InvokeAsync();
+            }
+            else if (OnOpen.HasDelegate)
+            {
+                await OnOpen.InvokeAsync();
+            }
+            StateHasChanged();
+        }
     }
     private async Task ClosePopup()
     {

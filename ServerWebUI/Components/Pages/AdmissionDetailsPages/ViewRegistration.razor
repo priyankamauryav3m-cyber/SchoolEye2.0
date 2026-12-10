@@ -48,11 +48,6 @@
                         </InputSelect>
                     </div>
                     <div class="form-box">
-                        <InputSelect class="form-input" @bind-Value="searchModel.BranchCode" name="gender" id="gender">
-                            <option value="01">V3M International School</option>
-                        </InputSelect>
-                    </div>
-                    <div class="form-box">
                         <InputSelect class="form-input"  @bind-Value="searchModel.ClassCode">
                             <option Value="All">All Class</option>
                             @foreach (var cs in classlist.Where(x => x.IsValid == true))
@@ -78,7 +73,15 @@
                             </div>
                         </button>
                     </div>
-                
+                    <div class="form-box">
+                        <button type="button" class="ui fade op-1 animated button form-btn" @onclick="CopyRegistrationLink" title="Copy the online registration form link" disabled="@linkBusy">
+                            <div class="visible content">Registration Link</div>
+                            <div class="hidden content">
+                                <i class="bi bi-link-45deg"></i>
+                            </div>
+                        </button>
+                    </div>
+
             </PageHeading>
         </div>
 
@@ -87,138 +90,91 @@
                 <div class="card-body table-card p-0">
                     <div class="quick-main">
                         <div class="grid-box-with-btn">
-                        <QuickGrid Items="@moduleQuery"
-                           Pagination="@pagination"
-                           Class="table"
-                           RowClass="@MessageRowClass">
-
-                    <TemplateColumn Title="" Align="Align.Center">
-                        <HeaderTemplate>
-                            <div class="d-flex align-items-center justify-content-center">
-                                <input type="checkbox"
-                                       @bind="IsAllSelected"
-                                       @bind:after="ToggleAll"
-                                       @onclick:stopPropagation="true" />
-                            </div>
-                        </HeaderTemplate>
-                        <ChildContent>
-                            <div class="d-flex align-items-center justify-content-center">
-                                <input type="checkbox"
-                                       @bind="context.IsSelected"
-                                       @onclick:stopPropagation="true" />
-                            </div>
-                        </ChildContent>
-                    </TemplateColumn>
-
-                    <TemplateColumn Title="Reg No."
-                                    Sortable="true"
-                                    SortBy="GridSort<RegistrationDto>.ByAscending(x => x.RegistrationNo)">
-                        <ChildContent>
-                            <a href="javascript:void(0)"
-                               class="text-primary fw-semibold text-decoration-underline"
-                               title="Enter Details"
-                               @onclick='() => SaveStudentDetails(context, "Enter")'
-                               @onclick:stopPropagation="true">
-                                @(string.IsNullOrWhiteSpace(context.RegistrationNo) ? " " : context.RegistrationNo)
-                            </a>
-
-                            @if (messageSentIds.Contains(context.RegistrationId))
-                            {
-                                <i class="bi bi-chat-dots-fill vr-msg-icon" title="Message sent"></i>
-                            }
-                        </ChildContent>
-                    </TemplateColumn>
-
-                    <PropertyColumn Sortable="true"
-                                    Property="@(x => x.StudentName ?? " ")"
-                                    Title="Student Name">
-                        <ColumnOptions>
-                            <div class="search-box">
-                                <input type="search"
-                                       @bind="nameFilter"
-                                       @bind:event="oninput"
-                                       placeholder="Student name..." />
-                            </div>
-                        </ColumnOptions>
-                    </PropertyColumn>
-
-                    <TemplateColumn Title="Father Name"
-                                    Sortable="true"
-                                    Align="Align.Left">
-                        <ChildContent>
-                            @(string.IsNullOrWhiteSpace(context.FatherName) ? " " : context.FatherName)
-                        </ChildContent>
-                        <ColumnOptions>
-                            <div class="search-box">
-                                <input type="search"
-                                       @bind="nameFilter"
-                                       @bind:event="oninput"
-                                       placeholder="Father name..." />
-                            </div>
-                        </ColumnOptions>
-                    </TemplateColumn>
-
-                    <TemplateColumn Title="Contact No." Align="Align.Center">
-                        <ChildContent>
-                            @(string.IsNullOrWhiteSpace(context.FatherContactNo)
-                                ? " "
-                                : (PiiMask.Mobile(context.FatherContactNo) ?? " "))
-                        </ChildContent>
-                    </TemplateColumn>
-
-                    <PropertyColumn Property="@(x => x.Gender ?? " ")"
-                                    Sortable="true"
-                                    Title="Gender" Align="Align.Left" />
-
-                    <TemplateColumn Title="DOB"
-                                    Align="Align.Center"
-                                    Sortable="true" >
-                        @(PiiMask.Dob(context.DateOfBirth) ?? " ")
-                    </TemplateColumn>
-
-                    <TemplateColumn Title="Applied Date" Sortable="true" Align="Align.Center">
-                        @(string.IsNullOrWhiteSpace(context.AppliedDate) ? " " : context.AppliedDate)
-                    </TemplateColumn>
-
-                    <PropertyColumn Property="@(x => x.ClassName ?? " ")"
-                                    Sortable="true"
-                                    Title="Applied Class" Align="Align.Center" />
-
-                    <TemplateColumn Title="Fee" Align="Align.Center">
-                        @(context.RegistrationFee?.ToString("0.00") ?? " ")
-                    </TemplateColumn>
-
-                    <TemplateColumn Title="Mode"
-                                    Sortable="true"
-                                    Align="Align.Left">
-                        @(string.IsNullOrWhiteSpace(context.PaymentMode) ? " " : context.PaymentMode)
-                    </TemplateColumn>
-
-                    <TemplateColumn Class="status-col"
-                                    Title="Status"
-                                    Align="Align.Center">
-                        <ChildContent>
-                            <span class="@GetStatusClass(context.ApplicationStatus == "1")">
-                                @(string.IsNullOrWhiteSpace(context.ApplicationStatus)
-                                    ? " "
-                                    : context.ApplicationStatus == "1" ? "Done" : "Pending")
-                            </span>
-                        </ChildContent>
-                    </TemplateColumn>
-
-                    <TemplateColumn Class="status-con"
-                                    Title="EWS"
-                                    Align="Align.Center">
-                        <ChildContent>
-                            <span class="@GetStatusClass(context.IsReservedSeat == 1)">
-                                @(context.IsReservedSeat == null
-                                    ? " "
-                                    : context.IsReservedSeat == 1 ? "Applied" : "Not Applied")
-                            </span>
-                        </ChildContent>
-                    </TemplateColumn>
-
-                </QuickGrid>
+                       <QuickGrid Items="@moduleQuery" Pagination="@pagination" Class="table text-nowrap" RowClass="@MessageRowClass">
+                            <TemplateColumn Title="" Align="Align.Center">
+                                <HeaderTemplate>
+                                    <div class="d-flex align-items-center justify-content-center">
+                                        <input type="checkbox" @bind="IsAllSelected" @bind:after="ToggleAll" @onclick:stopPropagation="true" />
+                                    </div>
+                                </HeaderTemplate>
+                                <ChildContent>
+                                    <div class="d-flex align-items-center justify-content-center">
+                                        <input type="checkbox" @bind="context.IsSelected" @onclick:stopPropagation="true" />
+                                    </div>
+                                </ChildContent>
+                            </TemplateColumn>
+                            <TemplateColumn Title="Reg No." Sortable="true" SortBy="GridSort<RegistrationDto>.ByAscending(x => x.RegistrationNo)">
+                                <ChildContent>
+                                    <a href="javascript:void(0)" class="text-primary fw-semibold text-decoration-underline" title="@(IsTempRegistration(context) ? "Enter Registration Fee" : "Enter Details")" @onclick="() => OnRegNoClick(context)" @onclick:stopPropagation="true">
+                                        @(string.IsNullOrWhiteSpace(context.RegistrationNo) ? " " : context.RegistrationNo)
+                                    </a>
+                                    @if (messageSentIds.Contains(context.RegistrationId))
+                                    {
+                                        <i class="bi bi-chat-dots-fill vr-msg-icon" title="Message sent"></i>
+                                    }
+                                </ChildContent>
+                            </TemplateColumn>
+                            <PropertyColumn Property="@(x => x.StudentName ?? " ")" Title="Student Name" Sortable="true">
+                                <ColumnOptions>
+                                    <div class="search-box">
+                                        <input type="search" @bind="nameFilter" @bind:event="oninput" placeholder="Student name..." />
+                                    </div>
+                                </ColumnOptions>
+                            </PropertyColumn>
+                            <TemplateColumn Title="Father Name" Sortable="true" Align="Align.Left">
+                                <ChildContent>
+                                    @(string.IsNullOrWhiteSpace(context.FatherName) ? " " : context.FatherName)
+                                </ChildContent>
+                                <ColumnOptions>
+                                    <div class="search-box">
+                                        <input type="search" @bind="nameFilter" @bind:event="oninput" placeholder="Father name..." />
+                                    </div>
+                                </ColumnOptions>
+                            </TemplateColumn>
+                            <TemplateColumn Title="Contact No." Class="text-center" Align="Align.Center">
+                                @(string.IsNullOrWhiteSpace(context.FatherContactNo) ? " " : (PiiMask.Mobile(context.FatherContactNo) ?? " "))
+                            </TemplateColumn>
+                            <PropertyColumn Property="@(x => x.Gender ?? " ")" Title="Gender" Class="text-center" Align="Align.Center" Sortable="true" />
+                            <TemplateColumn Title="DOB" Class="text-center" Align="Align.Center" Sortable="true">
+                                @(PiiMask.Dob(context.DateOfBirth) ?? " ")
+                            </TemplateColumn>
+                            <TemplateColumn Title="Applied Date" Class="text-center" Align="Align.Center" Sortable="true">
+                                @(string.IsNullOrWhiteSpace(context.AppliedDate) ? " " : context.AppliedDate)
+                            </TemplateColumn>
+                            <PropertyColumn Property="@(x => x.ClassName ?? " ")" Title="Applied Class" Class="text-center" Align="Align.Center" Sortable="true" />
+                            <TemplateColumn Title="Fee" Class="text-end" Align="Align.Center">
+                                @(context.RegistrationFee?.ToString("C2", new System.Globalization.CultureInfo("en-IN")) ?? " ")
+                            </TemplateColumn>
+                            <TemplateColumn Title="Mode" Class="text-center" Align="Align.Center" Sortable="true">
+                                @(string.IsNullOrWhiteSpace(context.PaymentMode) ? " " : context.PaymentMode)
+                            </TemplateColumn>
+                            <TemplateColumn Title="Status" Class="status-col" Align="Align.Center">
+                                <ChildContent>
+                                    <span class="@GetStatusClass(context.ApplicationStatus == "1")">
+                                        @(string.IsNullOrWhiteSpace(context.ApplicationStatus) ? " " : context.ApplicationStatus == "1" ? "Done" : "Pending")
+                                    </span>
+                                </ChildContent>
+                            </TemplateColumn>
+                            <TemplateColumn Title="Source Of Reg" Class="text-center" Align="Align.Center" Sortable="true">
+                                <ChildContent>
+                                    @if (!string.IsNullOrWhiteSpace(context.SourceOfRegistration))
+                                    {
+                                        <span class="badge rounded-pill @(context.SourceOfRegistration == "Offline" ? "bg-primary" : context.SourceOfRegistration == "Online" ? "bg-success" : context.SourceOfRegistration == "Enquiry" ? "bg-warning text-dark" : "bg-secondary")">@context.SourceOfRegistration</span>
+                                    }
+                                    else
+                                    {
+                                        <span> </span>
+                                    }
+                                </ChildContent>
+                            </TemplateColumn>
+                            <TemplateColumn Title="EWS" Class="status-con" Align="Align.Center">
+                                <ChildContent>
+                                    <span class="@GetStatusClass(context.IsReservedSeat == 1)">
+                                        @(context.IsReservedSeat == null ? " " : context.IsReservedSeat == 1 ? "Applied" : "Not Applied")
+                                    </span>
+                                </ChildContent>
+                            </TemplateColumn>
+                        </QuickGrid>
                         </div>
                         <div class="footer-pagination">
                             <div class="d-flex align-items-center">
@@ -243,35 +199,26 @@
                     <div class="form-box">
                     </div>
                     <div class="form-box">
+                        <button class="table-btn" @onclick="OpenRegistrationFee" title="Online registration (temporary no.): enter the fee to get the registration number">
+                            Enter Registration Fee
+                        </button>
+                    </div>
+                    <div class="form-box">
                         <button class="table-btn" @onclick='() => SaveStudentDetails(registrationDto,"EnterDetails")'>
                             Enter Details
                         </button>
                     </div>
-                    @* <AdmitChildButton AdmitClicked="OnSaveAdmitStudent" Print="PrintRec" /> *@
                     <AdmitChildButton CurrentUrl="@currentUrl" ButtonText="Print Rec."   Print="PrintRec" />
                     <AdmitChildButton CurrentUrl="@currentUrl" ButtonText="Admit Child" AdmitClicked="OnSaveAdmitStudent" />
                     <AdmitChildButton CurrentUrl="@currentUrl" ButtonText="Print List" Print="OnPrintClick" />
 
-                    @* <div class="form-box">
-                        <button class="table-btn" @onclick="OnPrintClick">
-                            Print List
-                        </button>
-                    </div> *@
-                    @* <div class="form-box">
-                        <button class="table-btn" @onclick="OnPrintMiniDetails">
-                            Mini Detail Fee Pending
-                        </button>
-                    </div> *@
+               
                     <div class="form-box">
                         <button class="table-btn" @onclick="OpenSMSPopup">
                             Send Message
                         </button>
                     </div>
-                    @* <div class="form-box">
-                        <button class="table-btn">
-                            Cancel
-                        </button>
-                    </div> *@
+                 
                 </div>
             </div>
         </div>
@@ -302,6 +249,29 @@
 <SendMessage ShowPopup="@showSMS" Students="@smsStudents" OnClose="@CloseModal" OnSent="@OnMessageSent" />
 <StudentDetails IsVisible="@showModal" OnSearch="SearchByRegistration" RegId="@regId" SessionId="@session" CurrectUrl="@currentUrl" OnClose="@CloseModal" />
 <AdmitChild IsVisible="@showstudent" OnSearch="SearchByRegistration" SessionId="@session" RegId="@regId" OnClose="@CloseModal" />
+@if (showRegFeePopup && feeRow != null)
+{
+    @* only hidden (not removed) while an alert shows, so the entered details stay *@
+    <div class="custom-modal row m-0 align-items-center" style="@(regFeePopupHidden ? "display:none" : "")">
+        <div class="col-sm-12 col-md-12">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">Registration - @feeRow.RegistrationNo</h5>
+                    <button data-access="Close" type="button" @onclick="CloseRegistrationFee" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <RegistrationForm @key="feeRow.RegistrationId" classs=""
+                                      ConfirmRegistrationId="@feeRow.RegistrationId"
+                                      ConfirmSessionId="@feeRow.SessionId"
+                                      TempRegistrationNo="@feeRow.RegistrationNo"
+                                      OnClose="@(() => SetRegFeePopupHidden(true))"
+                                      OnOpen="@(() => SetRegFeePopupHidden(false))"
+                                      SubmitSearch="@OnRegistrationFeeDone"></RegistrationForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
 @if (ShowPopup)
 {
     <div class="custom-modal row m-0">
@@ -404,14 +374,14 @@
                                         </div>
 
                                         <div class="d-flex align-items-center gap-1">
-                                            <InputRadio Value="@("2")" />
+                                            <InputRadio Value="@("1")" />
                                             <label class="form-label">
                                                 Offline
                                             </label>
                                         </div>
 
                                         <div class="d-flex align-items-center gap-1">
-                                            <InputRadio Value="@("1")" />
+                                            <InputRadio Value="@("0")" />
                                             <label class="form-label">
                                                 Online
                                             </label>
@@ -509,6 +479,34 @@ else
     private ParentsDetails parentsDetails = new();
     private string? branchcode;
     private string? groupcode;
+    private bool linkBusy;
+
+    // public Online Registration Form link of this school (share with the parents)
+    private async Task CopyRegistrationLink()
+    {
+        if (linkBusy) return;
+        linkBusy = true;
+        try
+        {
+            var response = await httpService.Post<ApiResponse<DomainModel.Admin.OnlineRegistrationLinkResult>>("OnlineRegistrationForm/GetLink",
+                new DomainModel.Admin.OnlineRegistrationLinkRequest { GroupCode = groupcode, BranchCode = branchcode });
+            if (response == null || !response.Success || string.IsNullOrWhiteSpace(response.Data?.Link))
+            {
+                await Alert.ShowCustomAlert(response?.Message ?? "Unable to create the registration link right now.");
+                return;
+            }
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", response.Data.Link);
+            await Alert.ShowSuccess("Registration link copied. Share it with the parents.");
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to copy the registration link right now. Please try again.");
+        }
+        finally
+        {
+            linkBusy = false;
+        }
+    }
     private string sessionvalue;
     private long CurrentSession;
     private string DashboardValue = "";
@@ -613,10 +611,8 @@ else
             CurrentSession = await _commonmethod.SetCurrentSessionData();
             await LoadData();
             DashboardValue = EnquiryState.DashboardValue;
-            if (!string.IsNullOrWhiteSpace(DashboardValue))
-            {
-                await SearchByRegistration();
-            }
+            // page opened: today's registrations (Date From / Date To default to today), or the dashboard's range
+            await SearchByRegistration();
             StateHasChanged();
         }
     }
@@ -814,7 +810,7 @@ else
     }
     private async Task SearchByRegistration()
     {
-        if (RegMode == "1" || RegMode == "2")
+        if (RegMode == "0" || RegMode == "1")
         {
             searchModel.StatusSrc = RegMode;
         }
@@ -948,6 +944,68 @@ else
 
 
     }
+    // ---- Enter Registration Fee: online registration (temporary no., ApplicationStatus 0) ----
+    private bool showRegFeePopup;
+    private bool regFeePopupHidden;
+    private RegistrationDto? feeRow;
+
+    private static bool IsTempRegistration(RegistrationDto row) => (row.ApplicationStatus ?? "").Trim() == "0";
+
+    // Reg No. click: temporary (online) registration -> registration popup, otherwise the student details
+    private async Task OnRegNoClick(RegistrationDto row)
+    {
+        if (IsTempRegistration(row))
+        {
+            OpenRegistrationFeePopup(row);
+            return;
+        }
+        await SaveStudentDetails(row, "Enter");
+    }
+
+    private async Task OpenRegistrationFee()
+    {
+        var data = moduleQuery.Where(x => x.IsSelected).ToList();
+        if (data.Count != 1)
+        {
+            await JS.InvokeVoidAsync("showSelectRecordAlert");
+            return;
+        }
+        if (!IsTempRegistration(data[0]))
+        {
+            await Alert.ShowWarning("Registration fee is already entered for this student. Select an online registration with Pending status.");
+            return;
+        }
+        OpenRegistrationFeePopup(data[0]);
+    }
+
+    private void OpenRegistrationFeePopup(RegistrationDto row)
+    {
+        feeRow = row;
+        regFeePopupHidden = false;
+        showRegFeePopup = true;
+        StateHasChanged();
+    }
+
+    private void SetRegFeePopupHidden(bool hidden)
+    {
+        regFeePopupHidden = hidden;
+        StateHasChanged();
+    }
+
+    private void CloseRegistrationFee()
+    {
+        showRegFeePopup = false;
+        regFeePopupHidden = false;
+        feeRow = null;
+        StateHasChanged();
+    }
+
+    private async Task OnRegistrationFeeDone()
+    {
+        CloseRegistrationFee();
+        await SearchByRegistration();
+    }
+
     // same status label as the master pages (green / red text)
     private string GetStatusClass(bool isActive) => isActive ? "activeClr" : "inactiveClr";
 

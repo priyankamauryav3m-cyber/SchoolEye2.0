@@ -12,6 +12,8 @@ namespace ApplicationInterface.SuperAdmin
     {
 
         public Task<string> AddStudentRegistration(RegistrationModal res);
+        // online (temporary TMP) registration: fee entered -> real RegistrationNo, ApplicationStatus 1 (ADM_UspConfirmOnlineRegistration)
+        public Task<(int Result, string? RegistrationNo)> ConfirmOnlineRegistration(RegistrationModal res);
         public Task<IEnumerable<RegistrationDto>> SearchAsync(RegistrationSearchDto search);
         // registrations of the session that were sent a message (Usp_GetMessageSentRegistrationIds)
         public Task<IEnumerable<long>> GetMessageSentRegistrationIds(string groupCode, string branchCode, long sessionId);

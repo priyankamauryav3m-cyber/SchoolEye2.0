@@ -13,6 +13,7 @@
 @inject HttpClient Http
 @inject IStringLocalizer<Resource> Localizer
 @inject SweetAlertService Alert
+@inject RegistrationAgeChecker AgeChecker
 @rendermode InteractiveServer
 
 @if (IsVisible)
@@ -140,7 +141,7 @@
                                                 </div>
                                                 <div class="col-12 col-sm-6 col-md-4 col-lg-3 px-1">
                                                     <div class="form-box-group static-label @(_childFormDisabled == true ? "disabled" : "")">
-                                                        <InputSelect class="floating-input" placeholder=" " @bind-Value="childDetails.ClassCode">
+                                                        <InputSelect class="floating-input" placeholder=" " @bind-Value="childDetails.ClassCode" @bind-Value:after="CheckClassAge">
                                                         <option value="0">--Select--</option>
                                                         @if (classlist != null)
                                                         {
@@ -1979,6 +1980,8 @@
 
 @code {
     private string _originalSnapshot = "";
+    private string? savedChildClass;
+    private DateTime? savedChildDob;
     private string _originalparents = "";
     private string _originaloints = "";
     private string _originaladdress = "";
@@ -2133,6 +2136,8 @@
     protected override void OnInitialized()
     {
         _originalSnapshot = CreateSnapshot(childDetails);
+        savedChildClass = childDetails.ClassCode;
+        savedChildDob = childDetails.DateOfBirth?.Date;
         UrlData = CurrectUrl;
 
 
@@ -2184,6 +2189,7 @@
                 var dateOfBirth = Convert.ToDateTime(childDetails.DateOfBirth);
                 //datecalulate = _commonmethod.CalculateAge(dateOfBirth);
                 datecalulate = _commonmethod.CalculateAge(dateOfBirth, AsOnDate);
+                await CheckClassAge();
             }
             else
             {
@@ -2389,6 +2395,8 @@
 
         childDetails = await httpService.Get<ChildDetails>(url) ?? new();
         _originalSnapshot = CreateSnapshot(childDetails);
+        savedChildClass = childDetails.ClassCode;
+        savedChildDob = childDetails.DateOfBirth?.Date;
         string ApiUri = "occupation/AllOccupation";
         getoccupationlist = await httpService.Get<List<OccupationModal>>(ApiUri) ?? new();
         mstPassportlist = await httpService.Get<List<MstPassportTypeName>>("ClassSection/GetPassportTypeName") ?? new();
@@ -2402,12 +2410,31 @@
         countrylist = await httpService.Get<List<CountryModel>>("Country/GetCountry") ?? new();
         religionlist = await httpService.Get<List<ReligionMaster>>("Religion/AllReligion") ?? new();
     }
+    // class or DOB changed since the child details were loaded / saved
+    private bool ChildAgeChanged =>
+        savedChildClass != childDetails.ClassCode || savedChildDob != childDetails.DateOfBirth?.Date;
+
+    // DOB must be as per the Min / Max age of the selected class (Registration Format > Map Class);
+    // checked only when the class or DOB is changed, so an old record opens without an alert
+    private async Task<bool> CheckClassAge()
+    {
+        if (!ChildAgeChanged)
+            return true;
+        var ageError = await AgeChecker.GetErrorAsync(SessionId, childDetails.ClassCode, childDetails.DateOfBirth);
+        if (ageError == null)
+            return true;
+        await customAlert.ShowCustomAlert(ageError, false);
+        return false;
+    }
+
     private async Task Childsdetails()
     {
         try
         {
             if (IsEdited(childDetails, _originalSnapshot))
             {
+                if (!await CheckClassAge())
+                    return;
                 childDetails.RegistrationId = RegId;
                 childDetails.CreatedBy = username;
                 childDetails.GroupCode = groupcode;
@@ -2751,6 +2778,8 @@
     {
         _childFormDisabled = flag; //_childFormDisabled == true ? false : true;
         _originalSnapshot = CreateSnapshot(childDetails);
+        savedChildClass = childDetails.ClassCode;
+        savedChildDob = childDetails.DateOfBirth?.Date;
     }
     private void parentsDisEnableform(bool flag)
     {

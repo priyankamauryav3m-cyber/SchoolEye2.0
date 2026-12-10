@@ -133,6 +133,52 @@ namespace Infrastructure.SuperAdmin
                 throw;
             }
         }
+        public async Task<(int Result, string? RegistrationNo)> ConfirmOnlineRegistration(RegistrationModal res)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                var param = new DynamicParameters();
+                param.Add("@GroupCode", res.GroupCode);
+                param.Add("@BranchCode", res.BranchCode);
+                param.Add("@SessionId", res.SessionId);
+                param.Add("@RegistrationId", res.RegistrationId);
+                param.Add("@FirstName", res.FirstName);
+                param.Add("@MiddleName", res.MiddleName ?? "");
+                param.Add("@LastName", res.LastName ?? "");
+                param.Add("@Gender", res.Gender);
+                param.Add("@DateOfBirth", res.DateOfBirth);
+                param.Add("@ClassCode", res.ClassCode);
+                param.Add("@MotherTitle", res.MotherTitle ?? "");
+                param.Add("@MotherName", res.MotherName ?? "");
+                param.Add("@MotherContactNo", res.MotherContactNo ?? "");
+                param.Add("@MotherEmailId", res.MotherEmailId ?? "");
+                param.Add("@FatherTitle", res.FatherTitle ?? "");
+                param.Add("@FatherName", res.FatherName ?? "");
+                param.Add("@FatherContactNo", res.FatherContactNo ?? "");
+                param.Add("@FatherEmailId", res.FatherEmailId ?? "");
+                param.Add("@SMSMobileNo", res.SMSMobileNo ?? "");
+                param.Add("@AddressLine1", res.AddressLine1 ?? "");
+                param.Add("@AddressLine2", res.AddressLine2 ?? "");
+                param.Add("@Pincode", res.Pincode ?? "");
+                param.Add("@ContactNo", res.ContactNo ?? "");
+                param.Add("@EWS", res.EWS);
+                param.Add("@Sibling", res.Sibling);
+                param.Add("@RegistrationFee", res.RegistrationFee);
+                param.Add("@PaymentMode", res.PaymentMode ?? "");
+                param.Add("@Remarks", res.Remarks ?? "");
+                param.Add("@CBSERollNo", res.CBSERollNo ?? "");
+                param.Add("@CreatedBy", res.CreatedBy);
+                param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
+                param.Add("@RegistrationNo", dbType: DbType.String, size: 20, direction: ParameterDirection.Output);
+                await con.ExecuteAsync("ADM_UspConfirmOnlineRegistration", param, commandType: CommandType.StoredProcedure);
+                return (param.Get<int?>("@Result") ?? 0, param.Get<string?>("@RegistrationNo"));
+            }
+            catch (Exception)
+            {
+                throw;
+            }
+        }
         public async Task<ParentsDetails?> GetRegistrationParentsChildById(string groupCode, string branchCode, long sessionId, long registrationId)
         {
             try
@@ -931,7 +977,7 @@ namespace Infrastructure.SuperAdmin
                 param.Add("@StartDate", commonDomainLarge.StartDate);
                 param.Add("@EndDate", commonDomainLarge.EndDate);
                 param.Add("@isEmail", commonDomainLarge.isEmail);
-                param.Add("@isSMS", commonDomainLarge.isEmail);
+                param.Add("@isSMS", commonDomainLarge.isSMS);
                 param.Add("@isWhatsapp", commonDomainLarge.isWhatsapp);
                 param.Add("@EmailText", commonDomainLarge.EmailText);
                 param.Add("@SMSText", commonDomainLarge.SMSText);

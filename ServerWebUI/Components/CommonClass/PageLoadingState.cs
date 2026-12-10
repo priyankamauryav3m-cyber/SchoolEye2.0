@@ -10,15 +10,19 @@ namespace ServerWebUI.Components.CommonClass
         // Minimum time the loader stays, so the page gets time to start its first API calls
         private const int MinVisibleMs = 400;
         // Hide only after no API call has been running for this long (pages often make calls one after another)
-        private const int QuietMs = 250;
+        private const int QuietMs = 350;
         // Safety cap - never block the screen longer than this
         private const int MaxVisibleMs = 15000;
         private const int CheckIntervalMs = 50;
+        // After the page-open loader hides, a page loader that is still running takes over without its fade-in, so the screen does not blink
+        private const int HandoffMs = 1500;
 
         private int _pendingRequests;
         private CancellationTokenSource? _cts;
 
         public bool IsVisible { get; private set; }
+
+        public bool IsHandoff { get; private set; }
 
         public event Action? OnChange;
 
@@ -28,6 +32,7 @@ namespace ServerWebUI.Components.CommonClass
             _cts?.Cancel();
             _cts = new CancellationTokenSource();
             IsVisible = true;
+            IsHandoff = false;
             OnChange?.Invoke();
             _ = WaitForPageDataAsync(_cts.Token);
         }
@@ -65,6 +70,19 @@ namespace ServerWebUI.Components.CommonClass
             }
 
             IsVisible = false;
+            IsHandoff = true;
+            OnChange?.Invoke();
+
+            try
+            {
+                await Task.Delay(HandoffMs, token);
+            }
+            catch (TaskCanceledException)
+            {
+                return;
+            }
+
+            IsHandoff = false;
             OnChange?.Invoke();
         }
 
