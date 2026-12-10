@@ -1,6 +1,9 @@
 ﻿using ApplicationInterface.SchoolMaster;
+using ApplicationInterface.SchoolAdmin;
 using DomainModel.Admin;
+using DomainModel.SchoolAdmin;
 using DomainModel.SchoolMaster;
+using DomainModel.User;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -15,10 +18,12 @@ namespace ServerWebAPI.Addmission.Controllers.SchoolMaster
     public class UserRightController : ControllerBase
     {
         private readonly IUserRightRepository _service;
+        private readonly IUserMaster _userMaster;
 
-        public UserRightController(IUserRightRepository service)
+        public UserRightController(IUserRightRepository service, IUserMaster userMaster)
         {
             _service = service;
+            _userMaster = userMaster;
         }
 
         [HttpPost("AddOrUpdateUserRight")]
@@ -101,6 +106,38 @@ namespace ServerWebAPI.Addmission.Controllers.SchoolMaster
             catch (Exception)
             {
                 return StatusCode(500, "Something went wrong.");
+            }
+        }
+
+        // user names of the logged-in user's own group / branch (school taken from the token, not from the browser)
+        [HttpGet("UserNames")]
+        public async Task<IActionResult> GetUserNames()
+        {
+            try
+            {
+                var current = HttpContext.Items["User"] as UserModels;
+                if (string.IsNullOrWhiteSpace(current?.GroupCode) || string.IsNullOrWhiteSpace(current.BranchCode))
+                    return Ok(ApiResponse<List<string>>.Ok(new List<string>(), "No users found.", code: 1));
+
+                var users = await _userMaster.GetUsersAsync(new UserMasterSearch
+                {
+                    GroupCode = current.GroupCode,
+                    BranchCode = current.BranchCode,
+                    RoleId = 0,
+                    Valid = 1
+                });
+                var names = users
+                    .Where(x => !string.IsNullOrWhiteSpace(x.UserName))
+                    .Select(x => x.UserName!.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(x => x)
+                    .ToList();
+                return Ok(ApiResponse<List<string>>.Ok(names, "Users loaded.", code: 1));
+            }
+            catch (Exception)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError,
+                    ApiResponse<List<string>>.Fail("Unable to load the users right now."));
             }
         }
     }

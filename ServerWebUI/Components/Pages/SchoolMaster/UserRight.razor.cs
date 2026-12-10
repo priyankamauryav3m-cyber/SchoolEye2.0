@@ -25,6 +25,15 @@ namespace ServerWebUI.Components.Pages.SchoolMaster
         private List<UserRightModal> userRightlist = new();
         private List<SuperAdminDomain> superAdminlist = new();
         private bool ShowPopup = false;
+        private List<string> userNames = new();
+        private bool IsUserNamesLoading;
+        private bool userNamesLoaded;
+
+        // users of the own branch; while editing, the saved name stays in the list even if that user is not active now
+        private IEnumerable<string> UserNameOptions =>
+            !string.IsNullOrWhiteSpace(userRight.UserName) && !userNames.Contains(userRight.UserName, StringComparer.OrdinalIgnoreCase)
+                ? userNames.Prepend(userRight.UserName)
+                : userNames;
         PaginationState pagination = new()
         {
             ItemsPerPage = 15
@@ -96,11 +105,35 @@ namespace ServerWebUI.Components.Pages.SchoolMaster
             statusFilter = filterValue.ToString();
             StateHasChanged();
         }
-        private void AddUserRight()
+        private async Task AddUserRight()
         {
-            ShowPopup = true;
             userRight = new UserRightModal();
+            ShowPopup = true;
+            await LoadUserNames();
+        }
 
+        private async Task LoadUserNames()
+        {
+            if (userNamesLoaded)
+                return;
+
+            IsUserNamesLoading = true;
+            StateHasChanged();
+            try
+            {
+                var response = await httpService.Get<ApiResponse<List<string>>>("userRight/UserNames");
+                userNames = response?.Data ?? new();
+                userNamesLoaded = response?.Success == true;
+            }
+            catch (Exception)
+            {
+                userNames = new();
+            }
+            finally
+            {
+                IsUserNamesLoading = false;
+                StateHasChanged();
+            }
         }
 
         private async Task OnSave()
@@ -164,7 +197,7 @@ namespace ServerWebUI.Components.Pages.SchoolMaster
             }
         }
 
-        private void EditUserRight(UserRightModal item)
+        private async Task EditUserRight(UserRightModal item)
         {
             userRight = new UserRightModal
             {
@@ -174,6 +207,7 @@ namespace ServerWebUI.Components.Pages.SchoolMaster
             };
             oldcdataModel = CommonMethod.CreateSnapshot(userRight);
             ShowPopup = true;
+            await LoadUserNames();
         }
 
         private void ClosePopup()

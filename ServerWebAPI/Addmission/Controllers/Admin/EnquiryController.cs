@@ -1,4 +1,5 @@
 ﻿using ApplicationInterface.Admin;
+using ApplicationInterface.SuperAdmin;
 using DomainModel.Admin;
 using DomainModel.FinanceMNGT;
 using Microsoft.AspNetCore.Mvc;
@@ -16,10 +17,12 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
     public class EnquiryController : ControllerBase
     {
         private readonly IEnquiryRepository _repo;
+        private readonly IRegistrationAgeRule _ageRule;
 
-        public EnquiryController(IEnquiryRepository repo)
+        public EnquiryController(IEnquiryRepository repo, IRegistrationAgeRule ageRule)
         {
             _repo = repo;
+            _ageRule = ageRule;
         }
 
         [HttpPost("AddOrUpdateEnquiry")]
@@ -33,6 +36,16 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                 });
             try
             {
+                // a new enquiry must be as per the class age criteria of the Registration Format
+                if (model.EnquiryId == 0)
+                {
+                    // DOB is optional on an enquiry: today (the blank default) or later means not entered
+                    DateTime? dob = model.DateOfBirth.Date < DateTime.Today ? model.DateOfBirth.Date : null;
+                    var age = await _ageRule.CheckAsync(model.GroupCode ?? "", model.BranchCode ?? "", model.SessionId, model.ClassCode, dob);
+                    if (!age.Allowed)
+                        return Ok(new ApiResponse<object> { Success = false, Code = -7, Message = age.Message });
+                }
+
                 var returnValue = await _repo.SubmitEnquiryData(model);
                 // returnValue is the new EnquiryNo; negative values are failure codes, never an enquiry number
                 if (!string.IsNullOrEmpty(returnValue) && !returnValue.StartsWith("-") && returnValue != "2" && returnValue != "0")

@@ -6,6 +6,7 @@
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using MyApp.Common
 @using ServerWebUI.Components.Pages.CommonPages
+@using System.Security.Cryptography
 @inject IStringLocalizer<Resource> Localizer
 @inject Shared.IHttpService httpService
 @inject SweetAlertService Alert
@@ -209,6 +210,47 @@
         font-size: 13px;
         cursor: pointer;
     }
+
+    .um-default-pwd {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px 6px 12px;
+        border: 1px solid #bbf7d0;
+        border-radius: 8px;
+        background: #f0fdf4;
+    }
+
+        .um-default-pwd code {
+            flex: 1;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: .5px;
+            color: #166534;
+            background: transparent;
+            word-break: break-all;
+        }
+
+    .um-copy {
+        border: 0;
+        border-radius: 6px;
+        padding: 3px 8px;
+        color: #15803d;
+        background: #dcfce7;
+    }
+
+        .um-copy:hover {
+            background: #bbf7d0;
+        }
+
+    html.dark-mode .um-default-pwd {
+        border-color: #14532d;
+        background: #0f2a1a;
+    }
+
+        html.dark-mode .um-default-pwd code {
+            color: #86efac;
+        }
 
     html.dark-mode .um-name {
         color: #e2e8f0;
@@ -423,6 +465,34 @@
                         <DataAnnotationsValidator />
                         <div class="modal-body">
                             <div class="row m-0 ">
+                                <div class="col-12 px-2"><div class="um-section"><i class="bi bi-buildings"></i> School</div></div>
+                                <div class="col-12 col-sm-6 px-2">
+                                    <div class="form-box-group static-label @(user.UserSid > 0 ? "disabled" : "")">
+                                        <select class="floating-input" @bind="popupGroupCode" @bind:after="OnPopupGroupChanged" disabled="@(user.UserSid > 0 || popupBranchLoading)">
+                                            <option value="">-- Select Group --</option>
+                                            @foreach (var g in grouplist)
+                                            {
+                                                <option value="@g.GroupCode">@g.GroupName</option>
+                                            }
+                                        </select>
+                                        <label class="floating-label">Group <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => user.GroupCode)" />
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-6 px-2">
+                                    <div class="form-box-group static-label @(user.UserSid > 0 ? "disabled" : "")">
+                                        <select class="floating-input" @bind="popupBranchCode" @bind:after="SyncSchoolToUser" disabled="@(user.UserSid > 0 || popupBranchLoading || string.IsNullOrWhiteSpace(popupGroupCode))">
+                                            <option value="">@(popupBranchLoading ? "Loading..." : string.IsNullOrWhiteSpace(popupGroupCode) ? "Select group first" : "-- Select Branch --")</option>
+                                            @foreach (var b in popupBranchlist)
+                                            {
+                                                <option value="@b.BranchCode">@b.BranchName</option>
+                                            }
+                                        </select>
+                                        <label class="floating-label">Branch <span class="required">*</span></label>
+                                        <ValidationMessage For="@(() => user.BranchCode)" />
+                                    </div>
+                                </div>
+
                                 <div class="col-12 px-2"><div class="um-section"><i class="bi bi-person-vcard"></i> Login Details</div></div>
                                 <div class="col-12 col-sm-6 px-2">
                                     <div class="form-box-group">
@@ -512,7 +582,7 @@
                                 <div class="col-12 col-sm-6 px-2">
                                     <div class="form-box-group um-pwd">
                                         <InputText type="@(showPassword ? "text" : "password")" class="floating-input" placeholder=" " maxlength="30"
-                                                   autocomplete="new-password" @bind-Value="user.Password" @bind-Value:event="oninput" />
+                                                   autocomplete="new-password" @bind-Value="user.Password" @bind-Value:event="oninput" readonly="@useDefaultPassword" />
                                         <label class="floating-label">Password @if (user.UserSid == 0) { <span class="required">*</span> }</label>
                                         <button type="button" class="um-eye" tabindex="-1" title="@(showPassword ? "Hide" : "Show")" @onclick="() => showPassword = !showPassword">
                                             <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")"></i>
@@ -529,7 +599,7 @@
                                 <div class="col-12 col-sm-6 px-2">
                                     <div class="form-box-group um-pwd">
                                         <InputText type="@(showPassword ? "text" : "password")" class="floating-input" placeholder=" " maxlength="30"
-                                                   autocomplete="new-password" @bind-Value="user.ConfirmPassword" @bind-Value:event="oninput" />
+                                                   autocomplete="new-password" @bind-Value="user.ConfirmPassword" @bind-Value:event="oninput" readonly="@useDefaultPassword" />
                                         <label class="floating-label">Confirm Password @if (user.UserSid == 0) { <span class="required">*</span> }</label>
                                     </div>
                                     @if (!string.IsNullOrEmpty(user.ConfirmPassword) && user.ConfirmPassword != user.Password)
@@ -537,8 +607,24 @@
                                         <div class="um-hint text-danger">Passwords do not match.</div>
                                     }
                                 </div>
-                                <div class="col-12 px-2">
-                                    <div class="um-hint"><i class="bi bi-info-circle me-1"></i>6 to 30 characters, at least one letter and one digit, no spaces.</div>
+                                <div class="col-12 col-sm-6 px-2 mt-2">
+                                    <label class="um-check">
+                                        <input type="checkbox" class="form-check-input m-0" checked="@useDefaultPassword" @onchange="OnDefaultPasswordChanged" />
+                                        <span><i class="bi bi-magic me-1"></i>@(user.UserSid == 0 ? "Use default strong password" : "Reset to a default strong password")</span>
+                                    </label>
+                                </div>
+                                @if (useDefaultPassword && !string.IsNullOrEmpty(user.Password))
+                                {
+                                    <div class="col-12 col-sm-6 px-2 mt-2">
+                                        <div class="um-default-pwd">
+                                            <code>@user.Password</code>
+                                            <button type="button" class="um-copy" title="Copy password" @onclick="CopyPassword"><i class="bi @(passwordCopied ? "bi-check2" : "bi-clipboard")"></i></button>
+                                            <button type="button" class="um-copy" title="Generate another" @onclick="SetDefaultPassword"><i class="bi bi-arrow-repeat"></i></button>
+                                        </div>
+                                    </div>
+                                }
+                                <div class="col-12 px-2 mt-1">
+                                    <div class="um-hint"><i class="bi bi-info-circle me-1"></i>6 to 30 characters, at least one letter and one digit, no spaces.@(useDefaultPassword ? " Share this password with the user; ask them to change it after the first login." : "")</div>
                                 </div>
                             </div>
                         </div>
@@ -588,6 +674,20 @@
     private UserMasterSaveModel user = new();
     private string oldUser = "";
     private string? editUserName;
+
+    // group / branch of the popup (the user is created in this school)
+    private string popupGroupCode = "";
+    private string popupBranchCode = "";
+    private List<BranchModel> popupBranchlist = new();
+    private bool popupBranchLoading;
+
+    // default password: a random strong password the admin can copy and share
+    private bool useDefaultPassword;
+    private bool passwordCopied;
+    private const string PwdUpper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    private const string PwdLower = "abcdefghijkmnopqrstuvwxyz";
+    private const string PwdDigit = "23456789";
+    private const string PwdSymbol = "@#$%&*!";
 
     // grid filters
     private string? userNameFilter;
@@ -736,13 +836,8 @@
         }
     }
 
-    private async Task AddUser()
+    private void AddUser()
     {
-        if (string.IsNullOrWhiteSpace(groupCode) || string.IsNullOrWhiteSpace(branchCode))
-        {
-            await Alert.ShowWarning("Please select the group and branch first.");
-            return;
-        }
         user = new UserMasterSaveModel
         {
             ValidFrom = DateTime.Today,
@@ -752,13 +847,124 @@
         oldUser = "";
         editUserName = null;
         showPassword = false;
+        ResetDefaultPassword();
+        // starts with the school selected on the page; it can be changed in the popup
+        popupGroupCode = groupCode ?? "";
+        popupBranchlist = branchlist.ToList();
+        popupBranchCode = branchCode ?? "";
+        SyncSchoolToUser();
         ShowPopup = true;
+    }
+
+    // the save model has [Required] GroupCode / BranchCode, so keep it in step with the popup dropdowns
+    private void SyncSchoolToUser()
+    {
+        user.GroupCode = string.IsNullOrWhiteSpace(popupGroupCode) ? null : popupGroupCode;
+        user.BranchCode = string.IsNullOrWhiteSpace(popupBranchCode) ? null : popupBranchCode;
+    }
+
+    private async Task OnPopupGroupChanged()
+    {
+        popupBranchCode = "";
+        popupBranchlist = new();
+        SyncSchoolToUser();
+        if (string.IsNullOrWhiteSpace(popupGroupCode))
+            return;
+
+        popupBranchLoading = true;
+        StateHasChanged();
+        try
+        {
+            popupBranchlist = await httpService.Post<List<BranchModel>>("Branch/GetBranch", new SearchAnyRequestModel { GroupCode = popupGroupCode }) ?? new();
+            if (popupBranchlist.Count == 1)
+                popupBranchCode = popupBranchlist[0].BranchCode ?? "";
+            SyncSchoolToUser();
+        }
+        catch (Exception)
+        {
+            popupBranchlist = new();
+            await Alert.ShowError("Unable to load the branches right now. Please try again.");
+        }
+        finally
+        {
+            popupBranchLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnDefaultPasswordChanged(ChangeEventArgs e)
+    {
+        useDefaultPassword = e.Value is bool on && on;
+        if (useDefaultPassword)
+        {
+            SetDefaultPassword();
+        }
+        else
+        {
+            user.Password = null;
+            user.ConfirmPassword = null;
+            passwordCopied = false;
+        }
+    }
+
+    // 12 characters: upper + lower + digit + symbol, no look-alike characters (0/O, 1/l/I), no spaces
+    private void SetDefaultPassword()
+    {
+        var chars = new List<char>
+        {
+            PwdUpper[RandomNumberGenerator.GetInt32(PwdUpper.Length)],
+            PwdLower[RandomNumberGenerator.GetInt32(PwdLower.Length)],
+            PwdDigit[RandomNumberGenerator.GetInt32(PwdDigit.Length)],
+            PwdSymbol[RandomNumberGenerator.GetInt32(PwdSymbol.Length)]
+        };
+        var all = PwdUpper + PwdLower + PwdDigit + PwdSymbol;
+        while (chars.Count < 12)
+            chars.Add(all[RandomNumberGenerator.GetInt32(all.Length)]);
+
+        for (var i = chars.Count - 1; i > 0; i--)
+        {
+            var j = RandomNumberGenerator.GetInt32(i + 1);
+            (chars[i], chars[j]) = (chars[j], chars[i]);
+        }
+
+        user.Password = new string(chars.ToArray());
+        user.ConfirmPassword = user.Password;
+        showPassword = true;
+        passwordCopied = false;
+    }
+
+    private async Task CopyPassword()
+    {
+        if (string.IsNullOrEmpty(user.Password))
+            return;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", user.Password);
+            passwordCopied = true;
+        }
+        catch (Exception)
+        {
+            await Alert.ShowWarning("Copy is not available here. Please select the password and copy it.");
+        }
+    }
+
+    private void ResetDefaultPassword()
+    {
+        useDefaultPassword = false;
+        passwordCopied = false;
     }
 
     private void EditUser(UserMasterRow row)
     {
+        ResetDefaultPassword();
+        popupGroupCode = groupCode ?? "";
+        popupBranchlist = branchlist.ToList();
+        popupBranchCode = branchCode ?? "";
         user = new UserMasterSaveModel
         {
+            // [Required] on the model: must be filled before EditForm validates, else submit silently does nothing
+            GroupCode = popupGroupCode,
+            BranchCode = popupBranchCode,
             UserSid = row.UserSid,
             UserName = row.UserName,
             UserTypeId = row.UserTypeId,
@@ -805,8 +1011,8 @@
             }
         }
 
-        user.GroupCode = groupCode;
-        user.BranchCode = branchCode;
+        user.GroupCode = popupGroupCode;
+        user.BranchCode = popupBranchCode;
         user.UserName = user.UserName?.Trim();
         user.EmailId = string.IsNullOrWhiteSpace(user.EmailId) ? null : user.EmailId.Trim();
         user.MobileNo = string.IsNullOrWhiteSpace(user.MobileNo) ? null : user.MobileNo.Trim();
@@ -847,7 +1053,12 @@
                     return;
             }
 
+            // show the list of the school the user was saved in
+            groupCode = popupGroupCode;
+            branchlist = popupBranchlist.ToList();
+            branchCode = popupBranchCode;
             user = new();
+            ResetDefaultPassword();
             await SearchUsers();
         }
         catch (Exception)
@@ -865,6 +1076,10 @@
     // same checks as the API (UserMasterController.Validate) so the user sees the message here
     private string? ValidateUser()
     {
+        if (string.IsNullOrWhiteSpace(popupGroupCode))
+            return "Please select the group.";
+        if (string.IsNullOrWhiteSpace(popupBranchCode))
+            return "Please select the branch.";
         if (user.UserSid == 0 && string.IsNullOrEmpty(user.Password))
             return "Password is required for a new user.";
         if (!string.IsNullOrEmpty(user.Password))

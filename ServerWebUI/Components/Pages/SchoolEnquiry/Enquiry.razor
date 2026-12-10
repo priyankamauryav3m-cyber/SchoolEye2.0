@@ -16,6 +16,7 @@
 @inject Shared.IHttpService httpService
 @inject HttpClient Http
 @inject SweetAlertService Alert
+@inject RegistrationAgeChecker AgeChecker
 @rendermode InteractiveServer
 @inject CommonMethod EnquiryState
 <style>
@@ -378,18 +379,19 @@
                                     </div>
                                 </div>
 
-                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" placeholder=" " @bind-Value="enquiryModel.ClassCode" autocomplete="off">
-                                            <option value="" selected>--Select--</option>
-                                            @foreach (var cs in classlist.Where(x => x.IsValid == true))
-                                            {
-                                                <option Value="@cs.ClassCode">@cs.ClassName</option>
-                                            }
-                                        </InputSelect>
-                                        <label class="floating-label">Class Name <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => enquiryModel.ClassCode)" />
-                                    </div>
+
+                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                <div class="form-box-group static-label">
+                                    <InputSelect class="floating-input" placeholder=" " @bind-Value="enquiryModel.ClassCode" @bind-Value:after="CheckClassAge" autocomplete="off">
+                                        <option value="" selected>--Select--</option>
+                                        @foreach (var cs in classlist.Where(x => x.IsValid == true))
+                                        {
+                                            <option Value="@cs.ClassCode">@cs.ClassName</option>
+                                        }
+                                    </InputSelect>
+                                    <label class="floating-label">Class Name <span class="required">*</span></label>
+                                    <ValidationMessage For="@(() => enquiryModel.ClassCode)" />
+
                                 </div>
 
                                 <div class="col-12 col-sm-6 col-md-4 col-lg-4">
@@ -430,11 +432,12 @@
                                     </div>
                                 </div>
 
-                                <div class="col-12 col-sm-6 col-md-4 col-lg-4">
-                                    <div class="form-box-group static-label">
-                                        <InputDate class="floating-input" placeholder=" " @bind-Value="enquiryModel.DateOfBirth" min="1900-01-01" max="@DateTime.Today.ToString("yyyy-MM-dd")" autocomplete="off" />
-                                        <label class="floating-label">Date Of Birth</label>
-                                    </div>
+
+                            <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                <div class="form-box-group static-label">
+                                    <InputDate class="floating-input" placeholder=" " @bind-Value="enquiryModel.DateOfBirth" @bind-Value:after="CheckClassAge" min="1900-01-01" max="@DateTime.Today.ToString("yyyy-MM-dd")" autocomplete="off" />
+                                    <label class="floating-label">Date Of Birth</label>
+
                                 </div>
 
                                 <div class="col-12 col-sm-6 col-md-4 col-lg-4">
@@ -894,10 +897,6 @@
         </div>
     </div>
 }
-else
-{
-
-}
 
 <CustomAlert @ref="customAlert" Title="Alert" />
 
@@ -908,7 +907,7 @@ else
     public string? EncryptedValue { get; set; }
     public string? Dashboardvalue { get; set; }
     private CustomAlert customAlert;
-    private bool IsLoading = false;
+    private bool IsLoading = true;
     private CountryModel country = new();
     private SearchAnyRequestModel searchAnyRequest = new();
     private EnquiryListResponse enquiryModel = NewEnquiry();
@@ -938,6 +937,8 @@ else
     private string? branchcode;
     private string? groupcode;
     private string olddesignation = "";
+    private string? oldEnquiryClass;
+    private DateTime? oldEnquiryDob;
     private long CurrentSession;
     private string? currentUrl;
     private bool ShowSuccess;
@@ -992,38 +993,45 @@ else
     {
         if (firstRender)
         {
-            CurrentSession = await CommonMethod.SetCurrentSessionData();
-            await LoadData();
-            foreach (var item in sourceOfEnquirilist)
+            try
             {
-                item.IsSelected = true;
-            }
-            var dashboardValue = EnquiryState.DashboardValue;
-            if (EnquiryState.CameFromDashboard && !string.IsNullOrWhiteSpace(dashboardValue))
-            {
-                DateFilter = null;
+                CurrentSession = await CommonMethod.SetCurrentSessionData();
+                await LoadData();
+                foreach (var item in sourceOfEnquirilist)
+                {
+                    item.IsSelected = true;
+                }
+                var dashboardValue = EnquiryState.DashboardValue;
+                if (EnquiryState.CameFromDashboard && !string.IsNullOrWhiteSpace(dashboardValue))
+                {
+                    DateFilter = null;
 
-                await SearchStudent(dashboardValue);
+                    await SearchStudent(dashboardValue);
 
-                EnquiryState.CameFromDashboard = false;
+                    EnquiryState.CameFromDashboard = false;
+                }
+                else
+                {
+                    DateFilter = "Today";
+                    await SearchStudent("Today");
+                }
+                // await SearchStudent("Today");
+                // var dashboardValue = EnquiryState.DashboardValue;
+                // if (dashboardValue == "Today")
+                // {
+                //     DateFilter = "Today";
+                // }
+                // if (!string.IsNullOrWhiteSpace(dashboardValue))
+                // {
+                //     await SearchStudent(dashboardValue);
+                //     EnquiryState.DashboardValue = null;
+                // }
             }
-            else
+            finally
             {
-                DateFilter = "Today";
-                await SearchStudent("Today");
+                IsLoading = false;
+                StateHasChanged();
             }
-            // await SearchStudent("Today");
-            // var dashboardValue = EnquiryState.DashboardValue;
-            // if (dashboardValue == "Today")
-            // {
-            //     DateFilter = "Today";
-            // }
-            // if (!string.IsNullOrWhiteSpace(dashboardValue))
-            // {
-            //     await SearchStudent(dashboardValue);
-            //     EnquiryState.DashboardValue = null;
-            // }
-            StateHasChanged();
         }
 
     }
@@ -1058,11 +1066,47 @@ else
 
 
     }
+    // DOB is optional here; a date of today or later is the blank default, not an entered DOB
+    private DateTime? EnteredEnquiryDob =>
+        enquiryModel.DateOfBirth.Date < DateTime.Today ? enquiryModel.DateOfBirth.Date : null;
+
+    // DOB must be as per the Min / Max age of the selected class (Registration Format > Map Class)
+    private async Task<bool> CheckClassAge()
+    {
+        var ageError = await AgeChecker.GetErrorAsync(CurrentSession, enquiryModel.ClassCode, EnteredEnquiryDob);
+        if (ageError == null)
+            return true;
+        await customAlert.ShowCustomAlert(ageError, false);
+        return false;
+    }
+
+    // on save: age outside the criteria blocks; no criteria set for the class only alerts, then the enquiry is saved
+    private async Task<bool> CheckClassAgeOnSave()
+    {
+        var (ageError, ageWarning) = await AgeChecker.CheckForSaveAsync(CurrentSession, enquiryModel.ClassCode, EnteredEnquiryDob);
+        if (ageError != null)
+        {
+            await customAlert.ShowCustomAlert(ageError, false);
+            return false;
+        }
+        if (ageWarning != null)
+            return await customAlert.ShowConfirmationAlert(ageWarning + " It will be saved without the age check. Do you want to continue?");
+        return true;
+    }
+
     private async Task OnSaveEnquiry()
     {
         // an enquiry that has proceeded to registration is read only
         if (IsEnquiryViewOnly || IsRegistered(enquiryModel))
             return;
+
+        // new enquiry always; an old one only when its class or DOB was changed
+        var ageChanged = enquiryModel.EnquiryId == 0
+            || oldEnquiryClass != enquiryModel.ClassCode
+            || oldEnquiryDob != enquiryModel.DateOfBirth.Date;
+        if (ageChanged && !await CheckClassAgeOnSave())
+            return;
+
         try
         {
             ShowPopupEnquery = false;
@@ -1110,6 +1154,13 @@ else
             else if (apiResponse.Code == -2)
             {
                 await Alert.ShowSuccess("Enquiry" + @Localizer["Admin"]);
+            }
+            else if (apiResponse.Code == -7)
+            {
+                // age not as per the class criteria (checked again by the API); keep the entered data
+                await customAlert.ShowCustomAlert(apiResponse.Message ?? "Age is not as per the class criteria.", false);
+                ShowPopupEnquery = true;
+                return;
             }
             else
             {
@@ -1232,7 +1283,6 @@ else
     }
     private async Task LoadData()
     {
-        IsLoading = true;
         countrylist = await httpService.Get<List<CountryModel>>("Country/GetCountry") ?? new();
         string ApiUri1 = "Session/GetSession";
         sessionlist = await httpService.Get<List<SessionModel>>(ApiUri1) ?? new();
@@ -1247,7 +1297,6 @@ else
         var username = await sessionStorage.GetAsync<string>("UserName");
         UserName = username.Value;
         sourceOfEnquirilist = await httpService.Get<List<SourceOfEnquiryModel>>("SourceOfEnquiry/GetSourceOfEnquiry") ?? new();
-        IsLoading = false;
 
 
     }
@@ -1521,6 +1570,8 @@ else
         //    Remarks=enquiry.Remarks,
         // };
         olddesignation = CommonMethod.CreateSnapshot(enquiryModel);
+        oldEnquiryClass = enquiryModel.ClassCode;
+        oldEnquiryDob = enquiryModel.DateOfBirth.Date;
         ShowPopupEnquery = true;
     }
 
