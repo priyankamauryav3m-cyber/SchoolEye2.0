@@ -49,747 +49,746 @@
                     }
                 </div>
             </div>
-
-            <ol class="orf-stepper" style="--orf-done:@(StepperFill)%">
-                @for (var i = 0; i < Steps.Length; i++)
-                {
-                    var index = i;
-                    var state = GetStepState(index);
-                    <li class="orf-stepper-item @state">
-                        <button type="button" class="orf-stepper-dot" title="@Steps[index].Title" @onclick="() => GoToStep(index)" disabled="@(IsLoading || IsSaving)">
-                            @if (IsStepLoading(index))
-                            {
-                                <span class="inline-spinner"></span>
-                            }
-                            else if (state == "complete")
-                            {
-                                <i class="bi bi-check-lg"></i>
-                            }
-                            else if (state == "incomplete")
-                            {
-                                <i class="bi bi-exclamation-lg"></i>
-                            }
-                            else
-                            {
-                                <span>@(index + 1)</span>
-                            }
-                        </button>
-                        <span class="orf-stepper-label">@Steps[index].Title</span>
-                    </li>
-                }
-            </ol>
         </div>
     </div>
 
     <div class="orf-card">
         <div class="orf-card-top">
-            <span class="orf-tagline"><i class="bi bi-stars"></i> Online Registration @(string.IsNullOrWhiteSpace(SelectedSessionName) ? "" : $"· {SelectedSessionName}")</span>
-            <span class="orf-step-count">Step @(ActiveStep + 1) of @Steps.Length</span>
-        </div>
-
-        <div class="orf-title-bar">
-            <span class="orf-title-icon"><i class="bi @Steps[ActiveStep].Icon"></i></span>
-            <div>
-                <h2>@Steps[ActiveStep].Heading</h2>
-                <p>@Steps[ActiveStep].Hint</p>
+            <div class="orf-top-info">
+                <span class="orf-title-icon"><i class="bi @Steps[ActiveStep].Icon"></i></span>
+                <div>
+                    <h2>@Steps[ActiveStep].Heading</h2>
+                    <p>@Steps[ActiveStep].Hint</p>
+                </div>
+            </div>
+            <div class="orf-top-meta">
+                <span class="orf-tagline"><i class="bi bi-stars"></i> Online Registration @(string.IsNullOrWhiteSpace(SelectedSessionName) ? "" : $"· {SelectedSessionName}")</span>
+                <span class="orf-step-count">Step @(ActiveStep + 1) of @Steps.Length</span>
             </div>
         </div>
-        <div class="orf-progress"><span style="width:@(ProgressPercent)%"></span></div>
 
-        <EditForm EditContext="editContext" OnSubmit="Save" FormName="registration">
-            <DataAnnotationsValidator />
-
-            <div class="orf-body position-relative">
-                @if (IsLoading)
-                {
-                    <ChartCardLoader Text="Loading" />
-                }
-                else if (IsSubjectLoading && ActiveStep == 3)
-                {
-                    <ChartCardLoader Text="Loading subjects" />
-                }
-
-                <div class="orf-step-anim" @key="ActiveStep">
-                    @switch (ActiveStep)
+        <div class="orf-card-main">
+            <aside class="orf-side">
+                <p class="orf-side-title">Registration Steps</p>
+                <ol class="orf-vstepper">
+                    @for (var i = 0; i < Steps.Length; i++)
                     {
-                        case 0:
-                            <div class="row g-4 align-items-stretch">
-                                <div class="col-12 col-lg-6">
-                                    @if (!string.IsNullOrWhiteSpace(schoolMessage))
+                        var index = i;
+                        var state = GetStepState(index);
+                        var passed = index < ActiveStep ? "passed" : "";
+                        <li class="orf-vstep @state @passed">
+                            <button type="button" class="orf-vstep-btn" title="@Steps[index].Title" @onclick="() => GoToStep(index)" disabled="@(IsLoading || IsSaving)">
+                                <span class="orf-vstep-dot">
+                                    @if (IsStepLoading(index))
                                     {
-                                        <div class="orf-alert @(schoolClosed ? "warning" : "danger")">
-                                            <i class="bi @(schoolClosed ? "bi-calendar-x" : "bi-exclamation-triangle")"></i>
-                                            <span>@schoolMessage</span>
-                                        </div>
+                                        <span class="inline-spinner"></span>
                                     }
-
-                                    @if (IsLinkLocked)
+                                    else if (state == "complete")
                                     {
-                                        <div class="orf-locked">
-                                            <i class="bi bi-link-45deg"></i>
-                                            <div>
-                                                <strong>School selected from your link</strong>
-                                                <span>@(form?.SchoolName ?? "School")</span>
-                                            </div>
-                                            <button type="button" class="orf-link-btn" @onclick="ChangeSchool" disabled="@(IsFormLoading || IsSchoolsLoading)">Change</button>
-                                        </div>
+                                        <i class="bi bi-check-lg"></i>
+                                    }
+                                    else if (state == "incomplete")
+                                    {
+                                        <i class="bi bi-exclamation-lg"></i>
                                     }
                                     else
                                     {
-                                        <div class="form-box-group static-label mt-3">
-                                            <select class="floating-input" @bind="SelectedGroup" @bind:after="OnGroupChanged" disabled="@(IsSchoolsLoading || IsFormLoading)">
-                                                <option value="">@(IsSchoolsLoading ? "Loading..." : "-- Select School Group --")</option>
-                                                @for (var g = 0; g < schools.Count; g++)
-                                                {
-                                                    <option value="@g">@schools[g].GroupName</option>
-                                                }
-                                            </select>
-                                            <label class="floating-label">School Group <span class="required">*</span></label>
-                                            @if (!string.IsNullOrWhiteSpace(groupError))
-                                            {
-                                                <div class="validation-message">@groupError</div>
-                                            }
-                                        </div>
-
-                                        <div class="form-box-group static-label mt-4">
-                                            <select class="floating-input" @bind="SelectedBranchKey" @bind:after="OnBranchChanged" disabled="@(SelectedGroupItem == null || IsFormLoading)">
-                                                <option value="">@(SelectedGroupItem == null ? "Select school group first" : "-- Select Branch --")</option>
-                                                @foreach (var branch in SelectedGroupItem?.Branches ?? new())
-                                                {
-                                                    <option value="@branch.Key">@branch.BranchName</option>
-                                                }
-                                            </select>
-                                            <label class="floating-label">Branch <span class="required">*</span></label>
-                                            @if (!string.IsNullOrWhiteSpace(branchError))
-                                            {
-                                                <div class="validation-message">@branchError</div>
-                                            }
-                                        </div>
+                                        <span>@((index + 1).ToString("00"))</span>
                                     }
+                                </span>
+                                <span class="orf-vstep-text">
+                                    <span class="orf-vstep-title">@Steps[index].Title</span>
+                                    <span class="orf-vstep-status">@StepStatusText(state)</span>
+                                </span>
+                            </button>
+                        </li>
+                    }
+                </ol>
+            </aside>
 
-                                    <div class="form-box-group static-label mt-4">
-                                        <select class="floating-input" @bind="SelectedSessionId" @bind:after="OnSessionChanged" disabled="@(form == null || IsFormLoading)">
-                                            <option value="">@(IsFormLoading ? "Loading..." : form == null ? "Select branch first" : "-- Select Session --")</option>
-                                            @foreach (var session in form?.Sessions ?? new())
-                                            {
-                                                <option value="@session.ValueField">@session.TextField</option>
-                                            }
-                                        </select>
-                                        <label class="floating-label">Session <span class="required">*</span></label>
-                                        @if (!string.IsNullOrWhiteSpace(sessionError))
+            <EditForm EditContext="editContext" OnSubmit="Save" FormName="registration">
+                <DataAnnotationsValidator />
+
+                <div class="orf-body position-relative">
+                    @if (IsLoading)
+                    {
+                        <ChartCardLoader Text="Loading" />
+                    }
+                    else if (IsSubjectLoading && ActiveStep == 3)
+                    {
+                        <ChartCardLoader Text="Loading subjects" />
+                    }
+
+                    <div class="orf-step-anim" @key="ActiveStep">
+                        @switch (ActiveStep)
+                        {
+                            case 0:
+                                <div class="row g-4 align-items-stretch">
+                                    <div class="col-12 col-lg-6">
+                                        @if (!string.IsNullOrWhiteSpace(schoolMessage))
                                         {
-                                            <div class="validation-message">@sessionError</div>
-                                        }
-                                    </div>
-
-                                    <ul class="orf-checklist">
-                                        <li><i class="bi bi-check2-circle"></i> Keep the Aadhar numbers of the child and parents ready</li>
-                                        <li><i class="bi bi-check2-circle"></i> Class X marks and the stream you want to choose</li>
-                                        <li><i class="bi bi-check2-circle"></i> Parents' mobile numbers and email ids</li>
-                                    </ul>
-                                </div>
-
-                                <div class="col-12 col-lg-6">
-                                    <div class="orf-school-card @(form == null ? "empty" : "")">
-                                        @if (IsFormLoading)
-                                        {
-                                            <div class="orf-school-card-loading">
-                                                <span class="inline-spinner"></span>
-                                                <span>Loading school details...</span>
+                                            <div class="orf-alert @(schoolClosed ? "warning" : "danger")">
+                                                <i class="bi @(schoolClosed ? "bi-calendar-x" : "bi-exclamation-triangle")"></i>
+                                                <span>@schoolMessage</span>
                                             </div>
                                         }
-                                        else if (form == null)
+
+                                        @if (IsLinkLocked)
                                         {
-                                            <span class="orf-school-card-icon"><i class="bi bi-buildings"></i></span>
-                                            <h3>Select your school</h3>
-                                            <p>Choose the school group and branch to see the school details and open sessions.</p>
+                                            <div class="orf-locked">
+                                                <i class="bi bi-link-45deg"></i>
+                                                <div>
+                                                    <strong>School selected from your link</strong>
+                                                    <span>@(form?.SchoolName ?? "School")</span>
+                                                </div>
+                                                <button type="button" class="orf-link-btn" @onclick="ChangeSchool" disabled="@(IsFormLoading || IsSchoolsLoading)">Change</button>
+                                            </div>
                                         }
                                         else
                                         {
-                                            <div class="orf-school-card-head">
-                                                <div class="orf-school-card-logo">
-                                                    @if (!string.IsNullOrWhiteSpace(form.LogoPath))
+                                            <div class="form-box-group static-label">
+                                                <select class="floating-input" @bind="SelectedGroup" @bind:after="OnGroupChanged" disabled="@(IsSchoolsLoading || IsFormLoading)">
+                                                    <option value="">@(IsSchoolsLoading ? "Loading..." : "-- Select School Group --")</option>
+                                                    @for (var g = 0; g < schools.Count; g++)
                                                     {
-                                                        <img src="@form.LogoPath" alt="School logo" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
-                                                        <span class="orf-brand-fallback" style="display:none"><i class="bi bi-mortarboard-fill"></i></span>
+                                                        <option value="@g">@schools[g].GroupName</option>
                                                     }
-                                                    else
-                                                    {
-                                                        <span class="orf-brand-fallback"><i class="bi bi-mortarboard-fill"></i></span>
-                                                    }
-                                                </div>
-                                                <div>
-                                                    <h3>@form.SchoolName</h3>
-                                                    <span class="orf-open-badge"><i class="bi bi-circle-fill"></i> Registration open</span>
-                                                </div>
+                                                </select>
+                                                <label class="floating-label">School Group <span class="required">*</span></label>
+                                                @if (!string.IsNullOrWhiteSpace(groupError))
+                                                {
+                                                    <div class="validation-message">@groupError</div>
+                                                }
                                             </div>
-                                            <div class="orf-school-card-rows">
-                                                @if (!string.IsNullOrWhiteSpace(form.Address))
+
+                                            <div class="form-box-group static-label">
+                                                <select class="floating-input" @bind="SelectedBranchKey" @bind:after="OnBranchChanged" disabled="@(SelectedGroupItem == null || IsFormLoading)">
+                                                    <option value="">@(SelectedGroupItem == null ? "Select school group first" : "-- Select Branch --")</option>
+                                                    @foreach (var branch in SelectedGroupItem?.Branches ?? new())
+                                                    {
+                                                        <option value="@branch.Key">@branch.BranchName</option>
+                                                    }
+                                                </select>
+                                                <label class="floating-label">Branch <span class="required">*</span></label>
+                                                @if (!string.IsNullOrWhiteSpace(branchError))
                                                 {
-                                                    <div><i class="bi bi-geo-alt"></i><span>@form.Address</span></div>
+                                                    <div class="validation-message">@branchError</div>
                                                 }
-                                                @if (!string.IsNullOrWhiteSpace(form.Phone))
-                                                {
-                                                    <div><i class="bi bi-telephone"></i><span>@form.Phone</span></div>
-                                                }
-                                                @if (!string.IsNullOrWhiteSpace(form.Email))
-                                                {
-                                                    <div><i class="bi bi-envelope"></i><span>@form.Email</span></div>
-                                                }
-                                                <div><i class="bi bi-calendar3"></i><span>Session <strong>@Show(SelectedSessionName)</strong></span></div>
-                                                <div><i class="bi bi-mortarboard"></i><span><strong>@form.Classes.Count</strong> classes open for registration</span></div>
                                             </div>
                                         }
-                                    </div>
-                                </div>
-                            </div>
-                            break;
 
-                        case 1:
-                            <div class="row px-1">
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildFirstName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                        <label class="floating-label">First Name <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.ChildFirstName)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildMiddleName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                        <label class="floating-label">Middle Name</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildLastName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                        <label class="floating-label">Last Name</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.ClassCode" @bind-Value:after="CheckClassAge">
-                                            <option value="">-- Select --</option>
-                                            @foreach (var cls in classlist)
+                                        <div class="form-box-group static-label mt-3">
+                                            <select class="floating-input" @bind="SelectedSessionId" @bind:after="OnSessionChanged" disabled="@(form == null || IsFormLoading)">
+                                                <option value="">@(IsFormLoading ? "Loading..." : form == null ? "Select branch first" : "-- Select Session --")</option>
+                                                @foreach (var session in form?.Sessions ?? new())
+                                                {
+                                                    <option value="@session.ValueField">@session.TextField</option>
+                                                }
+                                            </select>
+                                            <label class="floating-label">Session <span class="required">*</span></label>
+                                            @if (!string.IsNullOrWhiteSpace(sessionError))
                                             {
-                                                <option value="@cls.ValueField">@cls.TextField</option>
+                                                <div class="validation-message">@sessionError</div>
                                             }
-                                        </InputSelect>
-                                        <label class="floating-label">Class <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.ClassCode)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputDate class="floating-input" @bind-Value="registration.DateOfBirth" autocomplete="off" @bind-Value:after="OnDOBChanged" />
-                                        <label class="floating-label">Date of Birth <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.DateOfBirth)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label disabled">
-                                        <input class="floating-input" placeholder="Select date of birth" value="@datecalulate" readonly tabindex="-1" />
-                                        <label class="floating-label">Age</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.Gender">
-                                            <option value="">-- Select --</option>
-                                            @foreach (var gender in genderModallist)
-                                            {
-                                                <option value="@gender.ValueField">@gender.TextField</option>
-                                            }
-                                        </InputSelect>
-                                        <label class="floating-label">Gender <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.Gender)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildAadharNo" autocomplete="off" maxlength="12" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                        <label class="floating-label">Aadhar No. <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.ChildAadharNo)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.MotherTongue">
-                                            <option value="">-- Select --</option>
-                                            @foreach (var tongue in mstMotherlist)
-                                            {
-                                                <option value="@tongue.ValueField">@tongue.TextField</option>
-                                            }
-                                        </InputSelect>
-                                        <label class="floating-label">Mother Tongue</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.Nationality">
-                                            <option value="0">-- Select --</option>
-                                            @foreach (var country in countrylist)
-                                            {
-                                                <option value="@country.ValueField">@country.TextField</option>
-                                            }
-                                        </InputSelect>
-                                        <label class="floating-label">Nationality</label>
-                                        <ValidationMessage For="@(() => registration.Nationality)" />
-                                    </div>
-                                </div>
-                            </div>
-                            break;
-
-                        case 2:
-                            <p class="orf-section-label"><i class="bi bi-house-door"></i> Address</p>
-                            <div class="row px-1">
-                                <div class="col-12 col-lg-6 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.StudentResidentialAdd" autocomplete="off" maxlength="100" />
-                                        <label class="floating-label">Residential Address <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.StudentResidentialAdd)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.StuResidentialAddPinCode" maxlength="6" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6)" autocomplete="off" />
-                                        <label class="floating-label">Pincode <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.StuResidentialAddPinCode)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <label class="floating-label">Permanent Address</label>
-                                        <div class="border-box d-flex justify-content-center align-items-center">
-                                            <div class="d-flex align-items-center gap-1">
-                                                <InputCheckbox id="orfSameAddress" @bind-Value="IsSameAsCurrent" @bind-Value:after="OnCheckboxChanged" />
-                                                <label class="form-label m-0" for="orfSameAddress">Same as residential</label>
-                                            </div>
                                         </div>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-lg-6 mt-3">
-                                    <div class="form-box-group @(IsSameAsCurrent ? "disabled" : "")">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.StudentPermanentAdd" disabled="@IsSameAsCurrent" autocomplete="off" maxlength="100" />
-                                        <label class="floating-label">Permanent Address</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group @(IsSameAsCurrent ? "disabled" : "")">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.StuPermanentAddPinCode" disabled="@IsSameAsCurrent" maxlength="6" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6)" autocomplete="off" />
-                                        <label class="floating-label">Pincode</label>
-                                        <ValidationMessage For="@(() => registration.StuPermanentAddPinCode)" />
-                                    </div>
-                                </div>
-                            </div>
 
-                            <p class="orf-section-label"><i class="bi bi-building"></i> Previous School</p>
-                            <div class="row px-1">
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.PreviousSchool" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                        <label class="floating-label">School last attended <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.PreviousSchool)" />
+                                        <ul class="orf-checklist">
+                                            <li><i class="bi bi-check2-circle"></i> Keep the Aadhar numbers of the child and parents ready</li>
+                                            <li><i class="bi bi-check2-circle"></i> Class X marks and the stream you want to choose</li>
+                                            <li><i class="bi bi-check2-circle"></i> Parents' mobile numbers and email ids</li>
+                                        </ul>
                                     </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.PreviousSchoolAddress" autocomplete="off" maxlength="100" />
-                                        <label class="floating-label">School address <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.PreviousSchoolAddress)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.LastClass" onkeypress="return /[0-9]/.test(event.key)" autocomplete="off" maxlength="10" />
-                                        <label class="floating-label">Last promoted to class</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.SessionName" onkeypress="return /[0-9-]/.test(event.key)" autocomplete="off" maxlength="10" />
-                                        <label class="floating-label">In Academic Session</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-lg-6 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <label class="floating-label">Previous School's Affiliation <span class="required">*</span></label>
-                                        <div class="border-box d-flex justify-content-center align-items-center gap-3">
-                                            <InputRadioGroup @bind-Value="registration.IsCBSEDetails">
-                                                <div class="d-flex align-items-center gap-1">
-                                                    <InputRadio id="orfCbse" Value="@("CBSE")" />
-                                                    <label class="form-label m-0" for="orfCbse">CBSE</label>
-                                                </div>
-                                                <div class="d-flex align-items-center gap-1">
-                                                    <InputRadio id="orfIcse" Value="@("ICSE")" />
-                                                    <label class="form-label m-0" for="orfIcse">ICSE</label>
-                                                </div>
-                                                <div class="d-flex align-items-center gap-1">
-                                                    <InputRadio id="orfState" Value="@("State Board")" />
-                                                    <label class="form-label m-0" for="orfState">State Board</label>
-                                                </div>
-                                            </InputRadioGroup>
-                                        </div>
-                                        <ValidationMessage For="@(() => registration.IsCBSEDetails)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <label class="floating-label">Any special needs? <span class="required">*</span></label>
-                                        <div class="border-box d-flex justify-content-center align-items-center gap-3">
-                                            <InputRadioGroup @bind-Value="registration.SpecialNeeds" @bind-Value:after="OnStudentTypeChanged">
-                                                <div class="d-flex align-items-center gap-1">
-                                                    <InputRadio id="orfNeedsYes" Value="@(true)" />
-                                                    <label class="form-label m-0" for="orfNeedsYes">Yes</label>
-                                                </div>
-                                                <div class="d-flex align-items-center gap-1">
-                                                    <InputRadio id="orfNeedsNo" Value="@(false)" />
-                                                    <label class="form-label m-0" for="orfNeedsNo">No</label>
-                                                </div>
-                                            </InputRadioGroup>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-3 mt-3">
-                                    <div class="form-box-group @(IsBranchDisabled ? "disabled" : "")">
-                                        <InputText class="floating-input" placeholder=" " @bind-Value="registration.SpecialneedsDetail" disabled="@IsBranchDisabled" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                        <label class="floating-label">If yes, please give details</label>
-                                    </div>
-                                </div>
-                            </div>
-                            break;
 
-                        case 3:
-                            <p class="orf-section-label"><i class="bi bi-clipboard-data"></i> Class X Marks <small>(Max marks: 80 each)</small></p>
-                            <div class="row px-1">
-                                <div class="col-12 col-sm-6 col-md-4 col-xl mt-3">
-                                    <div class="form-box-group">
-                                        <input class="floating-input" placeholder=" " @bind="registration.EnglishMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
-                                        <label class="floating-label">English</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-md-4 col-xl mt-3">
-                                    <div class="form-box-group">
-                                        <input class="floating-input" placeholder=" " @bind="registration.OptionalMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
-                                        <label class="floating-label">Hindi / Sanskrit / French</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-md-4 col-xl mt-3">
-                                    <div class="form-box-group">
-                                        <input class="floating-input" placeholder=" " @bind="registration.MathsMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
-                                        <label class="floating-label">Maths</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-md-4 col-xl mt-3">
-                                    <div class="form-box-group">
-                                        <input class="floating-input" placeholder=" " @bind="registration.SocialSciencemarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
-                                        <label class="floating-label">Social Studies</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-md-4 col-xl mt-3">
-                                    <div class="form-box-group">
-                                        <input class="floating-input" placeholder=" " @bind="registration.ScienceMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
-                                        <label class="floating-label">Science</label>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <p class="orf-section-label"><i class="bi bi-diagram-3"></i> Stream &amp; Subjects</p>
-                            <div class="row px-1">
-                                <div class="col-12 col-sm-6 col-lg-4 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.StreamCode" @bind-Value:after="GetConcessionData">
-                                            <option value="0">-- Select --</option>
-                                            <option value="Medical">Medical</option>
-                                            <option value="Non-Medical">Non-Medical</option>
-                                            <option value="Commerce">Commerce</option>
-                                            <option value="Humanities">Humanities</option>
-                                        </InputSelect>
-                                        <label class="floating-label">Stream <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.StreamCode)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-4 mt-3">
-                                    <div class="form-box-group static-label disabled">
-                                        <InputSelect class="floating-input" @bind-Value="registration.CompulsorySubject" disabled>
-                                            @if (!Compulsorylist.Any())
+                                    <div class="col-12 col-lg-6">
+                                        <div class="orf-school-card @(form == null ? "empty" : "")">
+                                            @if (IsFormLoading)
                                             {
-                                                <option value="">Select stream first</option>
+                                                <div class="orf-school-card-loading">
+                                                    <span class="inline-spinner"></span>
+                                                    <span>Loading school details...</span>
+                                                </div>
                                             }
-                                            @foreach (var subject in Compulsorylist)
+                                            else if (form == null)
                                             {
-                                                <option value="@subject.ValueField">@subject.TextField</option>
+                                                <span class="orf-school-card-icon"><i class="bi bi-buildings"></i></span>
+                                                <h3>Select your school</h3>
+                                                <p>Choose the school group and branch to see the school details and open sessions.</p>
                                             }
-                                        </InputSelect>
-                                        <label class="floating-label">Compulsory Subject</label>
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-4 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.Subject3" disabled="@(!Subject1.Any())">
-                                            @SubjectOptions(Subject1)
-                                        </InputSelect>
-                                        <label class="floating-label">Subject-2 <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.Subject3)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-4 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.Subject4" disabled="@(!Subject2.Any())">
-                                            @SubjectOptions(Subject2)
-                                        </InputSelect>
-                                        <label class="floating-label">Subject-3 <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.Subject4)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-4 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.Subject5" disabled="@(!Subject3.Any())">
-                                            @SubjectOptions(Subject3)
-                                        </InputSelect>
-                                        <label class="floating-label">Subject-4 <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.Subject5)" />
-                                    </div>
-                                </div>
-                                <div class="col-12 col-sm-6 col-lg-4 mt-3">
-                                    <div class="form-box-group static-label">
-                                        <InputSelect class="floating-input" @bind-Value="registration.Subject6" disabled="@(!Subject4.Any())">
-                                            @SubjectOptions(Subject4)
-                                        </InputSelect>
-                                        <label class="floating-label">Subject-5 <span class="required">*</span></label>
-                                        <ValidationMessage For="@(() => registration.Subject6)" />
-                                    </div>
-                                </div>
-                            </div>
-                            break;
-
-                        case 4:
-                            <div class="row g-3 mt-0">
-                                <div class="col-12 col-lg-6">
-                                    <div class="orf-panel">
-                                        <p class="orf-panel-title"><i class="bi bi-person-heart"></i> Mother's Information</p>
-                                        <div class="row px-1">
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherFName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                                    <label class="floating-label">Name <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherFName)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherAadharNo" autocomplete="off" maxlength="12" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                                    <label class="floating-label">Aadhar No. <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherAadharNo)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group static-label">
-                                                    <InputSelect class="floating-input" @bind-Value="registration.MotherQualification">
-                                                        <option value="0">-- Select --</option>
-                                                        @foreach (var item in qulifationlist)
+                                            else
+                                            {
+                                                <div class="orf-school-card-head">
+                                                    <div class="orf-school-card-logo">
+                                                        @if (!string.IsNullOrWhiteSpace(form.LogoPath))
                                                         {
-                                                            <option value="@item.ValueField">@item.TextField</option>
+                                                            <img src="@form.LogoPath" alt="School logo" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+                                                            <span class="orf-brand-fallback" style="display:none"><i class="bi bi-mortarboard-fill"></i></span>
                                                         }
-                                                    </InputSelect>
-                                                    <label class="floating-label">Qualification <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherQualification)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group static-label">
-                                                    <InputSelect class="floating-input" @bind-Value="registration.MotherOccupation">
-                                                        <option value="0">-- Select --</option>
-                                                        @foreach (var item in getoccupationlist)
+                                                        else
                                                         {
-                                                            <option value="@item.ValueField">@item.TextField</option>
+                                                            <span class="orf-brand-fallback"><i class="bi bi-mortarboard-fill"></i></span>
                                                         }
-                                                    </InputSelect>
-                                                    <label class="floating-label">Occupation <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherOccupation)" />
+                                                    </div>
+                                                    <div>
+                                                        <h3>@form.SchoolName</h3>
+                                                        <span class="orf-open-badge"><i class="bi bi-circle-fill"></i> Registration open</span>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherOccupationOther" autocomplete="off" maxlength="30" />
-                                                    <label class="floating-label">If other, please give details</label>
+                                                <div class="orf-school-card-rows">
+                                                    @if (!string.IsNullOrWhiteSpace(form.Address))
+                                                    {
+                                                        <div><i class="bi bi-geo-alt"></i><span>@form.Address</span></div>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(form.Phone))
+                                                    {
+                                                        <div><i class="bi bi-telephone"></i><span>@form.Phone</span></div>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(form.Email))
+                                                    {
+                                                        <div><i class="bi bi-envelope"></i><span>@form.Email</span></div>
+                                                    }
+                                                    <div><i class="bi bi-calendar3"></i><span>Session <strong>@Show(SelectedSessionName)</strong></span></div>
+                                                    <div><i class="bi bi-mortarboard"></i><span><strong>@form.Classes.Count</strong> classes open for registration</span></div>
                                                 </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherAnnualIncome" onkeypress="return /[0-9.]/.test(event.key)" autocomplete="off" maxlength="10" />
-                                                    <label class="floating-label">Annual Income <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherAnnualIncome)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherMobile" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                                    <label class="floating-label">Mobile No. <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherMobile)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherEmailId" autocomplete="off" maxlength="150" oninput="this.value=this.value.replace(/\s/g,'')" />
-                                                    <label class="floating-label">Email Id <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.MotherEmailId)" />
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                                break;
+
+                            case 1:
+                                <div class="row p-1 form-row">
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildFirstName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">First Name <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.ChildFirstName)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildMiddleName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">Middle Name</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildLastName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">Last Name</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.ClassCode" @bind-Value:after="CheckClassAge">
+                                                <option value="">-- Select --</option>
+                                                @foreach (var cls in classlist)
+                                                {
+                                                    <option value="@cls.ValueField">@cls.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Class <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.ClassCode)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputDate class="floating-input" @bind-Value="registration.DateOfBirth" autocomplete="off" @bind-Value:after="OnDOBChanged" />
+                                            <label class="floating-label">Date of Birth <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.DateOfBirth)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label disabled">
+                                            <input class="floating-input" placeholder="Select date of birth" value="@datecalulate" readonly tabindex="-1" />
+                                            <label class="floating-label">Age</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.Gender">
+                                                <option value="">-- Select --</option>
+                                                @foreach (var gender in genderModallist)
+                                                {
+                                                    <option value="@gender.ValueField">@gender.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Gender <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.Gender)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.ChildAadharNo" autocomplete="off" maxlength="12" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                            <label class="floating-label">Aadhar No. <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.ChildAadharNo)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.MotherTongue">
+                                                <option value="">-- Select --</option>
+                                                @foreach (var tongue in mstMotherlist)
+                                                {
+                                                    <option value="@tongue.ValueField">@tongue.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Mother Tongue</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.Nationality">
+                                                <option value="0">-- Select --</option>
+                                                @foreach (var country in countrylist)
+                                                {
+                                                    <option value="@country.ValueField">@country.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Nationality</label>
+                                            <ValidationMessage For="@(() => registration.Nationality)" />
+                                        </div>
+                                    </div>
+                                </div>
+                                break;
+
+                            case 2:
+                                <p class="orf-section-label"><i class="bi bi-house-door"></i> Address</p>
+                                <div class="row p-1 form-row">
+                                    <div class="col-12 col-lg-6">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.StudentResidentialAdd" @bind-Value:after="SyncPermanentAddress" autocomplete="off" maxlength="100" />
+                                            <label class="floating-label">Residential Address <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.StudentResidentialAdd)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-6">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.StuResidentialAddPinCode" @bind-Value:after="SyncPermanentAddress" maxlength="6" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6)" autocomplete="off" />
+                                            <label class="floating-label">Pincode <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.StuResidentialAddPinCode)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <label class="floating-label">Permanent Address</label>
+                                            <div class="border-box d-flex justify-content-center align-items-center">
+                                                <div class="d-flex align-items-center gap-1">
+                                                    <InputCheckbox id="orfSameAddress" @bind-Value="IsSameAsCurrent" @bind-Value:after="OnCheckboxChanged" />
+                                                    <label class="form-label m-0" for="orfSameAddress">Same as residential</label>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
-                                </div>
-                                <div class="col-12 col-lg-6">
-                                    <div class="orf-panel">
-                                        <p class="orf-panel-title"><i class="bi bi-person-badge"></i> Father's Information</p>
-                                        <div class="row px-1">
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherFName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
-                                                    <label class="floating-label">Name <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherFName)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherAadharNo" autocomplete="off" maxlength="12" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                                    <label class="floating-label">Aadhar No. <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherAadharNo)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group static-label">
-                                                    <InputSelect class="floating-input" @bind-Value="registration.FatherQualification">
-                                                        <option value="0">-- Select --</option>
-                                                        @foreach (var item in qulifationlist)
-                                                        {
-                                                            <option value="@item.ValueField">@item.TextField</option>
-                                                        }
-                                                    </InputSelect>
-                                                    <label class="floating-label">Qualification <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherQualification)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group static-label">
-                                                    <InputSelect class="floating-input" @bind-Value="registration.FatherOccupation">
-                                                        <option value="0">-- Select --</option>
-                                                        @foreach (var item in getoccupationlist)
-                                                        {
-                                                            <option value="@item.ValueField">@item.TextField</option>
-                                                        }
-                                                    </InputSelect>
-                                                    <label class="floating-label">Occupation <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherOccupation)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherOccupationOther" autocomplete="off" maxlength="30" />
-                                                    <label class="floating-label">If other, please give details</label>
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherAnnualIncome" onkeypress="return /[0-9.]/.test(event.key)" autocomplete="off" maxlength="10" />
-                                                    <label class="floating-label">Annual Income <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherAnnualIncome)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherMobile" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
-                                                    <label class="floating-label">Mobile No. <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherMobile)" />
-                                                </div>
-                                            </div>
-                                            <div class="col-12 col-sm-6 mt-3">
-                                                <div class="form-box-group">
-                                                    <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherEmailId" autocomplete="off" maxlength="150" oninput="this.value=this.value.replace(/\s/g,'')" />
-                                                    <label class="floating-label">Email Id <span class="required">*</span></label>
-                                                    <ValidationMessage For="@(() => registration.FatherEmailId)" />
-                                                </div>
-                                            </div>
+                                    <div class="col-12 col-lg-4">
+                                        <div class="form-box-group static-label @(IsSameAsCurrent ? "disabled" : "")">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.StudentPermanentAdd" disabled="@IsSameAsCurrent" autocomplete="off" maxlength="100" />
+                                            <label class="floating-label">Permanent Address</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label @(IsSameAsCurrent ? "disabled" : "")">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.StuPermanentAddPinCode" disabled="@IsSameAsCurrent" maxlength="6" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,6)" autocomplete="off" />
+                                            <label class="floating-label">Pincode</label>
+                                            <ValidationMessage For="@(() => registration.StuPermanentAddPinCode)" />
                                         </div>
                                     </div>
                                 </div>
-                            </div>
-                            break;
 
-                        case 5:
-                            <p class="orf-section-label mt-2"><i class="bi bi-card-checklist"></i> Review your details</p>
-                            <div class="orf-review mt-2">
-                                <div class="orf-review-item"><span>School</span><strong>@Show(form?.SchoolName)</strong></div>
-                                <div class="orf-review-item"><span>Session</span><strong>@Show(SelectedSessionName)</strong></div>
-                                <div class="orf-review-item"><span>Student Name</span><strong>@Show(StudentFullName)</strong></div>
-                                <div class="orf-review-item"><span>Class</span><strong>@Show(SelectedClassName)</strong></div>
-                                <div class="orf-review-item"><span>Date of Birth</span><strong>@Show(registration.DateOfBirth?.ToString("dd-MMM-yyyy"))</strong></div>
-                                <div class="orf-review-item"><span>Gender</span><strong>@Show(registration.Gender)</strong></div>
-                                <div class="orf-review-item"><span>Stream</span><strong>@Show(registration.StreamCode == "0" ? null : registration.StreamCode)</strong></div>
-                                <div class="orf-review-item"><span>Previous School</span><strong>@Show(registration.PreviousSchool)</strong></div>
-                                <div class="orf-review-item"><span>Mother</span><strong>@Show(registration.MotherFName) @(string.IsNullOrWhiteSpace(registration.MotherMobile) ? "" : $"· {registration.MotherMobile}")</strong></div>
-                                <div class="orf-review-item"><span>Father</span><strong>@Show(registration.FatherFName) @(string.IsNullOrWhiteSpace(registration.FatherMobile) ? "" : $"· {registration.FatherMobile}")</strong></div>
-                            </div>
+                                <p class="orf-section-label"><i class="bi bi-building"></i> Previous School</p>
+                                <div class="row p-1 form-row">
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.PreviousSchool" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">School last attended <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.PreviousSchool)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.PreviousSchoolAddress" autocomplete="off" maxlength="100" />
+                                            <label class="floating-label">School address <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.PreviousSchoolAddress)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.LastClass" onkeypress="return /[0-9]/.test(event.key)" autocomplete="off" maxlength="10" />
+                                            <label class="floating-label">Last promoted to class</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.SessionName" onkeypress="return /[0-9-]/.test(event.key)" autocomplete="off" maxlength="10" />
+                                            <label class="floating-label">In Academic Session</label>
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <label class="floating-label">Any special needs? <span class="required">*</span></label>
+                                            <div class="border-box d-flex justify-content-center align-items-center">
+                                                <label class="orf-switch" for="orfNeeds">
+                                                    <span class="orf-switch-text @(registration.SpecialNeeds ? "" : "on")">No</span>
+                                                    <InputCheckbox id="orfNeeds" class="orf-switch-input" @bind-Value="registration.SpecialNeeds" @bind-Value:after="OnStudentTypeChanged" />
+                                                    <span class="orf-switch-track" aria-hidden="true"><span class="orf-switch-knob"></span></span>
+                                                    <span class="orf-switch-text @(registration.SpecialNeeds ? "on" : "")">Yes</span>
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group @(IsBranchDisabled ? "disabled" : "")">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.SpecialneedsDetail" disabled="@IsBranchDisabled" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">If yes, please give details</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-lg-6">
+                                        <div class="form-box-group static-label">
+                                            <label class="floating-label">Previous School's Affiliation <span class="required">*</span></label>
+                                            <div class="border-box d-flex justify-content-center align-items-center gap-3">
+                                                <InputRadioGroup @bind-Value="registration.IsCBSEDetails">
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <InputRadio id="orfCbse" Value="@("CBSE")" />
+                                                        <label class="form-label m-0" for="orfCbse">CBSE</label>
+                                                    </div>
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <InputRadio id="orfIcse" Value="@("ICSE")" />
+                                                        <label class="form-label m-0" for="orfIcse">ICSE</label>
+                                                    </div>
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <InputRadio id="orfState" Value="@("State Board")" />
+                                                        <label class="form-label m-0" for="orfState">State Board</label>
+                                                    </div>
+                                                </InputRadioGroup>
+                                            </div>
+                                            <ValidationMessage For="@(() => registration.IsCBSEDetails)" />
+                                        </div>
+                                    </div>
+                                </div>
+                                break;
 
-                            <p class="orf-section-label"><i class="bi bi-shield-check"></i> Declaration by the parents</p>
-                            <div class="orf-declaration mt-2">
-                                <p class="mb-2">
-                                    I hereby certify that the information provided by me above is correct. I understand that if any information is found to be incorrect or false in any respect, my ward will be automatically debarred from admission without any correspondence in this regard and if admitted, the admission will be cancelled. I accept the process of admission undertaken by the school and will abide by the decision taken by the school authorities. I also understand that the acceptance of a registration form or position on the waitlist does not guarantee admission to my ward and that the decision of the school will be final.
-                                </p>
-                                <p class="orf-note mb-0">
-                                    <i class="bi bi-info-circle"></i> Admission will be provisional till submission of Class X Board results and completion of formalities as per school admission criteria.
-                                </p>
-                            </div>
-                            <label class="orf-agree mt-3" for="orfTerms">
-                                <InputCheckbox id="orfTerms" @bind-Value="termsaccept" />
-                                <span>We understand and agree to the terms and conditions listed above and admission is subject to production of documentary proof.</span>
-                            </label>
-                            break;
-                    }
+                            case 3:
+                                <p class="orf-section-label"><i class="bi bi-clipboard-data"></i> Class X Marks <small>(Max marks: 80 each)</small></p>
+                                <div class="row p-1 form-row">
+                                    <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                        <div class="form-box-group">
+                                            <input class="floating-input" placeholder=" " @bind="registration.EnglishMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
+                                            <label class="floating-label">English</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                        <div class="form-box-group">
+                                            <input class="floating-input" placeholder=" " @bind="registration.OptionalMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
+                                            <label class="floating-label">Hindi / Sanskrit / French</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                        <div class="form-box-group">
+                                            <input class="floating-input" placeholder=" " @bind="registration.MathsMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
+                                            <label class="floating-label">Maths</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                        <div class="form-box-group">
+                                            <input class="floating-input" placeholder=" " @bind="registration.SocialSciencemarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
+                                            <label class="floating-label">Social Studies</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-md-4 col-lg-4">
+                                        <div class="form-box-group">
+                                            <input class="floating-input" placeholder=" " @bind="registration.ScienceMarks" onkeypress="return /[0-9.]/.test(event.key)" maxlength="5" autocomplete="off" />
+                                            <label class="floating-label">Science</label>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <p class="orf-section-label"><i class="bi bi-diagram-3"></i> Stream &amp; Subjects</p>
+                                <div class="row p-1 form-row">
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.StreamCode" @bind-Value:after="GetConcessionData">
+                                                <option value="0">-- Select --</option>
+                                                <option value="Medical">Medical</option>
+                                                <option value="Non-Medical">Non-Medical</option>
+                                                <option value="Commerce">Commerce</option>
+                                                <option value="Humanities">Humanities</option>
+                                            </InputSelect>
+                                            <label class="floating-label">Stream <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.StreamCode)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label disabled">
+                                            <InputSelect class="floating-input" @bind-Value="registration.CompulsorySubject" disabled>
+                                                @if (!Compulsorylist.Any())
+                                                {
+                                                    <option value="">Select stream first</option>
+                                                }
+                                                @foreach (var subject in Compulsorylist)
+                                                {
+                                                    <option value="@subject.ValueField">@subject.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Compulsory Subject</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.Subject3" disabled="@(!Subject1.Any())">
+                                                @SubjectOptions(Subject1)
+                                            </InputSelect>
+                                            <label class="floating-label">Subject-2 <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.Subject3)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.Subject4" disabled="@(!Subject2.Any())">
+                                                @SubjectOptions(Subject2)
+                                            </InputSelect>
+                                            <label class="floating-label">Subject-3 <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.Subject4)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.Subject5" disabled="@(!Subject3.Any())">
+                                                @SubjectOptions(Subject3)
+                                            </InputSelect>
+                                            <label class="floating-label">Subject-4 <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.Subject5)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.Subject6" disabled="@(!Subject4.Any())">
+                                                @SubjectOptions(Subject4)
+                                            </InputSelect>
+                                            <label class="floating-label">Subject-5 <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.Subject6)" />
+                                        </div>
+                                    </div>
+                                </div>
+                                break;
+
+                            case 4:
+                                <p class="orf-section-label"><i class="bi bi-person-heart"></i> Mother's Information</p>
+                                <div class="row px-1">
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherFName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">Name <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherFName)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherAadharNo" autocomplete="off" maxlength="12" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                            <label class="floating-label">Aadhar No. <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherAadharNo)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.MotherQualification">
+                                                <option value="0">-- Select --</option>
+                                                @foreach (var item in qulifationlist)
+                                                {
+                                                    <option value="@item.ValueField">@item.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Qualification <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherQualification)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.MotherOccupation">
+                                                <option value="0">-- Select --</option>
+                                                @foreach (var item in getoccupationlist)
+                                                {
+                                                    <option value="@item.ValueField">@item.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Occupation <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherOccupation)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherOccupationOther" autocomplete="off" maxlength="30" />
+                                            <label class="floating-label">If other, please give details</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherAnnualIncome" onkeypress="return /[0-9.]/.test(event.key)" autocomplete="off" maxlength="10" />
+                                            <label class="floating-label">Annual Income <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherAnnualIncome)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherMobile" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                            <label class="floating-label">Mobile No. <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherMobile)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.MotherEmailId" autocomplete="off" maxlength="150" oninput="this.value=this.value.replace(/\s/g,'')" />
+                                            <label class="floating-label">Email Id <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.MotherEmailId)" />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <p class="orf-section-label"><i class="bi bi-person-badge"></i> Father's Information</p>
+                                <div class="row px-1">
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherFName" autocomplete="off" onkeypress="return /^[a-z A-Z ]$/.test(event.key)" maxlength="100" />
+                                            <label class="floating-label">Name <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherFName)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherAadharNo" autocomplete="off" maxlength="12" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                            <label class="floating-label">Aadhar No. <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherAadharNo)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.FatherQualification">
+                                                <option value="0">-- Select --</option>
+                                                @foreach (var item in qulifationlist)
+                                                {
+                                                    <option value="@item.ValueField">@item.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Qualification <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherQualification)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group static-label">
+                                            <InputSelect class="floating-input" @bind-Value="registration.FatherOccupation">
+                                                <option value="0">-- Select --</option>
+                                                @foreach (var item in getoccupationlist)
+                                                {
+                                                    <option value="@item.ValueField">@item.TextField</option>
+                                                }
+                                            </InputSelect>
+                                            <label class="floating-label">Occupation <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherOccupation)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherOccupationOther" autocomplete="off" maxlength="30" />
+                                            <label class="floating-label">If other, please give details</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherAnnualIncome" onkeypress="return /[0-9.]/.test(event.key)" autocomplete="off" maxlength="10" />
+                                            <label class="floating-label">Annual Income <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherAnnualIncome)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherMobile" autocomplete="off" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
+                                            <label class="floating-label">Mobile No. <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherMobile)" />
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-6 col-lg-4">
+                                        <div class="form-box-group">
+                                            <InputText class="floating-input" placeholder=" " @bind-Value="registration.FatherEmailId" autocomplete="off" maxlength="150" oninput="this.value=this.value.replace(/\s/g,'')" />
+                                            <label class="floating-label">Email Id <span class="required">*</span></label>
+                                            <ValidationMessage For="@(() => registration.FatherEmailId)" />
+                                        </div>
+                                    </div>
+                                </div>
+                                break;
+
+                            case 5:
+                                <p class="orf-section-label mt-2"><i class="bi bi-card-checklist"></i> Review your details</p>
+                                <div class="orf-review mt-2">
+                                    <div class="orf-review-item"><span>School</span><strong>@Show(form?.SchoolName)</strong></div>
+                                    <div class="orf-review-item"><span>Session</span><strong>@Show(SelectedSessionName)</strong></div>
+                                    <div class="orf-review-item"><span>Student Name</span><strong>@Show(StudentFullName)</strong></div>
+                                    <div class="orf-review-item"><span>Class</span><strong>@Show(SelectedClassName)</strong></div>
+                                    <div class="orf-review-item"><span>Date of Birth</span><strong>@Show(registration.DateOfBirth?.ToString("dd-MMM-yyyy"))</strong></div>
+                                    <div class="orf-review-item"><span>Gender</span><strong>@Show(registration.Gender)</strong></div>
+                                    <div class="orf-review-item"><span>Stream</span><strong>@Show(registration.StreamCode == "0" ? null : registration.StreamCode)</strong></div>
+                                    <div class="orf-review-item"><span>Previous School</span><strong>@Show(registration.PreviousSchool)</strong></div>
+                                    <div class="orf-review-item"><span>Mother</span><strong>@Show(registration.MotherFName) @(string.IsNullOrWhiteSpace(registration.MotherMobile) ? "" : $"· {registration.MotherMobile}")</strong></div>
+                                    <div class="orf-review-item"><span>Father</span><strong>@Show(registration.FatherFName) @(string.IsNullOrWhiteSpace(registration.FatherMobile) ? "" : $"· {registration.FatherMobile}")</strong></div>
+                                </div>
+
+                                <p class="orf-section-label"><i class="bi bi-shield-check"></i> Declaration by the parents</p>
+                                <div class="orf-declaration mt-2">
+                                    <p class="mb-2">
+                                        I hereby certify that the information provided by me above is correct. I understand that if any information is found to be incorrect or false in any respect, my ward will be automatically debarred from admission without any correspondence in this regard and if admitted, the admission will be cancelled. I accept the process of admission undertaken by the school and will abide by the decision taken by the school authorities. I also understand that the acceptance of a registration form or position on the waitlist does not guarantee admission to my ward and that the decision of the school will be final.
+                                    </p>
+                                    <p class="orf-note mb-0">
+                                        <i class="bi bi-info-circle"></i> Admission will be provisional till submission of Class X Board results and completion of formalities as per school admission criteria.
+                                    </p>
+                                </div>
+                                <label class="orf-agree" for="orfTerms">
+                                    <InputCheckbox id="orfTerms" @bind-Value="termsaccept" />
+                                    <span>We understand and agree to the terms and conditions listed above and admission is subject to production of documentary proof.</span>
+                                </label>
+                                break;
+                        }
+                    </div>
                 </div>
-            </div>
 
-            <footer class="orf-footer">
-                <button type="button" class="ui animated button btn-cancle" @onclick="PreviousStep" disabled="@(ActiveStep == 0 || IsSaving)">
-                    <div class="visible content">Back</div>
-                    <div class="hidden content"><i class="bi bi-arrow-left"></i></div>
-                </button>
+                <footer class="orf-footer">
+                    <button type="button" class="ui animated button btn-cancle" @onclick="PreviousStep" disabled="@(ActiveStep == 0 || IsSaving)">
+                        <div class="visible content">Back</div>
+                        <div class="hidden content"><i class="bi bi-arrow-left"></i></div>
+                    </button>
 
-                <div class="orf-footer-right">
-                    @if (ActiveStep == LastStep)
-                    {
-                        <div class="orf-captcha">
-                            <span class="orf-captcha-q">@($"{firstNumber} {operation} {secondNumber} = ?")</span>
-                            <input class="form-input" @bind="inputcaptcha" placeholder="Answer" inputmode="numeric" maxlength="3" autocomplete="off" />
-                            <button type="button" class="captcha-btn" title="New captcha" @onclick="RefreshCaptcha">
-                                <i class="bi bi-arrow-clockwise"></i>
+                    <div class="orf-footer-right">
+                        @if (ActiveStep == LastStep)
+                        {
+                            <div class="orf-captcha">
+                                <span class="orf-captcha-q">@($"{firstNumber} {operation} {secondNumber} = ?")</span>
+                                <input class="form-input" @bind="inputcaptcha" placeholder="Answer" inputmode="numeric" maxlength="3" autocomplete="off" />
+                                <button type="button" class="captcha-btn" title="New captcha" @onclick="RefreshCaptcha">
+                                    <i class="bi bi-arrow-clockwise"></i>
+                                </button>
+                            </div>
+                            <button type="submit" class="ui animated button form-btn" disabled="@IsSaving">
+                                @if (IsSaving)
+                                {
+                                    <div class="visible content"><span class="orf-btn-spinner"></span>Submitting</div>
+                                }
+                                else
+                                {
+                                    <div class="visible content">Submit</div>
+                                    <div class="hidden content"><i class="bi bi-send"></i></div>
+                                }
                             </button>
-                        </div>
-                        <button type="submit" class="ui animated button form-btn" disabled="@IsSaving">
-                            @if (IsSaving)
-                            {
-                                <div class="visible content"><span class="orf-btn-spinner"></span>Submitting</div>
-                            }
-                            else
-                            {
-                                <div class="visible content">Submit</div>
-                                <div class="hidden content"><i class="bi bi-send"></i></div>
-                            }
-                        </button>
-                    }
-                    else
-                    {
-                        <button type="button" class="ui animated button form-btn" @onclick="NextStep" disabled="@(IsLoading || IsFormLoading || (ActiveStep == 0 && form == null))">
-                            <div class="visible content">Next</div>
-                            <div class="hidden content"><i class="bi bi-arrow-right"></i></div>
-                        </button>
-                    }
-                </div>
-            </footer>
-        </EditForm>
+                        }
+                        else
+                        {
+                            <button type="button" class="ui animated button form-btn" @onclick="NextStep" disabled="@(IsLoading || IsFormLoading || (ActiveStep == 0 && form == null))">
+                                <div class="visible content">Next</div>
+                                <div class="hidden content"><i class="bi bi-arrow-right"></i></div>
+                            </button>
+                        }
+                    </div>
+                </footer>
+            </EditForm>
+        </div>
     </div>
 
-    <p class="orf-powered"><i class="bi bi-shield-lock"></i> Your details are sent securely to the school · Powered by SchoolEye</p>
+    @* <p class="orf-powered"><i class="bi bi-shield-lock"></i> Your details are sent securely to the school · Powered by SchoolEye</p> *@
 </section>
 <CustomAlert @ref="customAlert" Title="Alert" />
 
@@ -865,9 +864,14 @@
     private bool IsSubjectLoading;
     private bool IsSaving;
 
-    private int ProgressPercent => (int)Math.Round((ActiveStep + 1) * 100.0 / Steps.Length);
 
-    private int StepperFill => (int)Math.Round(ActiveStep * 100.0 / LastStep);
+    private static string StepStatusText(string state) => state switch
+    {
+        "active" => "In progress",
+        "complete" => "Completed",
+        "incomplete" => "Needs attention",
+        _ => "Pending"
+    };
 
     private OnlineRegistrationSchoolGroup? SelectedGroupItem =>
         int.TryParse(SelectedGroup, out var index) && index >= 0 && index < schools.Count ? schools[index] : null;
@@ -1282,6 +1286,13 @@
             // the API checks the age again on submit
         }
         return true;
+    }
+
+    // residential address changed after "Same as residential" was ticked: keep the permanent address the same
+    private void SyncPermanentAddress()
+    {
+        if (IsSameAsCurrent)
+            OnCheckboxChanged();
     }
 
     private void OnCheckboxChanged()
