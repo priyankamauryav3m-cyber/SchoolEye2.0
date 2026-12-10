@@ -31,12 +31,50 @@ namespace ServerWebUI.Components.Common
             return activity != null && selector(activity);
         }
        
+        private readonly TaskCompletionSource _activitiesLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // true when the role's menu (activities) has been loaded by the NavMenu
+        public bool IsLoaded => _activitiesLoaded.Task.IsCompleted;
+
+        // pages wait here until the NavMenu has loaded the role's activities (false = not loaded in time)
+        public async Task<bool> WaitForActivitiesAsync(TimeSpan timeout)
+        {
+            var finished = await Task.WhenAny(_activitiesLoaded.Task, Task.Delay(timeout));
+            return finished == _activitiesLoaded.Task;
+        }
+
+        // is this page (url) mapped in the logged-in role's menu
+        // exact path match (query string ignored), so "/" or a blank activity url never opens every page
+        public bool IsPageMapped(string url)
+        {
+            var path = NormalizePath(_secureUrl.ToRealPath(url));
+            if (path.Length == 0)
+                return false;
+
+            return Activities.Any(x => !string.IsNullOrWhiteSpace(x.URL)
+                && string.Equals(NormalizePath(x.URL), path, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string NormalizePath(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return string.Empty;
+
+            var path = url.Trim();
+            var cut = path.IndexOfAny(new[] { '?', '#' });
+            if (cut >= 0)
+                path = path.Substring(0, cut);
+
+            return path.Trim('/');
+        }
+
         public void SetFromRoleActivities(string roleId, List<RolebaseActivity> activities)
         {
             RoleId = roleId;
-            Activities = activities;
+            Activities = activities ?? new();
+            _activitiesLoaded.TrySetResult();
             NotifyStateChanged();
-          
+
         }
       
         private void NotifyStateChanged()=> OnChange?.Invoke();

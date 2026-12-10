@@ -148,8 +148,16 @@
                 </div>
                 <h4>Access Denied</h4>
                 <p>You are not allowed to open <strong>@PageName</strong>.</p>
-                <p>This page is available only to the administrator role.</p>
-                <div class="access-badge"><i class="bi bi-person-badge"></i>Allowed role: V3M Admin</div>
+                @if (CheckRoleMenu)
+                {
+                    <p>This page is not mapped in your role's menu.</p>
+                    <div class="access-badge"><i class="bi bi-person-badge"></i>Ask the administrator to map it to your role</div>
+                }
+                else
+                {
+                    <p>This page is available only to the administrator role.</p>
+                    <div class="access-badge"><i class="bi bi-person-badge"></i>Allowed role: V3M Admin</div>
+                }
                 <div class="d-flex justify-content-center">
                     <button type="button" class="ui fade op-1 animated button form-btn" @onclick="GoToDashboard">
                         <div class="visible content">Go to Dashboard</div>
@@ -166,27 +174,28 @@
     [Parameter] public string PageName { get; set; } = "this page";
     // called once, after the allowed page content is on screen (load the page's data here)
     [Parameter] public EventCallback OnAllowed { get; set; }
+    // true = allow any role that has this page mapped in its menu (Role -> Feature -> Activity),
+    // false (default) = V3M Admin only
+    [Parameter] public bool CheckRoleMenu { get; set; }
 
     private enum AccessState { Checking, Allowed, Denied }
     private AccessState state = AccessState.Checking;
     private bool allowedNotified;
 
+    protected override void OnInitialized()
+    {
+        // menu already loaded (every page after the first) -> decide now, no "Checking access" flash
+        if (CheckRoleMenu && PermissionState.IsLoaded)
+            state = PermissionState.IsPageMapped(Nav.Uri) ? AccessState.Allowed : AccessState.Denied;
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (firstRender && state == AccessState.Checking)
         {
-            bool isAdmin = false;
-            try
-            {
-                var response = await httpService.Get<ApiResponse<bool>>("SuperAdminModule/IsV3MAdmin");
-                isAdmin = response != null && response.Success && response.Data;
-            }
-            catch
-            {
-                isAdmin = false;   // fail closed
-            }
+            bool isAllowed = CheckRoleMenu ? await IsMappedInRoleMenu() : await IsV3MAdmin();
 
-            state = isAdmin ? AccessState.Allowed : AccessState.Denied;
+            state = isAllowed ? AccessState.Allowed : AccessState.Denied;
             StateHasChanged();
 
             // if (!isAdmin)
@@ -201,6 +210,28 @@
             if (OnAllowed.HasDelegate)
                 await OnAllowed.InvokeAsync();
         }
+    }
+
+    private async Task<bool> IsV3MAdmin()
+    {
+        try
+        {
+            var response = await httpService.Get<ApiResponse<bool>>("SuperAdminModule/IsV3MAdmin");
+            return response != null && response.Success && response.Data;
+        }
+        catch
+        {
+            return false;   // fail closed
+        }
+    }
+
+    // same activities the NavMenu loaded for this role (SuperAdminModule/RoleBasedActivity)
+    private async Task<bool> IsMappedInRoleMenu()
+    {
+        if (!await PermissionState.WaitForActivitiesAsync(TimeSpan.FromSeconds(20)))
+            return false;   // menu not loaded -> fail closed
+
+        return PermissionState.IsPageMapped(Nav.Uri);
     }
 
     private void GoToDashboard()

@@ -15,7 +15,18 @@
 
     <main id="main" class="main">
         <article class="content">
-            @Body
+            @* every menu page opens only when it is mapped in the logged-in role's menu;
+               pages marked [SkipRoleMenuCheck] (dashboards, profile, ...) open as before *@
+            @if (NeedsRoleMenuCheck)
+            {
+                <ServerWebUI.Components.Pages.CommonPages.V3MAdminGuard @key="CurrentPagePath" CheckRoleMenu="true">
+                    @Body
+                </ServerWebUI.Components.Pages.CommonPages.V3MAdminGuard>
+            }
+            else
+            {
+                @Body
+            }
         </article>
     </main>
 
@@ -39,6 +50,23 @@
 
 
 @code{
+    // real page path (encrypted /p/... urls decoded), used to re-check access on every navigation
+    private string CurrentPagePath = "";
+    private bool NeedsRoleMenuCheck;
+
+    protected override void OnParametersSet()
+    {
+        CurrentPagePath = SecureUrl.ToRealPath(nav.Uri);
+        var queryAt = CurrentPagePath.IndexOfAny(new[] { '?', '#' });
+        if (queryAt >= 0)
+            CurrentPagePath = CurrentPagePath.Substring(0, queryAt);
+
+        // only app pages using this layout; pages marked [SkipRoleMenuCheck] are left open
+        var pageType = SecureUrl.GetPageType(CurrentPagePath);
+        NeedsRoleMenuCheck = pageType != null
+            && !Attribute.IsDefined(pageType, typeof(SkipRoleMenuCheckAttribute), false);
+    }
+
     protected override void OnInitialized()
     {
         PageLoading.OnChange += OnPageLoadingChanged;
