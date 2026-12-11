@@ -13,6 +13,9 @@ namespace ServerWebUI.Components.CommonClass
 
         public event Action? OnChange;
 
+        // raised when a clickable item (Key set) is clicked in the bell, e.g. "enqtask:15" opens the enquiry task detail
+        public event Action<NotificationItem>? OnOpen;
+
         public IReadOnlyList<NotificationItem> Items
         {
             get { lock (_lock) return _items.ToList(); }
@@ -38,6 +41,48 @@ namespace ServerWebUI.Components.CommonClass
                     _items.RemoveRange(MaxItems, _items.Count - MaxItems);
             }
             OnChange?.Invoke();
+        }
+
+        // item that can be opened from the bell; added only once per key
+        public bool AddKeyed(string key, string title, string? message, string icon, DateTime createdAt, bool isRead = false)
+        {
+            lock (_lock)
+            {
+                if (_items.Any(x => x.Key == key))
+                    return false;
+                _items.Add(new NotificationItem
+                {
+                    Key = key,
+                    Title = title,
+                    Message = message ?? "",
+                    Icon = icon,
+                    CreatedAt = createdAt,
+                    IsRead = isRead
+                });
+                var ordered = _items.OrderByDescending(x => x.CreatedAt).Take(MaxItems).ToList();
+                _items.Clear();
+                _items.AddRange(ordered);
+            }
+            OnChange?.Invoke();
+            return true;
+        }
+
+        public void MarkRead(string key)
+        {
+            lock (_lock)
+            {
+                var item = _items.FirstOrDefault(x => x.Key == key);
+                if (item == null || item.IsRead)
+                    return;
+                item.IsRead = true;
+            }
+            OnChange?.Invoke();
+        }
+
+        public void Open(NotificationItem item)
+        {
+            if (!string.IsNullOrEmpty(item.Key))
+                OnOpen?.Invoke(item);
         }
 
         public void MarkAllRead()
@@ -66,5 +111,6 @@ namespace ServerWebUI.Components.CommonClass
         public string Icon { get; set; } = "bi-chat-dots";
         public DateTime CreatedAt { get; set; }
         public bool IsRead { get; set; }
+        public string? Key { get; set; }
     }
 }

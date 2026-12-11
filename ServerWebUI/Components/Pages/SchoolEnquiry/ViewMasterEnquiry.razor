@@ -1,0 +1,2144 @@
+@page "/ViewMasterEnquiry"
+@using DomainModel.Common
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@using ApexCharts
+@inject Shared.IHttpService httpService
+@rendermode InteractiveServer
+
+<style>
+     .quickgrid thead th:nth-last-child(2) {
+        min-width: 75px;
+    }
+
+ 
+    .quickgrid thead th:last-child {
+        min-width: 75px;
+    }
+    .vme-page {
+        --vme-accent: var(--primary, #1e7fb0);
+        --vme-radius: var(--se-radius, 14px);
+        --vme-shadow: var(--se-shadow, 0 2px 14px rgba(15, 32, 55, .07));
+        --vme-shadow-md: var(--se-shadow-md, 0 8px 24px rgba(15, 32, 55, .10));
+        --vme-green: #16a34a;
+        --vme-red: #dc2626;
+        --vme-amber: #d97706;
+        --vme-sky: #0284c7;
+    }
+
+    .vme-page .vme-card {
+        border-radius: var(--vme-radius);
+        border: 1px solid var(--border-soft, #e5e7eb);
+        background: var(--card-bg, #fff);
+        box-shadow: var(--vme-shadow);
+        height: 100%;
+    }
+    .input-group-text{
+        color: #1d1a1a;
+        border: 1px solid #e5f7ff;
+    }
+    .vme-card-head {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border-soft, #e5e7eb);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 14px;
+        color: var(--text-primary, #1e293b);
+    }
+
+        .vme-card-head .vme-head-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-right: 8px;
+            background: color-mix(in srgb, var(--vme-accent) 12%, transparent);
+            color: var(--vme-accent);
+        }
+
+    .vme-card-body {
+        padding: 12px 16px;
+    }
+
+    /* ---------- KPI ---------- */
+    .vme-kpi {
+        --k: var(--vme-accent);
+        position: relative;
+        overflow: hidden;
+        border-radius: var(--vme-radius);
+        padding: 16px 16px 14px 20px;
+        background: var(--card-bg, #fff);
+        border: 1px solid var(--border-soft, #e5e7eb);
+        box-shadow: var(--vme-shadow);
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        height: 100%;
+        transition: transform .15s ease, box-shadow .15s ease;
+    }
+
+        .vme-kpi::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background: var(--k);
+        }
+
+        .vme-kpi:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--vme-shadow-md);
+        }
+
+    .vme-kpi-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 19px;
+        flex-shrink: 0;
+        background: color-mix(in srgb, var(--k) 13%, transparent);
+        color: var(--k);
+    }
+
+    .vme-kpi-label {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text-muted, #64748b);
+        text-transform: uppercase;
+        letter-spacing: .4px;
+    }
+
+    .vme-kpi-value {
+        font-size: 24px;
+        font-weight: 800;
+        line-height: 1.15;
+        color: var(--text-primary, #1e293b);
+    }
+
+    .vme-kpi-sub {
+        font-size: 11.5px;
+        color: var(--text-muted, #64748b);
+    }
+
+        .vme-kpi-sub b {
+            color: var(--k);
+        }
+
+    .k-indigo { --k: #4f46e5; }
+    .k-slate { --k: #64748b; }
+    .k-sky { --k: #0284c7; }
+    .k-teal { --k: #0d9488; }
+    .k-green { --k: #16a34a; }
+    .k-amber { --k: #d97706; }
+
+    /* ---------- Tabs ---------- */
+    .vme-tabbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border-soft, #e5e7eb);
+    }
+
+    .vme-tabs {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px;
+        background: var(--bg-secondary, #f1f5f9);
+        border-radius: 12px;
+    }
+
+    .vme-tab {
+        border: 0;
+        background: transparent;
+        padding: 7px 14px;
+        border-radius: 9px;
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--text-muted, #64748b);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: background .15s ease, color .15s ease;
+    }
+
+        .vme-tab:hover {
+            color: var(--text-primary, #1e293b);
+        }
+
+        .vme-tab.active {
+            background: var(--card-bg, #fff);
+            color: var(--vme-accent);
+            box-shadow: 0 1px 4px rgba(15, 23, 42, .10);
+        }
+
+        .vme-tab .vme-count {
+            font-size: 11px;
+            padding: 1px 8px;
+            border-radius: 20px;
+            background: color-mix(in srgb, var(--vme-accent) 13%, transparent);
+            color: var(--vme-accent);
+        }
+
+    /* ---------- Stepper ---------- */
+    .vme-stepper {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+    }
+
+    .vme-step {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .vme-step-no {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: var(--bg-secondary, #e2e8f0);
+        color: var(--text-muted, #64748b);
+        border: 2px solid var(--border-soft, #e2e8f0);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 13px;
+        flex-shrink: 0;
+    }
+
+    .vme-step-title {
+        font-weight: 700;
+        font-size: 13px;
+        line-height: 1.2;
+        color: var(--text-primary, #1e293b);
+    }
+
+    .vme-step-sub {
+        font-size: 11.5px;
+        color: var(--text-muted, #64748b);
+    }
+
+    .vme-step.active .vme-step-no {
+        background: var(--vme-accent);
+        border-color: color-mix(in srgb, var(--vme-accent) 30%, transparent);
+        color: #fff;
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--vme-accent) 15%, transparent);
+    }
+
+    .vme-step.done .vme-step-no {
+        background: var(--vme-green);
+        border-color: var(--vme-green);
+        color: #fff;
+    }
+
+    .vme-step-line {
+        width: 60px;
+        height: 2px;
+        background: var(--border-soft, #e2e8f0);
+        border-radius: 2px;
+    }
+
+        .vme-step-line.done {
+            background: var(--vme-green);
+        }
+
+    /* ---------- Filter panel ---------- */
+    .vme-section {
+        padding: 14px 16px 0;
+    }
+
+    .vme-filter {
+        border: 1px solid var(--border-soft, #e5e7eb);
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--bg-secondary, #f1f5f9) 55%, transparent);
+        padding: 12px 14px 4px;
+    }
+
+    .vme-filter-title {
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .4px;
+        color: var(--text-muted, #64748b);
+        margin-bottom: 8px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .vme-filter .form-box-group {
+        margin-bottom: 8px;
+    }
+
+    /* ---------- Class chips ---------- */
+    .vme-class-strip {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 2px 2px 6px;
+        scrollbar-width: thin;
+    }
+
+    .vme-chip {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 6px 5px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border-soft, #e5e7eb);
+        background: var(--card-bg, #fff);
+        color: var(--text-primary, #1e293b);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color .15s ease, background .15s ease;
+    }
+
+        .vme-chip:hover {
+            border-color: var(--vme-accent);
+        }
+
+        .vme-chip .vme-n,
+        .vme-chip .vme-u {
+            font-size: 11px;
+            font-weight: 700;
+            min-width: 22px;
+            text-align: center;
+            padding: 1px 7px;
+            border-radius: 999px;
+        }
+
+        .vme-chip .vme-n {
+            background: var(--bg-secondary, #f1f5f9);
+            color: var(--text-muted, #475569);
+        }
+
+        .vme-chip .vme-u {
+            background: color-mix(in srgb, var(--vme-green) 15%, transparent);
+            color: var(--vme-green);
+        }
+
+        .vme-chip.active {
+            background: var(--vme-accent);
+            border-color: var(--vme-accent);
+            color: #fff;
+        }
+
+            .vme-chip.active .vme-n,
+            .vme-chip.active .vme-u {
+                background: rgba(255, 255, 255, .22);
+                color: #fff;
+            }
+
+    .vme-legend {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        color: var(--text-muted, #64748b);
+    }
+
+        .vme-legend i {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+
+    /* ---------- Toolbar ---------- */
+    .vme-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+    }
+
+    .vme-stat {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        background: var(--bg-secondary, #f1f5f9);
+        color: var(--text-muted, #475569);
+    }
+
+        .vme-stat b {
+            color: var(--text-primary, #1e293b);
+            font-size: 13px;
+        }
+
+        .vme-stat.ok {
+            background: color-mix(in srgb, var(--vme-green) 12%, transparent);
+        }
+
+            .vme-stat.ok b {
+                color: var(--vme-green);
+            }
+
+        .vme-stat.sel {
+            background: color-mix(in srgb, var(--vme-accent) 12%, transparent);
+        }
+
+            .vme-stat.sel b {
+                color: var(--vme-accent);
+            }
+
+    /* ---------- Stepper bar (stepper + search / filter) ---------- */
+    .vme-stepbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--border-soft, #e5e7eb);
+    }
+
+    .vme-stepbar-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+    }
+
+        .vme-stepbar-tools .form-box-group {
+            margin-bottom: 0;
+        }
+
+    .vme-search {
+        width: 280px;
+    }
+
+    .vme-filter-btn {
+        position: relative;
+    }
+
+    .vme-filter-dot {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--vme-red);
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 700;
+        line-height: 18px;
+        text-align: center;
+    }
+
+    /* ---------- Grid ---------- */
+    .vme-page .vme-row-selected > td {
+        background: var(--table-selected-bg, #e8f1ff) !important;
+    }
+
+    .vme-enqno {
+        font-weight: 700;
+        color: var(--vme-accent);
+        white-space: nowrap;
+    }
+
+    .vme-name {
+        font-weight: 600;
+        color: var(--text-primary, #1e293b);
+        line-height: 1.2;
+    }
+
+    .vme-subtext {
+        font-size: 11.5px;
+        color: var(--text-muted, #64748b);
+    }
+
+    .vme-fu {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 26px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 700;
+        background: color-mix(in srgb, var(--vme-sky) 13%, transparent);
+        color: var(--vme-sky);
+    }
+
+        .vme-fu.zero {
+            background: var(--bg-secondary, #f1f5f9);
+            color: var(--text-muted, #94a3b8);
+        }
+
+    .vme-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        padding: 3px 9px;
+        border-radius: 20px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .vme-open { background: color-mix(in srgb, var(--vme-sky) 13%, transparent); color: var(--vme-sky); }
+    .vme-converted { background: color-mix(in srgb, var(--vme-green) 14%, transparent); color: var(--vme-green); }
+    .vme-closed { background: color-mix(in srgb, var(--vme-red) 12%, transparent); color: var(--vme-red); }
+    .vme-unassigned { background: var(--bg-secondary, #f1f5f9); color: var(--text-muted, #64748b); }
+    .vme-warn { background: color-mix(in srgb, var(--vme-amber) 14%, transparent); color: var(--vme-amber); }
+
+    .vme-avatar {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--vme-accent) 15%, transparent);
+        color: var(--vme-accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 13px;
+        flex-shrink: 0;
+    }
+
+        .vme-avatar.sm {
+            width: 28px;
+            height: 28px;
+            font-size: 11px;
+        }
+
+    /* ---------- Step 2 ---------- */
+    .vme-summary {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 14px;
+        border-radius: 12px;
+        padding: 12px 16px;
+        border: 1px dashed color-mix(in srgb, var(--vme-accent) 45%, transparent);
+        background: color-mix(in srgb, var(--vme-accent) 5%, transparent);
+    }
+
+    .vme-summary-count {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding-right: 14px;
+        border-right: 1px solid var(--border-soft, #e5e7eb);
+    }
+
+    .vme-page .vme-grid-auto .grid-box-with-btn {
+        /* height: auto;
+        max-height: 460px; */
+        overflow: auto;
+    }
+
+    .vme-page .vme-row-picked > td {
+        background: color-mix(in srgb, var(--vme-green) 10%, transparent) !important;
+    }
+
+    .vme-page .vme-row-picked > td:first-child {
+        box-shadow: inset 3px 0 0 var(--vme-green);
+    }
+
+    .vme-step-mini {
+        width: 22px;
+        height: 22px;
+        font-size: 11px;
+        border-width: 1px;
+        background: var(--vme-accent);
+        border-color: var(--vme-accent);
+        color: #fff;
+    }
+
+    .vme-preview {
+        border-radius: 12px;
+        border: 1px solid var(--border-soft, #e5e7eb);
+        padding: 12px 16px;
+        background: var(--card-bg, #fff);
+    }
+
+        .vme-preview ul {
+            list-style: none;
+            padding: 0;
+            margin: 6px 0 0;
+            display: grid;
+            gap: 4px;
+        }
+
+        .vme-preview li {
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+    .vme-allot-bar {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        background: var(--card-bg, #fff);
+        border-top: 1px solid var(--border-soft, #e5e7eb);
+        border-radius: 0 0 var(--vme-radius) var(--vme-radius);
+        padding: 12px 16px;
+        box-shadow: 0 -6px 16px rgba(15, 23, 42, .06);
+    }
+
+    /* ---------- Tables ---------- */
+    .vme-table {
+        margin: 0;
+    }
+
+        .vme-table th {
+            font-size: 11.5px;
+            text-transform: uppercase;
+            letter-spacing: .3px;
+            color: var(--text-muted, #64748b);
+            background: var(--table-header-bg, #f8fafc) !important;
+            white-space: nowrap;
+            font-weight: 700;
+        }
+
+        .vme-table td,
+        .vme-table th {
+            vertical-align: middle;
+            font-size: 13px;
+            padding: 10px 12px;
+        }
+
+    .vme-rank {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 700;
+        background: var(--bg-secondary, #f1f5f9);
+        color: var(--text-muted, #64748b);
+    }
+
+        .vme-rank.r1 { background: #fde68a; color: #92400e; }
+        .vme-rank.r2 { background: #e2e8f0; color: #334155; }
+        .vme-rank.r3 { background: #fed7aa; color: #9a3412; }
+
+    .vme-progress {
+        height: 8px;
+        border-radius: 6px;
+        background: var(--bg-secondary, #e2e8f0);
+        overflow: hidden;
+    }
+
+        .vme-progress > div {
+            height: 100%;
+            border-radius: 6px;
+            background: var(--vme-green);
+        }
+
+    .vme-empty {
+        text-align: center;
+        color: var(--text-muted, #94a3b8);
+        padding: 36px 10px;
+    }
+
+        .vme-empty i {
+            display: block;
+            font-size: 34px;
+            opacity: .55;
+            margin-bottom: 6px;
+        }
+
+    @@media (max-width: 767.98px) {
+        .vme-stepper { width: 100%; }
+        .vme-step-line { flex: 1; width: auto; }
+        .vme-stepbar-tools { width: 100%; }
+        .vme-search { flex: 1; width: auto; }
+        .vme-summary-count { border-right: 0; padding-right: 0; }
+    }
+</style>
+
+<section class="main-container vme-page">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            <PageHeading Tittle="View Master Enquiry">
+                <div class="form-box">
+                    <select class="form-input" @bind="SessionId" @bind:after="OnSessionChanged">
+                        @foreach (var s in sessionlist)
+                        {
+                            <option value="@s.SessionId">@s.SessionName</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-box">
+                    <button class="btn btn-sm btn-outline-primary" type="button" @onclick="RefreshAll"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+                </div>
+            </PageHeading>
+        </div>
+
+        @if (!AccessChecked)
+        {
+        }
+        else if (!HasMasterAccess)
+        {
+            <div class="col-12 p-1">
+                <div class="vme-card">
+                    <div class="vme-empty">
+                        <i class="bi bi-shield-lock"></i>
+                        <p class="mt-2 mb-0 fw-semibold">You are not allowed to manage enquiry assignment.</p>
+                        <small>Ask the admin to give the <b>View Master Enquiry</b> activity to your role.</small>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            var kpi = summary.Kpi;
+            @* ---------------- KPI ---------------- *@
+            <div class="col-12 p-1">
+                <div class="row g-2">
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="vme-kpi k-indigo">
+                            <div class="vme-kpi-icon"><i class="bi bi-journal-text"></i></div>
+                            <div><div class="vme-kpi-label">Total Enquiry</div><div class="vme-kpi-value">@kpi.TotalEnquiry</div><div class="vme-kpi-sub">This session</div></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="vme-kpi k-slate">
+                            <div class="vme-kpi-icon"><i class="bi bi-inbox"></i></div>
+                            <div><div class="vme-kpi-label">Unassigned</div><div class="vme-kpi-value">@kpi.Unassigned</div><div class="vme-kpi-sub"><b>@Percent(kpi.Unassigned, kpi.TotalEnquiry)%</b> open, not given</div></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="vme-kpi k-sky">
+                            <div class="vme-kpi-icon"><i class="bi bi-person-check"></i></div>
+                            <div><div class="vme-kpi-label">Assigned</div><div class="vme-kpi-value">@kpi.Assigned</div><div class="vme-kpi-sub"><b>@Percent(kpi.Assigned, kpi.TotalEnquiry)%</b> of total</div></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="vme-kpi k-teal">
+                            <div class="vme-kpi-icon"><i class="bi bi-telephone-outbound"></i></div>
+                            <div><div class="vme-kpi-label">Followed-up</div><div class="vme-kpi-value">@kpi.FollowedUp</div><div class="vme-kpi-sub"><b>@Percent(kpi.FollowedUp, kpi.Assigned)%</b> of assigned</div></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="vme-kpi k-green">
+                            <div class="vme-kpi-icon"><i class="bi bi-person-vcard"></i></div>
+                            <div><div class="vme-kpi-label">Converted</div><div class="vme-kpi-value">@kpi.Converted</div><div class="vme-kpi-sub"><b>@Percent(kpi.Converted, kpi.TotalEnquiry)%</b> to registration</div></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="vme-kpi k-amber">
+                            <div class="vme-kpi-icon"><i class="bi bi-hourglass-split"></i></div>
+                            <div><div class="vme-kpi-label">Pending</div><div class="vme-kpi-value">@kpi.Pending</div><div class="vme-kpi-sub"><b>@Percent(kpi.Pending, kpi.TotalEnquiry)%</b> need action</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ---------------- Charts ---------------- *@
+            <div class="col-12 p-1">
+                <div class="row g-2">
+                    <div class="col-12 col-xl-7">
+                        <div class="vme-card">
+                            <div class="vme-card-head"><span><span class="vme-head-icon"><i class="bi bi-bar-chart-line"></i></span>User-wise Performance</span><span class="vme-subtext fw-normal">@ChartUsers.Count users</span></div>
+                            <div class="vme-card-body">
+                                @if (ChartUsers.Any())
+                                {
+                                    <div @key="ChartKey">
+                                        <ApexChart TItem="EnquiryAssignmentUserSummary" Options="barOptions" XAxisType="ApexCharts.XAxisType.Category">
+                                            <ApexPointSeries TItem="EnquiryAssignmentUserSummary" Items="ChartUsers" Name="Assigned" SeriesType="SeriesType.Bar" XValue="x => x.UserName" YValue="x => (decimal)x.Assigned" />
+                                            <ApexPointSeries TItem="EnquiryAssignmentUserSummary" Items="ChartUsers" Name="Followed-up" SeriesType="SeriesType.Bar" XValue="x => x.UserName" YValue="x => (decimal)x.FollowedUp" />
+                                            <ApexPointSeries TItem="EnquiryAssignmentUserSummary" Items="ChartUsers" Name="Converted" SeriesType="SeriesType.Bar" XValue="x => x.UserName" YValue="x => (decimal)x.Converted" />
+                                            <ApexPointSeries TItem="EnquiryAssignmentUserSummary" Items="ChartUsers" Name="Completed" SeriesType="SeriesType.Bar" XValue="x => x.UserName" YValue="x => (decimal)x.Completed" />
+                                        </ApexChart>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="vme-empty"><i class="bi bi-bar-chart"></i><p class="mb-0">No enquiry is assigned yet.</p></div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-5">
+                        <div class="vme-card">
+                            <div class="vme-card-head"><span><span class="vme-head-icon"><i class="bi bi-pie-chart"></i></span>Assigned Distribution</span><span class="vme-subtext fw-normal">@kpi.Assigned assigned</span></div>
+                            <div class="vme-card-body">
+                                @if (ChartUsers.Any())
+                                {
+                                    <div @key="ChartKey">
+                                        <ApexChart TItem="EnquiryAssignmentUserSummary" Options="donutOptions">
+                                            <ApexPointSeries TItem="EnquiryAssignmentUserSummary" Items="ChartUsers" Name="Assigned" SeriesType="SeriesType.Donut" XValue="x => x.UserName" YValue="x => (decimal)x.Assigned" />
+                                        </ApexChart>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="vme-empty"><i class="bi bi-pie-chart"></i><p class="mb-0">No data</p></div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @* ---------------- Tabs ---------------- *@
+            <div class="col-12 p-1">
+                <div class="vme-card">
+                    <div class="vme-tabbar">
+                        <div class="vme-tabs">
+                            <button type="button" class="vme-tab @(ActiveTab == "list" ? "active" : "")" @onclick='() => ActiveTab = "list"'><i class="bi bi-list-check"></i>Assign Enquiry<span class="vme-count">@enquiries.Count</span></button>
+                            <button type="button" class="vme-tab @(ActiveTab == "perf" ? "active" : "")" @onclick='() => ActiveTab = "perf"'><i class="bi bi-trophy"></i>User Performance<span class="vme-count">@summary.Users.Count</span></button>
+                            <button type="button" class="vme-tab @(ActiveTab == "reassign" ? "active" : "")" @onclick="OpenReassignTab"><i class="bi bi-arrow-left-right"></i>Reassign / Return<span class="vme-count">@summary.Kpi.Pending</span></button>
+                            <button type="button" class="vme-tab @(ActiveTab == "log" ? "active" : "")" @onclick="OpenLogTab"><i class="bi bi-clock-history"></i>Assignment Log</button>
+                        </div>
+                    </div>
+
+                    @if (ActiveTab == "list")
+                    {
+                        <div class="vme-stepbar">
+                            <div class="vme-stepper">
+                                <div class="vme-step @(WizardStep == 1 ? "active" : "done")" @onclick="BackToStep1">
+                                    <span class="vme-step-no">@if (WizardStep > 1)
+                                        {
+                                            <i class="bi bi-check-lg"></i>
+                                        }
+                                        else
+                                        {
+                                            @("1")
+                                        }</span>
+                                    <div><div class="vme-step-title">Select Enquiries</div><div class="vme-step-sub">@SelectedCount selected</div></div>
+                                </div>
+                                <div class="vme-step-line @(WizardStep > 1 ? "done" : "")"></div>
+                                <div class="vme-step @(WizardStep == 2 ? "active" : "")" @onclick="GoToStep2">
+                                    <span class="vme-step-no">2</span>
+                                    <div><div class="vme-step-title">Select User &amp; Assign</div><div class="vme-step-sub">@(SelectedUser?.UserName ?? "No user selected")</div></div>
+                                </div>
+                            </div>
+
+                            @if (WizardStep == 1)
+                            {
+                                <div class="vme-stepbar-tools">
+                                    <div class="form-box-group static-label vme-search">
+                                        <input class="floating-input" placeholder=" " maxlength="100" @bind="filter.SearchText" @onkeyup="SearchKeyUp" />
+                                        <label class="floating-label">Name / Mobile / Enq No.</label>
+                                    </div>
+                                    <button class="ui fade op-1 animated button form-btn" type="button" @onclick="ApplyFilter">
+                                        <div class="visible content">Search</div>
+                                        <div class="hidden content"><i class="bi bi-search"></i></div>
+                                    </button>
+                                    <button class="icon-btn icon-btn-white open-popup vme-filter-btn" type="button" title="Apply Filter" @onclick="OpenFilterPopup">
+                                        <i class="bi bi-sliders"></i>
+                                        @if (ActiveFilterCount > 0)
+                                        {
+                                            <span class="vme-filter-dot">@ActiveFilterCount</span>
+                                        }
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @* ---------- Assign enquiry : step 1 (filter + select enquiries) ---------- *@
+                    @if (ActiveTab == "list" && WizardStep == 1)
+                    {
+                        <div class="vme-section">
+                            <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+                                <span class="fw-semibold small"><i class="bi bi-mortarboard me-1"></i>Class-wise</span>
+                                <span class="vme-legend"><i style="background:var(--text-muted,#94a3b8)"></i>Total</span>
+                                <span class="vme-legend"><i style="background:var(--vme-green)"></i>Unassigned open</span>
+                                <span class="vme-subtext ms-auto">Click a class to filter</span>
+                            </div>
+                            <div class="vme-class-strip">
+                                <span class="vme-chip @(string.IsNullOrEmpty(filter.Course) ? "active" : "")" @onclick='() => FilterClass("")'>
+                                    All Class <span class="vme-n" title="Total">@classWise.Sum(x => x.Total)</span><span class="vme-u" title="Unassigned open">@classWise.Sum(x => x.Unassigned)</span>
+                                </span>
+                                @foreach (var c in classWise)
+                                {
+                                    <span class="vme-chip @(filter.Course == c.ClassCode ? "active" : "")" @onclick="() => FilterClass(c.ClassCode)">
+                                        @c.ClassName <span class="vme-n" title="Total">@c.Total</span><span class="vme-u" title="Unassigned open">@c.Unassigned</span>
+                                    </span>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="vme-toolbar">
+                            <span class="vme-stat"><b>@enquiries.Count</b>Showing</span>
+                            <span class="vme-stat ok"><b>@enquiries.Count(x => x.EnquiryState == 1 && x.AssignedToUserSid == 0)</b>Open unassigned</span>
+                            <span class="vme-stat sel"><i class="bi bi-check2-square"></i><b>@SelectedCount</b>Selected</span>
+                            @if (ActiveFilterCount > 0)
+                            {
+                                <span class="vme-stat"><i class="bi bi-funnel"></i><b>@ActiveFilterCount</b>Filter applied<a class="ms-1 text-danger" role="button" title="Clear filter" @onclick="ClearFilter"><i class="bi bi-x-circle-fill"></i></a></span>
+                            }
+                            <div class="ms-auto d-flex flex-wrap gap-2 align-items-center">
+                                <button class="btn btn-primary btn-sm px-3" type="button" disabled="@(SelectedCount == 0)" @onclick="GoToStep2">Next: Select User <i class="bi bi-arrow-right ms-1"></i></button>
+                            </div>
+                        </div>
+
+                        <div class="quick-main">
+                            <div class="grid-box-with-btn">
+                                <QuickGrid Items="@EnquiryQuery" Pagination="@pagination" Class="table" RowClass="@EnquiryRowClass">
+                                    <TemplateColumn Title="" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                        <HeaderTemplate>
+                                            <input type="checkbox"
+                                                   class="form-check-input"
+                                                   title="Select all (filtered)"
+                                                   checked="@AllEnquiriesSelected"
+                                                   @onchange="ToggleAllEnquiries" />
+                                        </HeaderTemplate>
+                                        <ChildContent>
+                                            <input type="checkbox"
+                                                   class="form-check-input"
+                                                   @bind="context.IsSelected" />
+                                        </ChildContent>
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Enq No." Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.EnquiryNo)">
+                                        <span class="vme-enqno">@(string.IsNullOrWhiteSpace(context.EnquiryNo) ? " " : context.EnquiryNo)</span>
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Student / Father" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.StudentName)">
+                                        <div class="vme-name">@(string.IsNullOrWhiteSpace(context.StudentName) ? " " : context.StudentName)</div>
+                                        @if (!string.IsNullOrWhiteSpace(context.FatherName))
+                                        {
+                                            <div class="vme-subtext"><i class="bi bi-person me-1"></i>@(string.IsNullOrWhiteSpace(context.FatherName) ? " " : context.FatherName)</div>
+                                        }
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Mobile">
+                                        @if (!string.IsNullOrWhiteSpace(context.MobileNo))
+                                        {
+                                            <span class="text-nowrap"><i class="bi bi-telephone text-muted me-1"></i>@PiiMask.Mobile(context.MobileNo)</span>
+                                        }
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Class" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.ClassName)">
+                                        @(string.IsNullOrWhiteSpace(context.ClassName) ? " " : context.ClassName)
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Source" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.SourceOfEnquiry)">
+                                        <span class="vme-subtext">@(string.IsNullOrWhiteSpace(context.SourceOfEnquiry) ? " " : context.SourceOfEnquiry)</span>
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Enq. Date"
+                                                    Sortable="true"
+                                                    SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.EnquiryDate)"
+                                                    Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                        <span class="text-nowrap">@(context.EnquiryDate == default ? " " : context.EnquiryDate.ToString("dd-MM-yyyy"))</span>
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Status" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                        @if (context.EnquiryState != 0)
+                                        {
+                                            <span class="vme-badge @StateClass(context.EnquiryState)">@StateText(context.EnquiryState)</span>
+                                        }
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Assigned To"
+                                                    Sortable="true"
+                                                    SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.AssignedToName)">
+                                        @if (context.AssignedToUserSid > 0)
+                                        {
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="vme-avatar sm">@Initials(context.AssignedToName)</span>
+                                                <div>
+                                                    <div class="vme-name">@(string.IsNullOrWhiteSpace(context.AssignedToName) ? " " : context.AssignedToName)</div>
+                                                    <div class="vme-subtext">@(context.AssignedDate?.ToString("dd-MM-yyyy") ?? " ")</div>
+                                                </div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="vme-badge vme-unassigned"><i class="bi bi-dash-circle"></i>Unassigned</span>
+                                        }
+                                    </TemplateColumn>
+
+                                    <TemplateColumn Title="Follow-ups"  Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center"
+                                                    Sortable="true" Class="text-center"
+                                                    SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.FollowupCount)">
+                                        <span class="vme-fu @(context.FollowupCount == 0 ? "zero" : "")">@context.FollowupCount</span>
+                                    </TemplateColumn>
+                                </QuickGrid>
+
+                                @if (!enquiries.Any())
+                                {
+                                    <div class="vme-empty"><i class="bi bi-search"></i>No enquiry found for this filter.</div>
+                                }
+                            </div>
+                            <div class="footer-pagination">
+                                <div class="d-flex align-items-center">
+                                    <div class="welcome-text w-100">
+                                        <Paginator State="@pagination" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    @* ---------- Assign enquiry : step 2 (user) ---------- *@
+                    @if (ActiveTab == "list" && WizardStep == 2)
+                    {
+                        var sel = enquiries.Where(x => x.IsSelected).ToList();
+                        <div class="vme-section pb-3">
+                            <div class="vme-summary mb-3">
+                                <div class="vme-summary-count">
+                                    <div class="vme-kpi-icon" style="--k:var(--vme-accent)"><i class="bi bi-collection"></i></div>
+                                    <div><div class="vme-kpi-value">@sel.Count</div><div class="vme-kpi-label">Enquiries selected</div></div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @foreach (var g in sel.GroupBy(x => string.IsNullOrWhiteSpace(x.ClassName) ? "No Class" : x.ClassName))
+                                    {
+                                        <span class="vme-badge vme-open">@g.Key : @g.Count()</span>
+                                    }
+                                </div>
+                                <div class="ms-auto d-flex flex-wrap gap-2">
+                                    <span class="vme-badge vme-unassigned">Unassigned: @sel.Count(x => x.AssignedToUserSid == 0)</span>
+                                    <span class="vme-badge vme-warn">Already with a user: @sel.Count(x => x.AssignedToUserSid > 0)</span>
+                                </div>
+                            </div>
+
+                            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                                <span class="fw-semibold"><i class="bi bi-people me-1"></i>Select the user to give these enquiries</span>
+                                <div class="input-group input-group-sm ms-auto" style="width:260px">
+                                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                                    <input class="form-control" placeholder="Search user / role..." @bind="UserSearch" @bind:event="oninput" />
+                                </div>
+                            </div>
+
+                            <div class="quick-main vme-grid-auto">
+                                <div class="grid-box-with-btn">
+                                    <QuickGrid Items="@StepUserQuery" Pagination="@userPagination" Class="table" RowClass="@StepUserRowClass">
+                                        <TemplateColumn Title="" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                            <input type="radio" class="form-check-input" name="vmeAssignUser"
+                                                   checked="@(ManualUserSid == context.UserSid)"
+                                                   @onchange="() => ManualUserSid = context.UserSid" />
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="User" Sortable="true" SortBy="GridSort<AssignableUserResponse>.ByAscending(x => x.UserName)">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="vme-avatar sm">@Initials(context.UserName)</span>
+                                                <div><div class="vme-name">@(string.IsNullOrWhiteSpace(context.UserName) ? " " : context.UserName)</div><div class="vme-subtext">@(string.IsNullOrWhiteSpace(context.RoleName) ? " " : context.RoleName)</div></div>
+                                            </div>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Assigned" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<AssignableUserResponse>.ByAscending(x => x.AssignedCount)">
+                                            <b>@context.AssignedCount</b>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Open / Pending" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<AssignableUserResponse>.ByAscending(x => x.OpenCount)">
+                                            <span class="vme-badge vme-warn">@context.OpenCount</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Followed-up" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right">
+                                            @(UserStat(context.UserSid)?.FollowedUp ?? 0)
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Converted" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right">
+                                            <span class="vme-badge vme-converted">@(UserStat(context.UserSid)?.Converted ?? 0)</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Total Given" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right">
+                                            @(UserStat(context.UserSid)?.TotalGiven ?? 0)
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Last Assigned">
+                                            <span class="vme-subtext text-nowrap">@(UserStat(context.UserSid)?.LastAssignedOn?.ToString("dd-MM-yyyy") ?? " ")</span>
+                                        </TemplateColumn>
+                                    </QuickGrid>
+                                    @if (!FilteredUsers.Any())
+                                    {
+                                        <div class="vme-empty"><i class="bi bi-person-x"></i>No staff user found.</div>
+                                    }
+                                </div>
+                                <div class="footer-pagination">
+                                    <div class="d-flex align-items-center">
+                                        <div class="welcome-text w-100">
+                                            <Paginator State="@userPagination" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if (SelectedUser != null)
+                            {
+                                var already = sel.Count(x => x.AssignedToUserSid == SelectedUser.UserSid);
+                                var withOthers = sel.Where(x => x.AssignedToUserSid > 0 && x.AssignedToUserSid != SelectedUser.UserSid).ToList();
+                                var notOpen = sel.Count(x => x.EnquiryState != 1);
+                                <div class="vme-preview mt-3">
+                                    <div class="fw-semibold"><i class="bi bi-person-badge me-1 text-primary"></i>@SelectedUser.UserName already has @SelectedUser.AssignedCount enquiries (@SelectedUser.OpenCount open).</div>
+                                    <ul>
+                                        <li><i class="bi bi-check-circle-fill text-success"></i><span><b>@(sel.Count - already - notOpen)</b> enquiries will be given now.</span></li>
+                                        @if (already > 0)
+                                        {
+                                            <li class="text-muted"><i class="bi bi-skip-forward-circle"></i><span>@already already with @SelectedUser.UserName &mdash; will be skipped.</span></li>
+                                        }
+                                        @if (withOthers.Any())
+                                        {
+                                            <li class="text-danger"><i class="bi bi-arrow-left-right"></i><span>@withOthers.Count currently with other users (@string.Join(", ", withOthers.GroupBy(x => x.AssignedToName).Select(g => $"{g.Key}: {g.Count()}"))) &mdash; will be moved to @SelectedUser.UserName.</span></li>
+                                        }
+                                        @if (notOpen > 0)
+                                        {
+                                            <li class="text-muted"><i class="bi bi-slash-circle"></i><span>@notOpen converted / closed &mdash; will be skipped.</span></li>
+                                        }
+                                    </ul>
+                                </div>
+                            }
+                        </div>
+                        <div class="vme-allot-bar d-flex flex-wrap gap-2 align-items-center">
+                            <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="BackToStep1"><i class="bi bi-arrow-left me-1"></i>Back</button>
+                            <div class="input-group input-group-sm" style="max-width:380px">
+                                <span class="input-group-text"><i class="bi bi-chat-left-text"></i></span>
+                                <input class="form-control" maxlength="250" placeholder="Remarks (optional)" @bind="ManualRemarks" />
+                            </div>
+                            <button class="btn btn-outline-danger btn-sm ms-auto" type="button" disabled="@(SelectedCount == 0 || IsSaving)" @onclick="UnassignSelected"><i class="bi bi-person-dash me-1"></i>Unassign Selected</button>
+                            <button class="btn btn-success btn-sm px-3" type="button" disabled="@(SelectedCount == 0 || SelectedUser == null || IsSaving)" @onclick="AssignSelected">
+                                <i class="bi bi-send-check me-1"></i>Assign @SelectedCount to @(SelectedUser?.UserName ?? "user")
+                            </button>
+                        </div>
+                    }
+
+                    @* ---------- User performance ---------- *@
+                    @if (ActiveTab == "perf")
+                    {
+                        <div class="vme-section pb-3">
+                            <div class="quick-main vme-grid-auto">
+                                <div class="grid-box-with-btn">
+                                    <QuickGrid Items="@PerfQuery" Pagination="@perfPagination" Class="table">
+                                        <TemplateColumn Title="#" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center" Sortable="true" SortBy="GridSort<RankedUser>.ByAscending(x => x.Rank)">
+                                            <span class="vme-rank @(context.Rank <= 3 ? $"r{context.Rank}" : "")">@context.Rank</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="User" Sortable="true" SortBy="GridSort<RankedUser>.ByAscending(x => x.U.UserName)">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="vme-avatar sm">@Initials(context.U.UserName)</span>
+                                                <div><div class="vme-name">@(string.IsNullOrWhiteSpace(context.U.UserName) ? " " : context.U.UserName)</div><div class="vme-subtext">@(string.IsNullOrWhiteSpace(context.U.RoleName) ? " " : context.U.RoleName)</div></div>
+                                            </div>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Total Given" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.TotalGiven)">
+                                            @context.U.TotalGiven
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Assigned" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.Assigned)">
+                                            <b>@context.U.Assigned</b>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Followed-up" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.FollowedUp)">
+                                            @context.U.FollowedUp
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Follow-ups" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Class="text-center" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.TotalFollowups)">
+                                            @context.U.TotalFollowups
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Converted" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.Converted)">
+                                            <span class="vme-badge vme-converted">@context.U.Converted</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Closed" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.Closed)">
+                                            <span class="vme-badge vme-closed">@context.U.Closed</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Done" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.Completed)">
+                                            @context.U.Completed
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Pending" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.Pending)">
+                                            <span class="vme-badge vme-warn">@context.U.Pending</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Conversion" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.Conversion)">
+                                            <div class="d-flex align-items-center gap-2" style="min-width:150px">
+                                                <div class="vme-progress flex-grow-1" title="Conversion @context.Conversion%">
+                                                    <div style="width:@(context.Conversion)%"></div>
+                                                </div>
+                                                <span class="small fw-bold">@context.Conversion%</span>
+                                            </div>
+                                            <div class="vme-subtext">Follow-up @Percent(context.U.FollowedUp, context.U.Assigned)%</div>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Last Assigned" Sortable="true" SortBy="GridSort<RankedUser>.ByDescending(x => x.U.LastAssignedOn)">
+                                            <span class="vme-subtext text-nowrap">@(context.U.LastAssignedOn?.ToString("dd-MM-yyyy") ?? " ")</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Action" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                            @if (context.U.Pending > 0)
+                                            {
+                                                <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" title="Move pending enquiries of this user" @onclick="() => OpenReassignFor(context.U.UserSid)">
+                                                    <i class="bi bi-arrow-left-right me-1"></i>Reassign
+                                                </button>
+                                            }
+                                        </TemplateColumn>
+                                    </QuickGrid>
+                                    @if (!summary.Users.Any())
+                                    {
+                                        <div class="vme-empty"><i class="bi bi-people"></i>No data</div>
+                                    }
+                                </div>
+                                <div class="footer-pagination">
+                                    <div class="d-flex align-items-center">
+                                        <div class="welcome-text w-100">
+                                            <Paginator State="@perfPagination" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    @* ---------- Reassign / Return ---------- *@
+                    @if (ActiveTab == "reassign")
+                    {
+                        var fromUser = summary.Users.FirstOrDefault(x => x.UserSid == ReassignFromUserSid);
+                        var toUser = users.FirstOrDefault(x => x.UserSid == ReassignToUserSid);
+                        <div class="vme-section">
+                            <div class="row g-3">
+                                <div class="col-12 col-xl-5">
+                                    <div class="vme-filter-title mt-3"><span class="vme-step-no vme-step-mini">1</span>Select the user whose enquiries you want to move</div>
+                                    <div class="quick-main vme-grid-auto">
+                                        <div class="grid-box-with-btn">
+                                            <QuickGrid Items="@ReassignFromQuery" Pagination="@fromUserPagination" Class="table" RowClass="@FromUserRowClass">
+                                                <TemplateColumn Title="" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                                    <input type="radio" class="form-check-input" name="vmeFromUser"
+                                                           checked="@(ReassignFromUserSid == context.UserSid)"
+                                                           @onchange="() => SelectFromUser(context.UserSid)" />
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="User" Sortable="true" SortBy="GridSort<EnquiryAssignmentUserSummary>.ByAscending(x => x.UserName)">
+                                                    <div class="vme-name">@(string.IsNullOrWhiteSpace(context.UserName) ? " " : context.UserName)</div>
+                                                    <div class="vme-subtext">@(string.IsNullOrWhiteSpace(context.RoleName) ? " " : context.RoleName)</div>
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="Given" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<EnquiryAssignmentUserSummary>.ByDescending(x => x.Assigned)">
+                                                    <b>@context.Assigned</b>
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="Done" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<EnquiryAssignmentUserSummary>.ByDescending(x => x.Completed)">
+                                                    <span class="vme-badge vme-converted">@context.Completed</span>
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="Pending" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<EnquiryAssignmentUserSummary>.ByDescending(x => x.Pending)">
+                                                    <span class="vme-badge vme-warn">@context.Pending</span>
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="Done %" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right">
+                                                    <span class="small fw-bold">@Percent(context.Completed, context.Assigned)%</span>
+                                                </TemplateColumn>
+                                            </QuickGrid>
+                                            @if (!ReassignFromUsers.Any())
+                                            {
+                                                <div class="vme-empty"><i class="bi bi-person-x"></i>No user has any enquiry yet.</div>
+                                            }
+                                        </div>
+                                        <div class="footer-pagination">
+                                            <div class="d-flex align-items-center">
+                                                <div class="welcome-text w-100">
+                                                    <Paginator State="@fromUserPagination" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 col-xl-7">
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <div class="vme-filter-title mb-0"><span class="vme-step-no vme-step-mini">2</span>Enquiries with @(fromUser?.UserName ?? "the selected user")</div>
+                                        @if (fromUser != null)
+                                        {
+                                            <div class="ms-auto vme-tabs">
+                                                <button type="button" class="vme-tab @(ReassignState == 1 ? "active" : "")" @onclick="() => SetReassignState(1)">Pending<span class="vme-count">@fromUser.Pending</span></button>
+                                                <button type="button" class="vme-tab @(ReassignState == 0 ? "active" : "")" @onclick="() => SetReassignState(0)">All<span class="vme-count">@fromUser.Assigned</span></button>
+                                            </div>
+                                        }
+                                    </div>
+                                    @if (fromUser == null)
+                                    {
+                                        <div class="vme-card"><div class="vme-empty"><i class="bi bi-hand-index"></i>Select a user on the left to see his / her enquiries.</div></div>
+                                    }
+                                    else
+                                    {
+                                        @* <div class="d-flex flex-wrap gap-2 mb-2">
+                                            <span class="vme-stat"><b>@fromUser.Assigned</b>Given</span>
+                                            <span class="vme-stat ok"><b>@fromUser.Completed</b>Done</span>
+                                            <span class="vme-stat"><b class="text-warning">@fromUser.Pending</b>Pending</span>
+                                            <span class="vme-stat sel"><i class="bi bi-check2-square"></i><b>@ReassignSelectedCount</b>Selected</span>
+                                        </div> *@
+                                        <div class="quick-main vme-grid-auto">
+                                            <div class="grid-box-with-btn">
+                                                <QuickGrid Items="@ReassignQuery" Pagination="@reassignPagination" Class="table" RowClass="@EnquiryRowClass">
+                                                    <TemplateColumn Title="" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                                        <HeaderTemplate>
+                                                            <input type="checkbox" class="form-check-input" title="Select all open"
+                                                                   checked="@AllReassignSelected" @onchange="ToggleAllReassign" />
+                                                        </HeaderTemplate>
+                                                        <ChildContent>
+                                                            @if (context.EnquiryState == 1)
+                                                            {
+                                                                <input type="checkbox" class="form-check-input" @bind="context.IsSelected" />
+                                                            }
+                                                        </ChildContent>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Enq No." Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.EnquiryNo)">
+                                                        <span class="vme-enqno">@(string.IsNullOrWhiteSpace(context.EnquiryNo) ? " " : context.EnquiryNo)</span>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Student / Father" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.StudentName)">
+                                                        <div class="vme-name">@(string.IsNullOrWhiteSpace(context.StudentName) ? " " : context.StudentName)</div>
+                                                        <div class="vme-subtext">@(string.IsNullOrWhiteSpace(context.FatherName) ? " " : context.FatherName)</div>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Class" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.ClassName)">
+                                                        @(string.IsNullOrWhiteSpace(context.ClassName) ? " " : context.ClassName)
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Status" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                                        <span class="vme-badge @StateClass(context.EnquiryState)">@StateText(context.EnquiryState)</span>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Follow-ups" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center" Class="text-center" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.FollowupCount)">
+                                                        <span class="vme-fu @(context.FollowupCount == 0 ? "zero" : "")">@context.FollowupCount</span>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Given On" Sortable="true" SortBy="GridSort<MasterEnquiryResponse>.ByAscending(x => x.AssignedDate)">
+                                                        <span class="vme-subtext text-nowrap">@(context.AssignedDate?.ToString("dd-MM-yyyy") ?? " ")</span>
+                                                    </TemplateColumn>
+                                                </QuickGrid>
+                                                @if (!reassignEnquiries.Any())
+                                                {
+                                                    <div class="vme-empty"><i class="bi bi-inbox"></i>No enquiry found.</div>
+                                                }
+                                            </div>
+                                            <div class="footer-pagination">
+                                                <div class="d-flex align-items-center">
+                                                    <div class="welcome-text w-100">
+                                                        <Paginator State="@reassignPagination" />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+
+                                @if (fromUser != null && ReassignSelectedCount > 0)
+                                {
+                                    <div class="col-12">
+                                        <div class="vme-filter-title"><span class="vme-step-no vme-step-mini">3</span>Give the selected @ReassignSelectedCount enquiries to</div>
+                                        <div class="quick-main vme-grid-auto">
+                                            <div class="grid-box-with-btn">
+                                                <QuickGrid Items="@ReassignToQuery" Pagination="@toUserPagination" Class="table" RowClass="@ToUserRowClass">
+                                                    <TemplateColumn Title="" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                                        <input type="radio" class="form-check-input" name="vmeToUser"
+                                                               checked="@(ReassignToUserSid == context.UserSid)"
+                                                               @onchange="() => ReassignToUserSid = context.UserSid" />
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="User" Sortable="true" SortBy="GridSort<AssignableUserResponse>.ByAscending(x => x.UserName)">
+                                                        <div class="d-flex align-items-center gap-2">
+                                                            <span class="vme-avatar sm">@Initials(context.UserName)</span>
+                                                            <div><div class="vme-name">@(string.IsNullOrWhiteSpace(context.UserName) ? " " : context.UserName)</div><div class="vme-subtext">@(string.IsNullOrWhiteSpace(context.RoleName) ? " " : context.RoleName)</div></div>
+                                                        </div>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Assigned" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<AssignableUserResponse>.ByAscending(x => x.AssignedCount)">
+                                                        @context.AssignedCount
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Open / Pending" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<AssignableUserResponse>.ByAscending(x => x.OpenCount)">
+                                                        <span class="vme-badge vme-warn">@context.OpenCount</span>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Converted" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right">
+                                                        <span class="vme-badge vme-converted">@(UserStat(context.UserSid)?.Converted ?? 0)</span>
+                                                    </TemplateColumn>
+                                                    <TemplateColumn Title="Conversion %" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right">
+                                                        @{ var ts = UserStat(context.UserSid); }
+                                                        <span class="small fw-bold">@Percent(ts?.Converted ?? 0, ts?.Assigned ?? 0)%</span>
+                                                    </TemplateColumn>
+                                                </QuickGrid>
+                                            </div>
+                                            <div class="footer-pagination">
+                                                <div class="d-flex align-items-center">
+                                                    <div class="welcome-text w-100">
+                                                        <Paginator State="@toUserPagination" />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <div class="vme-allot-bar d-flex flex-wrap gap-2 align-items-center mt-3">
+                            <div class="input-group input-group-sm" style="max-width:380px">
+                                <span class="input-group-text"><i class="bi bi-chat-left-text"></i></span>
+                                <input class="form-control" maxlength="250" placeholder="Remarks (optional)" @bind="ReassignRemarks" />
+                            </div>
+                            <button class="btn btn-outline-danger btn-sm ms-auto" type="button" disabled="@(ReassignSelectedCount == 0 || IsSaving)" @onclick="ReturnSelected">
+                                <i class="bi bi-box-arrow-in-left me-1"></i>Return @ReassignSelectedCount to Unassigned
+                            </button>
+                            <button class="btn btn-success btn-sm px-3" type="button" disabled="@(ReassignSelectedCount == 0 || toUser == null || IsSaving)" @onclick="TransferSelected">
+                                <i class="bi bi-arrow-left-right me-1"></i>Transfer @ReassignSelectedCount to @(toUser?.UserName ?? "user")
+                            </button>
+                        </div>
+                    }
+
+                    @* ---------- Log ---------- *@
+                    @if (ActiveTab == "log")
+                    {
+                        <div class="vme-section">
+                            <div class="vme-filter">
+                                <div class="vme-filter-title"><i class="bi bi-funnel"></i>Filter Log</div>
+                                <div class="row g-2">
+                                    <div class="col-6 col-md-3 col-xl-2">
+                                        <div class="form-box-group static-label">
+                                            <input type="date" class="floating-input" placeholder=" " @bind="logRequest.FromDate" />
+                                            <label class="floating-label">From Date</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-6 col-md-3 col-xl-2">
+                                        <div class="form-box-group static-label">
+                                            <input type="date" class="floating-input" placeholder=" " @bind="logRequest.ToDate" />
+                                            <label class="floating-label">To Date</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-8 col-md-4 col-xl-3">
+                                        <div class="form-box-group static-label">
+                                            <select class="floating-input" @bind="logRequest.UserSid">
+                                                <option value="0">All Users</option>
+                                                @foreach (var u in users)
+                                                {
+                                                    <option value="@u.UserSid">@u.UserName</option>
+                                                }
+                                            </select>
+                                            <label class="floating-label">Given To</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-4 col-md-2">
+                                        <button class="btn btn-primary btn-sm mt-1 px-3" type="button" @onclick="LoadLog"><i class="bi bi-search me-1"></i>Search</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="vme-section pb-3">
+                            <div class="quick-main vme-grid-auto">
+                                <div class="grid-box-with-btn">
+                                    <QuickGrid Items="@LogQuery" Pagination="@logPagination" Class="table">
+                                        <TemplateColumn Title="Date / Time" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByDescending(x => x.CreatedDate)">
+                                            <div class="vme-name text-nowrap">@context.CreatedDate.ToString("dd-MM-yyyy")</div>
+                                            <div class="vme-subtext">@context.CreatedDate.ToString("hh:mm tt")</div>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Action" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByAscending(x => x.ActionType)">
+                                            @{ var isAssign = context.ActionType == "Assign"; }
+                                            <span class="vme-badge @(isAssign ? "vme-converted" : "vme-closed")"><i class="bi @(isAssign ? "bi-person-plus" : "bi-person-dash")"></i>@(string.IsNullOrWhiteSpace(context.ActionType) ? " " : context.ActionType)</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Mode" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByAscending(x => x.AssignMode)">
+                                            <span class="vme-badge @ModeClass(context.AssignMode)">@(string.IsNullOrWhiteSpace(context.AssignMode) ? " " : context.AssignMode)</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Given To" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByAscending(x => x.AssignedToName)">
+                                            @if (string.IsNullOrEmpty(context.AssignedToName))
+                                            {
+                                                <span class="vme-subtext"> </span>
+                                            }
+                                            else
+                                            {
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <span class="vme-avatar sm">@Initials(context.AssignedToName)</span>
+                                                    <span class="vme-name">@(string.IsNullOrWhiteSpace(context.AssignedToName) ? " " : context.AssignedToName)</span>
+                                                </div>
+                                            }
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Enquiries" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByDescending(x => x.EnquiryCount)">
+                                            <b>@context.EnquiryCount</b>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Reassigned" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Right" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByDescending(x => x.ReassignedCount)">
+                                            @context.ReassignedCount
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Remarks">
+                                            <span class="vme-subtext">@(string.IsNullOrWhiteSpace(context.Remarks) ? " " : context.Remarks)</span>
+                                        </TemplateColumn>
+                                        <TemplateColumn Title="Done By" Sortable="true" SortBy="GridSort<EnquiryAssignmentLogResponse>.ByAscending(x => x.CreatedBy)">
+                                            @(string.IsNullOrWhiteSpace(context.CreatedBy) ? " " : context.CreatedBy)
+                                        </TemplateColumn>
+                                    </QuickGrid>
+                                    @if (!logs.Any())
+                                    {
+                                        <div class="vme-empty"><i class="bi bi-clock-history"></i>No log found.</div>
+                                    }
+                                </div>
+                                <div class="footer-pagination">
+                                    <div class="d-flex align-items-center">
+                                        <div class="welcome-text w-100">
+                                            <Paginator State="@logPagination" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</section>
+
+@if (ShowFilterPopup)
+{
+    <div class="custom-modal row m-0 align-items-center">
+        <div class="col-12 col-md-10 col-xl-8">
+            <div class="modal-content clearfix main-popup overflow-visible">
+                <div class="head-btn">
+                    <h5 class="modal-title"><i class="bi bi-sliders me-2"></i>Apply Filter</h5>
+                    <button data-access="Close" type="button" @onclick="CloseFilterPopup" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row m-0 form-row">
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <input type="date" class="floating-input" placeholder=" " min="1900-01-01" max="9999-12-31" @bind="popupFilter.FromDate" />
+                                <label class="floating-label">From Date</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <input type="date" class="floating-input" placeholder=" " min="1900-01-01" max="9999-12-31" @bind="popupFilter.ToDate" />
+                                <label class="floating-label">To Date</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <select class="floating-input" @bind="popupFilter.Course">
+                                    <option value="">All Class</option>
+                                    @foreach (var c in classlist)
+                                    {
+                                        <option value="@c.ClassCode">@c.ClassName</option>
+                                    }
+                                </select>
+                                <label class="floating-label">Class</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <select class="floating-input" @bind="popupFilter.Source">
+                                    <option value="">All Source</option>
+                                    @foreach (var s in sourcelist)
+                                    {
+                                        <option value="@s.SourceName">@s.SourceName</option>
+                                    }
+                                </select>
+                                <label class="floating-label">Source</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <select class="floating-input" @bind="popupFilter.FollowStatus">
+                                    <option value="-1">All</option>
+                                    <option value="2">Most Interested</option>
+                                    <option value="1">Interested</option>
+                                    <option value="0">Not Interested</option>
+                                </select>
+                                <label class="floating-label">Follow-up Status</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <select class="floating-input" @bind="popupFilter.EnquiryState">
+                                    <option value="0">All</option>
+                                    <option value="1">Open</option>
+                                    <option value="2">Converted</option>
+                                    <option value="3">Closed</option>
+                                </select>
+                                <label class="floating-label">Enquiry Status</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <select class="floating-input" @bind="popupFilter.AssignFilter">
+                                    <option value="-1">All</option>
+                                    <option value="0">Unassigned</option>
+                                    <option value="1">Assigned</option>
+                                </select>
+                                <label class="floating-label">Assignment</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-4">
+                            <div class="form-box-group static-label">
+                                <select class="floating-input" @bind="popupFilter.AssignedToUserSid">
+                                    <option value="0">All Users</option>
+                                    @foreach (var u in users)
+                                    {
+                                        <option value="@u.UserSid">@u.UserName</option>
+                                    }
+                                </select>
+                                <label class="floating-label">Assigned To</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <button type="button" class="ui fade op-1 animated button btn-cancle" @onclick="ResetPopupFilter">
+                            <div class="visible content">Clear</div>
+                            <div class="hidden content"><i class="bi bi-x-circle"></i></div>
+                        </button>
+                        <button type="button" class="ui fade op-1 animated button form-btn" @onclick="ApplyPopupFilter">
+                            <div class="visible content">Apply Filter</div>
+                            <div class="hidden content"><i class="bi bi-funnel"></i></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+<CustomAlert @ref="customAlert" Title="Alert" />
+
+@code {
+    private CustomAlert customAlert = default!;
+    private bool IsLoading = true;
+    private bool IsSaving;
+    private bool AccessChecked;
+    private bool HasMasterAccess;
+    private string ActiveTab = "list";
+    private int WizardStep = 1;
+    private bool ShowFilterPopup;
+    private string ManualRemarks = "";
+    private List<ClassWiseCount> classWise = new();
+    private AssignableUserResponse? SelectedUser => users.FirstOrDefault(x => x.UserSid == ManualUserSid);
+    private long SessionId;
+    private int ChartVersion;
+
+    private List<SessionModel> sessionlist = new();
+    private List<BranchClassModel> classlist = new();
+    private List<SourceOfEnquiryModel> sourcelist = new();
+    private List<AssignableUserResponse> users = new();
+    private List<MasterEnquiryResponse> enquiries = new();
+    private List<EnquiryAssignmentLogResponse> logs = new();
+    private EnquiryAssignmentSummaryResponse summary = new();
+    private MasterEnquiryFilterRequest filter = new() { EnquiryState = 0 };
+    private MasterEnquiryFilterRequest popupFilter = new() { EnquiryState = 0 };
+    private EnquiryAssignmentLogRequest logRequest = new();
+    private PaginationState pagination = new() { ItemsPerPage = 20 };
+    private PaginationState userPagination = new() { ItemsPerPage = 10 };
+    private PaginationState perfPagination = new() { ItemsPerPage = 10 };
+    private PaginationState logPagination = new() { ItemsPerPage = 15 };
+    private PaginationState fromUserPagination = new() { ItemsPerPage = 8 };
+    private PaginationState reassignPagination = new() { ItemsPerPage = 10 };
+    private PaginationState toUserPagination = new() { ItemsPerPage = 8 };
+
+    // Reassign / Return tab
+    private int ReassignFromUserSid;
+    private int ReassignToUserSid;
+    private int ReassignState = 1;                 // 1 pending (open) only, 0 all
+    private string ReassignRemarks = "";
+    private List<MasterEnquiryResponse> reassignEnquiries = new();
+
+    private string UserSearch = "";
+    private int ManualUserSid;
+
+    private IQueryable<MasterEnquiryResponse> EnquiryQuery => enquiries.AsQueryable();
+    private int SelectedCount => enquiries.Count(x => x.IsSelected);
+    private bool AllEnquiriesSelected => enquiries.Any() && enquiries.All(x => x.IsSelected);
+    private string? EnquiryRowClass(MasterEnquiryResponse row) => row.IsSelected ? "vme-row-selected" : null;
+    private string? StepUserRowClass(AssignableUserResponse row) => row.UserSid == ManualUserSid ? "vme-row-picked" : null;
+    private string? FromUserRowClass(EnquiryAssignmentUserSummary row) => row.UserSid == ReassignFromUserSid ? "vme-row-picked" : null;
+    private string? ToUserRowClass(AssignableUserResponse row) => row.UserSid == ReassignToUserSid ? "vme-row-picked" : null;
+
+    private IQueryable<AssignableUserResponse> StepUserQuery => FilteredUsers.AsQueryable();
+    private IQueryable<EnquiryAssignmentLogResponse> LogQuery => logs.AsQueryable();
+    private IQueryable<RankedUser> PerfQuery => summary.Users
+        .OrderByDescending(x => x.Converted).ThenByDescending(x => x.FollowedUp).ThenBy(x => x.UserName)
+        .Select((u, i) => new RankedUser { Rank = i + 1, U = u, Conversion = Percent(u.Converted, u.Assigned) })
+        .AsQueryable();
+
+    private List<EnquiryAssignmentUserSummary> ReassignFromUsers => summary.Users.Where(x => x.Assigned > 0).ToList();
+    private IQueryable<EnquiryAssignmentUserSummary> ReassignFromQuery => ReassignFromUsers.AsQueryable();
+    private IQueryable<MasterEnquiryResponse> ReassignQuery => reassignEnquiries.AsQueryable();
+    private IQueryable<AssignableUserResponse> ReassignToQuery => users.Where(x => x.UserSid != ReassignFromUserSid).AsQueryable();
+    private int ReassignSelectedCount => reassignEnquiries.Count(x => x.IsSelected);
+    private bool AllReassignSelected => reassignEnquiries.Any(x => x.EnquiryState == 1)
+                                        && reassignEnquiries.Where(x => x.EnquiryState == 1).All(x => x.IsSelected);
+    private int ActiveFilterCount =>
+        (filter.FromDate.HasValue ? 1 : 0) + (filter.ToDate.HasValue ? 1 : 0)
+        + (string.IsNullOrEmpty(filter.Course) ? 0 : 1) + (string.IsNullOrEmpty(filter.Source) ? 0 : 1)
+        + (filter.FollowStatus >= 0 ? 1 : 0) + (filter.EnquiryState > 0 ? 1 : 0)
+        + (filter.AssignFilter >= 0 ? 1 : 0) + (filter.AssignedToUserSid > 0 ? 1 : 0);
+    private string ChartKey => $"{SessionId}-{ChartVersion}";
+    private List<EnquiryAssignmentUserSummary> ChartUsers => summary.Users.Where(x => x.Assigned > 0).ToList();
+    private IEnumerable<AssignableUserResponse> FilteredUsers => string.IsNullOrWhiteSpace(UserSearch)
+        ? users
+        : users.Where(x => (x.UserName ?? "").Contains(UserSearch.Trim(), StringComparison.OrdinalIgnoreCase)
+                        || (x.RoleName ?? "").Contains(UserSearch.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private static readonly List<string> Palette = new()
+    {
+        "#6366f1", "#0ea5e9", "#22c55e", "#f59e0b", "#ec4899", "#14b8a6", "#8b5cf6", "#ef4444", "#84cc16", "#f97316"
+    };
+
+    private ApexChartOptions<EnquiryAssignmentUserSummary> barOptions = new()
+    {
+        Chart = new ApexCharts.Chart { Height = "300", Toolbar = new ApexCharts.Toolbar { Show = false } },
+        Legend = new ApexCharts.Legend { Position = ApexCharts.LegendPosition.Top },
+        DataLabels = new ApexCharts.DataLabels { Enabled = false },
+        Colors = new List<string> { "#6366f1", "#0ea5e9", "#22c55e", "#f59e0b" },
+        PlotOptions = new ApexCharts.PlotOptions { Bar = new ApexCharts.PlotOptionsBar { ColumnWidth = "55%" } }
+    };
+
+    private ApexChartOptions<EnquiryAssignmentUserSummary> donutOptions = new()
+    {
+        Chart = new ApexCharts.Chart { Height = "300", Toolbar = new ApexCharts.Toolbar { Show = false } },
+        Legend = new ApexCharts.Legend { Position = ApexCharts.LegendPosition.Bottom },
+        Colors = Palette
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var access = await httpService.Get<ApiResponse<int>>("EnquiryAssignment/GetAccessLevel");
+            HasMasterAccess = access?.Success == true && access.Data == 2;
+            AccessChecked = true;
+            if (!HasMasterAccess) return;
+
+            SessionId = await CommonMethod.SetCurrentSessionData();
+            sessionlist = await httpService.Get<List<SessionModel>>("Session/GetSession") ?? new();
+            classlist = await httpService.Get<List<BranchClassModel>>("BranchClass/GetClassCode") ?? new();
+            sourcelist = await httpService.Get<List<SourceOfEnquiryModel>>("SourceOfEnquiry/GetSourceOfEnquiry") ?? new();
+            await RefreshAllCore();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"ViewMasterEnquiry load: {ex.Message}");
+            await customAlert.ShowCustomAlert("Data could not be loaded. Please try again.", false);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshAll()
+    {
+        IsLoading = true;
+        try
+        {
+            await RefreshAllCore();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task RefreshAllCore()
+    {
+        filter.SessionId = SessionId;
+        logRequest.SessionId = SessionId;
+        await LoadUsers();
+        await LoadSummary();
+        await LoadEnquiries();
+        await LoadClassWise();
+        if (ActiveTab == "log") await LoadLog();
+        if (ActiveTab == "reassign") await LoadReassignEnquiries();    }
+
+    private async Task OnSessionChanged()
+    {
+        WizardStep = 1;
+        await RefreshAll();
+    }
+
+    private async Task LoadUsers()
+    {
+        var res = await httpService.Get<ApiResponse<List<AssignableUserResponse>>>($"EnquiryAssignment/GetAssignableUsers/{SessionId}");
+        users = res?.Data ?? new();
+    }
+
+    private async Task LoadSummary()
+    {
+        var res = await httpService.Get<ApiResponse<EnquiryAssignmentSummaryResponse>>($"EnquiryAssignment/GetSummary/{SessionId}");
+        summary = res?.Data ?? new();
+        ChartVersion++;
+    }
+
+    private async Task LoadEnquiries()
+    {
+        var res = await httpService.Post<ApiResponse<List<MasterEnquiryResponse>>>("EnquiryAssignment/GetMasterEnquiryList", filter);
+        enquiries = res?.Data ?? new();
+        await pagination.SetCurrentPageIndexAsync(0);
+    }
+
+    // date / source / follow-up filter for every class (one call)
+    // class-wise chips: total / unassigned open per class
+    private async Task LoadClassWise()
+    {
+        var req = new MasterEnquiryFilterRequest
+        {
+            SessionId = SessionId,
+            FromDate = filter.FromDate,
+            ToDate = filter.ToDate,
+            Course = "",
+            Source = filter.Source,
+            FollowStatus = filter.FollowStatus,
+            EnquiryState = 0,
+            AssignFilter = -1
+        };
+        var res = await httpService.Post<ApiResponse<List<MasterEnquiryResponse>>>("EnquiryAssignment/GetMasterEnquiryList", req);
+        var rows = res?.Data ?? new();
+
+        classWise = rows
+            .GroupBy(x => new { x.ClassCode, x.ClassName })
+            .Select(g => new ClassWiseCount
+            {
+                ClassCode = g.Key.ClassCode ?? "",
+                ClassName = string.IsNullOrWhiteSpace(g.Key.ClassName) ? "No Class" : g.Key.ClassName!,
+                Total = g.Count(),
+                Unassigned = g.Count(x => x.EnquiryState == 1 && x.AssignedToUserSid == 0)
+            })
+            .OrderBy(x => classlist.FindIndex(c => c.ClassCode == x.ClassCode) is var i && i < 0 ? int.MaxValue : i)
+            .ThenBy(x => x.ClassName)
+            .ToList();
+    }
+
+    private async Task FilterClass(string classCode)
+    {
+        filter.Course = classCode;
+        await ApplyFilter();
+    }
+
+    private async Task GoToStep2()
+    {
+        if (SelectedCount == 0)
+        {
+            await customAlert.ShowCustomAlert("Select at least one enquiry.", false);
+            return;
+        }
+        UserSearch = "";
+        WizardStep = 2;
+    }
+
+    private void BackToStep1()
+    {
+        WizardStep = 1;
+    }
+
+    private EnquiryAssignmentUserSummary? UserStat(int userSid) => summary.Users.FirstOrDefault(x => x.UserSid == userSid);
+
+    private static string Initials(string? name)
+    {
+        var parts = (name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return "?";
+        return parts.Length == 1
+            ? parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant()
+            : (parts[0][0].ToString() + parts[^1][0]).ToUpperInvariant();
+    }
+
+    private sealed class ClassWiseCount
+    {
+        public string ClassCode { get; set; } = "";
+        public string ClassName { get; set; } = "";
+        public int Total { get; set; }
+        public int Unassigned { get; set; }
+    }
+
+    private async Task LoadLog()
+    {
+        logRequest.SessionId = SessionId;
+        if (logRequest.FromDate.HasValue && logRequest.ToDate.HasValue && logRequest.FromDate > logRequest.ToDate)
+        {
+            await customAlert.ShowCustomAlert("From date cannot be after To date.", false);
+            return;
+        }
+        var res = await httpService.Post<ApiResponse<List<EnquiryAssignmentLogResponse>>>("EnquiryAssignment/GetAssignmentLog", logRequest);
+        logs = res?.Data ?? new();
+    }
+
+    private async Task OpenLogTab()
+    {
+        ActiveTab = "log";
+        await LoadLog();
+    }
+
+    private async Task ApplyFilter()
+    {
+        if (filter.FromDate.HasValue && filter.ToDate.HasValue && filter.FromDate > filter.ToDate)
+        {
+            await customAlert.ShowCustomAlert("From date cannot be after To date.", false);
+            return;
+        }
+        IsLoading = true;
+        try
+        {
+            filter.SessionId = SessionId;
+            await LoadEnquiries();
+            await LoadClassWise();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task ClearFilter()
+    {
+        filter = new MasterEnquiryFilterRequest { SessionId = SessionId, EnquiryState = 0 };
+        await ApplyFilter();
+    }
+
+    private void OpenFilterPopup()
+    {
+        popupFilter = new MasterEnquiryFilterRequest
+        {
+            SessionId = SessionId,
+            FromDate = filter.FromDate,
+            ToDate = filter.ToDate,
+            Course = filter.Course,
+            Source = filter.Source,
+            FollowStatus = filter.FollowStatus,
+            EnquiryState = filter.EnquiryState,
+            AssignFilter = filter.AssignFilter,
+            AssignedToUserSid = filter.AssignedToUserSid
+        };
+        ShowFilterPopup = true;
+    }
+
+    private void CloseFilterPopup()
+    {
+        ShowFilterPopup = false;
+    }
+
+    private void ResetPopupFilter()
+    {
+        popupFilter = new MasterEnquiryFilterRequest { SessionId = SessionId, EnquiryState = 0 };
+    }
+
+    private async Task ApplyPopupFilter()
+    {
+        if (popupFilter.FromDate.HasValue && popupFilter.ToDate.HasValue && popupFilter.FromDate > popupFilter.ToDate)
+        {
+            await customAlert.ShowCustomAlert("From date cannot be after To date.", false);
+            return;
+        }
+        filter.FromDate = popupFilter.FromDate;
+        filter.ToDate = popupFilter.ToDate;
+        filter.Course = popupFilter.Course;
+        filter.Source = popupFilter.Source;
+        filter.FollowStatus = popupFilter.FollowStatus;
+        filter.EnquiryState = popupFilter.EnquiryState;
+        filter.AssignFilter = popupFilter.AssignFilter;
+        filter.AssignedToUserSid = popupFilter.AssignedToUserSid;
+        ShowFilterPopup = false;
+        await ApplyFilter();
+    }
+
+    private async Task SearchKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await ApplyFilter();
+    }
+
+    private void ToggleAllEnquiries(ChangeEventArgs e)
+    {
+        var on = e.Value is bool b && b;
+        enquiries.ForEach(x => x.IsSelected = on);
+    }
+
+    private async Task AssignSelected()
+    {
+        var user = users.FirstOrDefault(x => x.UserSid == ManualUserSid);
+        if (user == null)
+        {
+            await customAlert.ShowCustomAlert("Select a user.", false);
+            return;
+        }
+        if (!await customAlert.ShowConfirmationAlert($"Assign {SelectedCount} selected enquiries to {user.UserName}?")) return;
+        await SaveSelected(ManualUserSid);
+    }
+
+    private async Task UnassignSelected()
+    {
+        if (!await customAlert.ShowConfirmationAlert($"Unassign {SelectedCount} selected enquiries?")) return;
+        await SaveSelected(0);
+    }
+
+    private async Task SaveSelected(int userSid)
+    {
+        var request = new AssignSelectedEnquiryRequest
+        {
+            SessionId = SessionId,
+            AssignToUserSid = userSid,
+            EnquiryIds = enquiries.Where(x => x.IsSelected).Select(x => x.EnquiryId).ToList(),
+            Remarks = string.IsNullOrWhiteSpace(ManualRemarks) ? null : ManualRemarks.Trim()
+        };
+        IsSaving = true;
+        IsLoading = true;
+        try
+        {
+            var res = await httpService.Post<ApiResponse<object>>("EnquiryAssignment/AssignSelected", request);
+            if (res?.Success == true)
+            {
+                WizardStep = 1;
+                ManualUserSid = 0;
+                ManualRemarks = "";
+                await RefreshAllCore();
+            }
+            IsLoading = false;
+            await customAlert.ShowCustomAlert(res?.Message ?? "Enquiries could not be updated. Please try again.", false);
+        }
+        finally
+        {
+            IsSaving = false;
+            IsLoading = false;
+        }
+    }
+
+    // ---------- Reassign / Return ----------
+
+    private async Task OpenReassignTab()
+    {
+        ActiveTab = "reassign";
+        if (ReassignFromUserSid > 0) await LoadReassignEnquiries();
+    }
+
+    // "Reassign" button of the User Performance grid
+    private async Task OpenReassignFor(int userSid)
+    {
+        ActiveTab = "reassign";
+        ReassignState = 1;
+        await SelectFromUser(userSid);
+    }
+
+    private async Task SelectFromUser(int userSid)
+    {
+        ReassignFromUserSid = userSid;
+        if (ReassignToUserSid == userSid) ReassignToUserSid = 0;
+        await LoadReassignEnquiries();
+    }
+
+    private async Task SetReassignState(int state)
+    {
+        ReassignState = state;
+        await LoadReassignEnquiries();
+    }
+
+    private async Task LoadReassignEnquiries()
+    {
+        if (ReassignFromUserSid <= 0)
+        {
+            reassignEnquiries = new();
+            return;
+        }
+        IsLoading = true;
+        try
+        {
+            var req = new MasterEnquiryFilterRequest
+            {
+                SessionId = SessionId,
+                EnquiryState = ReassignState,
+                AssignFilter = 1,
+                AssignedToUserSid = ReassignFromUserSid
+            };
+            var res = await httpService.Post<ApiResponse<List<MasterEnquiryResponse>>>("EnquiryAssignment/GetMasterEnquiryList", req);
+            reassignEnquiries = res?.Data ?? new();
+            await reassignPagination.SetCurrentPageIndexAsync(0);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void ToggleAllReassign(ChangeEventArgs e)
+    {
+        var on = e.Value is bool b && b;
+        reassignEnquiries.ForEach(x => x.IsSelected = on && x.EnquiryState == 1);
+    }
+
+    private async Task TransferSelected()
+    {
+        var to = users.FirstOrDefault(x => x.UserSid == ReassignToUserSid);
+        var from = summary.Users.FirstOrDefault(x => x.UserSid == ReassignFromUserSid);
+        if (to == null)
+        {
+            await customAlert.ShowCustomAlert("Select the user to give these enquiries.", false);
+            return;
+        }
+        if (!await customAlert.ShowConfirmationAlert($"Transfer {ReassignSelectedCount} enquiries from {from?.UserName} to {to.UserName}?")) return;
+        await SaveReassign(ReassignToUserSid, "Transfer");
+    }
+
+    private async Task ReturnSelected()
+    {
+        var from = summary.Users.FirstOrDefault(x => x.UserSid == ReassignFromUserSid);
+        if (!await customAlert.ShowConfirmationAlert($"Take back {ReassignSelectedCount} enquiries from {from?.UserName} and keep them unassigned?")) return;
+        await SaveReassign(0, "Return");
+    }
+
+    private async Task SaveReassign(int toUserSid, string mode)
+    {
+        var request = new AssignSelectedEnquiryRequest
+        {
+            SessionId = SessionId,
+            AssignToUserSid = toUserSid,
+            AssignMode = mode,
+            EnquiryIds = reassignEnquiries.Where(x => x.IsSelected).Select(x => x.EnquiryId).ToList(),
+            Remarks = string.IsNullOrWhiteSpace(ReassignRemarks) ? null : ReassignRemarks.Trim()
+        };
+        IsSaving = true;
+        IsLoading = true;
+        try
+        {
+            var res = await httpService.Post<ApiResponse<object>>("EnquiryAssignment/AssignSelected", request);
+            if (res?.Success == true)
+            {
+                ReassignToUserSid = 0;
+                ReassignRemarks = "";
+                // stay on the same user, so the rest can be given to someone else right away
+                await RefreshAllCore();
+            }
+            IsLoading = false;
+            await customAlert.ShowCustomAlert(res?.Message ?? "Enquiries could not be updated. Please try again.", false);
+        }
+        finally
+        {
+            IsSaving = false;
+            IsLoading = false;
+        }
+    }
+
+    private static string ModeClass(string? mode) => mode switch
+    {
+        "Transfer" => "vme-open",
+        "Return" => "vme-warn",
+        _ => "vme-unassigned"
+    };
+
+    private sealed class RankedUser
+    {
+        public int Rank { get; set; }
+        public EnquiryAssignmentUserSummary U { get; set; } = new();
+        public int Conversion { get; set; }
+    }
+
+    private static int Percent(int part, int total) => total <= 0 ? 0 : (int)Math.Round(part * 100.0 / total);
+
+    private static string StateText(int state) => state switch
+    {
+        2 => "Converted",
+        3 => "Closed",
+        _ => "Open"
+    };
+
+    private static string StateClass(int state) => state switch
+    {
+        2 => "vme-converted",
+        3 => "vme-closed",
+        _ => "vme-open"
+    };
+}

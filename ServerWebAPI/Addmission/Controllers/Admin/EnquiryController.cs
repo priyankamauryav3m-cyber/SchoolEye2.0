@@ -18,11 +18,31 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
     {
         private readonly IEnquiryRepository _repo;
         private readonly IRegistrationAgeRule _ageRule;
+        private readonly IEnquiryAssignmentRepository _assignmentRepo;
 
-        public EnquiryController(IEnquiryRepository repo, IRegistrationAgeRule ageRule)
+        public EnquiryController(IEnquiryRepository repo, IRegistrationAgeRule ageRule, IEnquiryAssignmentRepository assignmentRepo)
         {
             _repo = repo;
             _ageRule = ageRule;
+            _assignmentRepo = assignmentRepo;
+        }
+
+        // staff users (not Enquiry Master) may work only on the enquiries assigned to them
+        private async Task<bool> CanAccessEnquiry(long enquiryId)
+        {
+            var user = HttpContext.Items["User"] as DomainModel.User.UserModels;
+            if (user == null) return false;
+            return await _assignmentRepo.CanAccessEnquiry(user.GroupCode ?? "", user.BranchCode ?? "", user.UserId, enquiryId);
+        }
+
+        private IActionResult EnquiryAccessDenied()
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiResponse<object>
+            {
+                Success = false,
+                Message = "This enquiry is not assigned to you.",
+                Code = -403
+            });
         }
 
         [HttpPost("AddOrUpdateEnquiry")]
@@ -44,6 +64,10 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                     var age = await _ageRule.CheckAsync(model.GroupCode ?? "", model.BranchCode ?? "", model.SessionId, model.ClassCode, dob);
                     if (!age.Allowed)
                         return Ok(new ApiResponse<object> { Success = false, Code = -7, Message = age.Message });
+                }
+                else if (!await CanAccessEnquiry(model.EnquiryId))
+                {
+                    return EnquiryAccessDenied();
                 }
 
                 var returnValue = await _repo.SubmitEnquiryData(model);
@@ -98,8 +122,14 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
         [HttpPost("GetEnquiryList")]
         public async Task<IActionResult> GetEnquiryListofData([FromBody] EnquiryRequestDto request)
         {
+            if (request == null)
+            {
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Data not found." });
+            }
             try
             {
+                // never trusted from the client: staff users get only their assigned enquiries
+                request.UserSid = (HttpContext.Items["User"] as DomainModel.User.UserModels)?.UserId;
                 var data = await _repo.GetEnquiryListofData(request);
 
                 return Ok(new ApiResponse<IEnumerable<EnquiryListResponse>>
@@ -129,6 +159,10 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
                 if (searchAnyRequest == null)
                 {
                     return BadRequest("Invalid parameters");
+                }
+                if (long.TryParse(searchAnyRequest.RequestName, out var followupEnquiryId) && followupEnquiryId > 0 && !await CanAccessEnquiry(followupEnquiryId))
+                {
+                    return EnquiryAccessDenied();
                 }
                 var data = await _repo.GetFollowupDetails(searchAnyRequest);
                 return Ok(new ApiResponse<IEnumerable<FollowupDetailsResponse>>
@@ -165,6 +199,10 @@ namespace ServerWebAPI.Addmission.Controllers.Admin
 
             try
             {
+                if (long.TryParse(request.EnquiryId, out var followupEnquiryId) && followupEnquiryId > 0 && !await CanAccessEnquiry(followupEnquiryId))
+                {
+                    return EnquiryAccessDenied();
+                }
                 var returnValue = await _repo.AddFollowupDetails(request);
 
                 return returnValue switch
