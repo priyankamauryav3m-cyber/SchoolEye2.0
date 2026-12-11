@@ -1,0 +1,427 @@
+@using DomainModel.Common
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@inject Shared.IHttpService httpService
+@inject NotificationState Notifications
+@inject NavigationManager navigation
+@implements IDisposable
+
+@* "Task assigned" notification of View Master Enquiry: pop-up on login + header bell item + detail pop-up.
+   Data comes only for the logged-in user (the API takes the user from the token). *@
+
+<style>
+    .etn-toast {
+        position: fixed;
+        right: 20px;
+        bottom: 20px;
+        z-index: 1060;
+        width: 360px;
+        max-width: calc(100vw - 40px);
+        background: var(--card-bg, #fff);
+        border: 1px solid var(--border-soft, #e5e7eb);
+        border-left: 4px solid var(--primary, #1e7fb0);
+        border-radius: var(--se-radius, 14px);
+        box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+        padding: 14px 16px;
+        animation: etn-in .35s ease;
+    }
+
+    @@keyframes etn-in {
+        from { transform: translateY(20px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+    }
+
+    .etn-toast-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 19px;
+        background: color-mix(in srgb, var(--primary, #1e7fb0) 14%, transparent);
+        color: var(--primary, #1e7fb0);
+    }
+
+    .etn-title {
+        font-weight: 700;
+        font-size: 14px;
+        color: var(--text-primary, #1e293b);
+    }
+
+    .etn-sub {
+        font-size: 12.5px;
+        color: var(--text-muted, #64748b);
+    }
+
+    .etn-close {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted, #64748b);
+        padding: 0 2px;
+        line-height: 1;
+    }
+
+    .etn-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        background: var(--bg-secondary, #f1f5f9);
+        color: var(--text-muted, #475569);
+    }
+
+        .etn-chip b {
+            color: var(--text-primary, #1e293b);
+        }
+
+    .etn-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        padding: 3px 9px;
+        border-radius: 20px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .etn-open { background: color-mix(in srgb, #0284c7 13%, transparent); color: #0284c7; }
+    .etn-converted { background: color-mix(in srgb, #16a34a 14%, transparent); color: #16a34a; }
+    .etn-closed { background: color-mix(in srgb, #dc2626 12%, transparent); color: #dc2626; }
+    .etn-muted { background: var(--bg-secondary, #f1f5f9); color: var(--text-muted, #64748b); }
+
+    .etn-grid .grid-box-with-btn {
+        height: auto;
+        max-height: 55vh;
+        overflow: auto;
+    }
+</style>
+
+@if (ShowToast && toastItems.Count > 0)
+{
+    var first = toastItems[0];
+    var total = toastItems.Sum(x => x.EnquiryCount);
+    <div class="etn-toast" role="alert">
+        <div class="d-flex gap-3">
+            <div class="etn-toast-icon"><i class="bi bi-clipboard-check"></i></div>
+            <div class="flex-grow-1 min-w-0">
+                <div class="d-flex align-items-start justify-content-between gap-2">
+                    <div class="etn-title">New task assigned to you</div>
+                    <button type="button" class="etn-close" title="Close" @onclick="CloseToast"><i class="bi bi-x-lg"></i></button>
+                </div>
+                <div class="etn-sub mt-1">
+                    @if (toastItems.Count == 1)
+                    {
+                        <span><b>@first.EnquiryCount</b> enquir@(first.EnquiryCount == 1 ? "y has" : "ies have") been given to you by <b>@first.AssignedBy</b>.</span>
+                    }
+                    else
+                    {
+                        <span><b>@total</b> enquiries have been given to you in <b>@toastItems.Count</b> tasks.</span>
+                    }
+                </div>
+                <div class="d-flex gap-2 mt-2">
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenFromToast(first.NotificationId)"><i class="bi bi-eye me-1"></i>View details</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CloseToast">Later</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (ShowDetail)
+{
+    var n = detail?.Notification;
+    <div class="custom-modal row m-0 align-items-center">
+        <div class="col-12 col-md-11 col-xl-9">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title"><i class="bi bi-clipboard-check me-2"></i>Enquiry Task Detail</h5>
+                    <button type="button" @onclick="CloseDetail" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    @if (IsDetailLoading)
+                    {
+                        <div class="text-center p-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Loading...</div>
+                    }
+                    else if (n == null)
+                    {
+                        <div class="text-center p-4 text-muted">This task could not be loaded.</div>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            <span class="etn-chip"><i class="bi bi-collection"></i><b>@n.EnquiryCount</b>Enquiries</span>
+                            <span class="etn-chip"><i class="bi bi-person"></i>Given by <b>@n.AssignedBy</b></span>
+                            <span class="etn-chip"><i class="bi bi-calendar3"></i><b>@n.CreatedDate.ToString("dd-MM-yyyy hh:mm tt")</b></span>
+                            <span class="etn-chip"><i class="bi bi-hourglass-split"></i>Pending with you <b>@detail!.Enquiries.Count(x => x.IsWithMe && x.EnquiryState == 1)</b></span>
+                            @if (n.AssignMode == "Transfer")
+                            {
+                                <span class="etn-chip"><i class="bi bi-arrow-left-right"></i>Transferred from another user</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(n.Remarks))
+                        {
+                            <div class="alert alert-info py-2 small mb-3"><i class="bi bi-chat-left-text me-1"></i>@n.Remarks</div>
+                        }
+
+                        <div class="quick-main etn-grid">
+                            <div class="grid-box-with-btn">
+                                <QuickGrid Items="@DetailQuery" Pagination="@detailPagination" Class="table">
+                                    <TemplateColumn Title="Enq No." Sortable="true" SortBy="GridSort<EnquiryTaskItemResponse>.ByAscending(x => x.EnquiryNo)">
+                                        <b class="text-nowrap">@(string.IsNullOrWhiteSpace(context.EnquiryNo) ? " " : context.EnquiryNo)</b>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Student / Father" Sortable="true" SortBy="GridSort<EnquiryTaskItemResponse>.ByAscending(x => x.StudentName)">
+                                        <div class="fw-semibold">@(string.IsNullOrWhiteSpace(context.StudentName) ? " " : context.StudentName)</div>
+                                        <div class="small text-muted">@(string.IsNullOrWhiteSpace(context.FatherName) ? " " : context.FatherName)</div>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Mobile">
+                                        <span class="text-nowrap">@(string.IsNullOrWhiteSpace(context.MobileNo) ? " " : PiiMask.Mobile(context.MobileNo))</span>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Class" Sortable="true" SortBy="GridSort<EnquiryTaskItemResponse>.ByAscending(x => x.ClassName)">
+                                        @(string.IsNullOrWhiteSpace(context.ClassName) ? " " : context.ClassName)
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Source">
+                                        <span class="small text-muted">@(string.IsNullOrWhiteSpace(context.SourceOfEnquiry) ? " " : context.SourceOfEnquiry)</span>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Enq. Date" Sortable="true" SortBy="GridSort<EnquiryTaskItemResponse>.ByAscending(x => x.EnquiryDate)">
+                                        <span class="text-nowrap">@(context.EnquiryDate == default ? " " : context.EnquiryDate.ToString("dd-MM-yyyy"))</span>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Status" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                        @if (context.EnquiryState == 0)
+                                        {
+                                            @(" ")
+                                        }
+                                        else
+                                        {
+                                            <span class="etn-badge @StateClass(context.EnquiryState)">@StateText(context.EnquiryState)</span>
+                                        }
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Follow-ups" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center" Sortable="true" SortBy="GridSort<EnquiryTaskItemResponse>.ByAscending(x => x.FollowupCount)">
+                                        @context.FollowupCount
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Next Follow-up" Sortable="true" SortBy="GridSort<EnquiryTaskItemResponse>.ByAscending(x => x.NextFollowupDate)">
+                                        <span class="text-nowrap">@(context.NextFollowupDate?.ToString("dd-MM-yyyy") ?? " ")</span>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="With You" Align="Microsoft.AspNetCore.Components.QuickGrid.Align.Center">
+                                        @if (context.IsWithMe)
+                                        {
+                                            <span class="etn-badge etn-converted"><i class="bi bi-check2"></i>Yes</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="etn-badge etn-muted" title="Later moved to another user / returned">Moved</span>
+                                        }
+                                    </TemplateColumn>
+                                </QuickGrid>
+                                @if (!detail!.Enquiries.Any())
+                                {
+                                    <div class="text-center p-3 text-muted">No enquiry in this task.</div>
+                                }
+                            </div>
+                            <div class="footer-pagination">
+                                <div class="d-flex align-items-center">
+                                    <div class="welcome-text w-100">
+                                        <Paginator State="@detailPagination" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <button type="button" class="ui fade op-1 animated button btn-cancle" @onclick="CloseDetail">
+                            <div class="visible content">Close</div>
+                            <div class="hidden content"><i class="bi bi-x-lg"></i></div>
+                        </button>
+                        <button type="button" class="ui fade op-1 animated button form-btn" @onclick="GoToEnquiryPage">
+                            <div class="visible content">Open Enquiry</div>
+                            <div class="hidden content"><i class="bi bi-box-arrow-up-right"></i></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string KeyPrefix = "enqtask:";
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
+
+    private readonly HashSet<long> seenIds = new();
+    private readonly CancellationTokenSource cts = new();
+    private List<EnquiryTaskNotificationResponse> toastItems = new();
+    private bool ShowToast;
+    private bool ShowDetail;
+    private bool IsDetailLoading;
+    private EnquiryTaskNotificationDetailResponse? detail;
+    private PaginationState detailPagination = new() { ItemsPerPage = 10 };
+
+    private IQueryable<EnquiryTaskItemResponse> DetailQuery => (detail?.Enquiries ?? new()).AsQueryable();
+
+    protected override void OnInitialized()
+    {
+        Notifications.OnOpen += OnBellItemOpen;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await CheckNotifications();
+        _ = PollAsync(cts.Token);
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(PollInterval);
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await InvokeAsync(CheckNotifications);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // component disposed (logout / circuit closed)
+        }
+    }
+
+    private async Task<bool> IsLoggedIn()
+    {
+        try
+        {
+            var token = await sessionStorage.GetAsync<string>("authToken");
+            return token.Success && !string.IsNullOrWhiteSpace(token.Value);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task CheckNotifications()
+    {
+        try
+        {
+            // never call the API before login (a 401 would send the user to the login page)
+            if (!await IsLoggedIn()) return;
+
+            var res = await httpService.Get<ApiResponse<List<EnquiryTaskNotificationResponse>>>("EnquiryAssignment/GetMyNotifications");
+            if (res?.Success != true || res.Data == null) return;
+
+            var fresh = new List<EnquiryTaskNotificationResponse>();
+            foreach (var item in res.Data.OrderBy(x => x.CreatedDate))
+            {
+                if (!seenIds.Add(item.NotificationId)) continue;
+                Notifications.AddKeyed(KeyPrefix + item.NotificationId,
+                    "New enquiry task",
+                    $"{item.EnquiryCount} enquiries given to you by {item.AssignedBy}",
+                    "bi-clipboard-check",
+                    item.CreatedDate,
+                    item.IsRead);
+                if (!item.IsRead) fresh.Add(item);
+            }
+
+            if (fresh.Count > 0)
+            {
+                toastItems = fresh.OrderByDescending(x => x.CreatedDate).Concat(ShowToast ? toastItems : new()).ToList();
+                ShowToast = true;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"EnquiryTaskNotifier: {ex.Message}");
+        }
+    }
+
+    private void OnBellItemOpen(NotificationItem item)
+    {
+        if (item.Key == null || !item.Key.StartsWith(KeyPrefix)) return;
+        if (long.TryParse(item.Key.Substring(KeyPrefix.Length), out var id))
+            _ = InvokeAsync(() => OpenDetail(id));
+    }
+
+    private async Task OpenFromToast(long notificationId)
+    {
+        ShowToast = false;
+        toastItems.Clear();
+        await OpenDetail(notificationId);
+    }
+
+    private void CloseToast()
+    {
+        ShowToast = false;
+        toastItems.Clear();
+    }
+
+    private async Task OpenDetail(long notificationId)
+    {
+        ShowDetail = true;
+        IsDetailLoading = true;
+        detail = null;
+        StateHasChanged();
+        try
+        {
+            var res = await httpService.Get<ApiResponse<EnquiryTaskNotificationDetailResponse>>($"EnquiryAssignment/GetNotificationDetail/{notificationId}");
+            detail = res?.Success == true ? res.Data : null;
+            await detailPagination.SetCurrentPageIndexAsync(0);
+            if (detail?.Notification != null && !detail.Notification.IsRead)
+            {
+                await httpService.Post<ApiResponse<int>>($"EnquiryAssignment/MarkNotificationRead/{notificationId}", new { });
+            }
+            Notifications.MarkRead(KeyPrefix + notificationId);
+            toastItems.RemoveAll(x => x.NotificationId == notificationId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"EnquiryTaskNotifier detail: {ex.Message}");
+            detail = null;
+        }
+        finally
+        {
+            IsDetailLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CloseDetail()
+    {
+        ShowDetail = false;
+        detail = null;
+    }
+
+    private void GoToEnquiryPage()
+    {
+        ShowDetail = false;
+        detail = null;
+        navigation.NavigateTo("/enquiry");
+    }
+
+    private static string StateText(int state) => state switch
+    {
+        2 => "Converted",
+        3 => "Closed",
+        _ => "Open"
+    };
+
+    private static string StateClass(int state) => state switch
+    {
+        2 => "etn-converted",
+        3 => "etn-closed",
+        _ => "etn-open"
+    };
+
+    public void Dispose()
+    {
+        Notifications.OnOpen -= OnBellItemOpen;
+        cts.Cancel();
+        cts.Dispose();
+    }
+}

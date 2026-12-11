@@ -864,6 +864,9 @@ namespace DomainModel.FinanceMNGT
         public string? MobileNo { get; set; }
         public string? RegistrationNo { get; set; }
         public string? Source { get; set; }
+        // set by the API from the login token (never trusted from the client): staff users see only assigned enquiries
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int? UserSid { get; set; }
     }
 
     public class AddFollowupRequest : CommonClass

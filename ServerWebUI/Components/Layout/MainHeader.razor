@@ -299,7 +299,10 @@
                                 foreach (var item in Notifications.Items)
                                 {
                                     n++;
-                                    <div class="notification-item p-1 d-flex align-items-center gap-2 @(item.IsRead ? "" : "notif-unread")">
+                                    <div class="notification-item p-1 d-flex align-items-center gap-2 @(item.IsRead ? "" : "notif-unread")"
+                                         style="@(string.IsNullOrEmpty(item.Key) ? "" : "cursor:pointer")"
+                                         title="@(string.IsNullOrEmpty(item.Key) ? null : "Click to see the details")"
+                                         @onclick="() => OpenNotification(item)">
                                         <div class="notifaction-sab bookmark-nav-link-@(((n - 1) % 6) + 1)">
                                             <i class="bi @item.Icon"></i>
                                         </div>
@@ -564,6 +567,8 @@
 
 <CustomAlert @ref="customAlert" Title="Alert" />
 
+<EnquiryTaskNotifier />
+
 @code {
     private CustomAlert customAlert;
     public string hospitalName = "";
@@ -721,6 +726,14 @@
 
     // close (X) button in the bell dropdown
     private async Task CloseNotifications() => await JS.InvokeVoidAsync("closeDropdown", "notifToggle");
+
+    // clickable bell item (e.g. enquiry task) -> close the dropdown and open its detail
+    private async Task OpenNotification(NotificationItem item)
+    {
+        if (string.IsNullOrEmpty(item.Key)) return;
+        await CloseNotifications();
+        Notifications.Open(item);
+    }
 
     private async Task Logout()
     {

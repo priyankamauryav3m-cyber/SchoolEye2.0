@@ -42,6 +42,7 @@ namespace Infrastructure.Admin
                 parameters.Add("@MobileNo", request.MobileNo);
                 parameters.Add("@RegistrationNo", request.RegistrationNo);
                 parameters.Add("@Source", request.Source);
+                parameters.Add("@UserSid", request.UserSid);
                 var result = await connection.QueryAsync<EnquiryListResponse>(
                     "USP_GetEnquiryListData",
                     parameters,
