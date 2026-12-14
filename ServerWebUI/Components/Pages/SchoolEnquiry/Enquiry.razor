@@ -39,6 +39,27 @@
         color: #15d910 !important;
     }
 
+    .enq-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        font-weight: 700;
+        padding: 3px 10px;
+        border-radius: 20px;
+        white-space: nowrap;
+    }
+
+    .enq-status-done {
+        background: rgba(21, 217, 16, 0.12);
+        color: #12a80e !important;
+    }
+
+    .enq-status-open {
+        background: rgba(13, 110, 253, 0.10);
+        color: #0d6efd !important;
+    }
+
     .border-box {
         display: flex;
         align-items: center;
@@ -280,6 +301,18 @@
                                         <span class="text-primary">@(string.IsNullOrWhiteSpace(context.NextFollowupDate) ? " " : context.NextFollowupDate)</span>
                                     </ChildContent>
                                 </TemplateColumn>
+                                <TemplateColumn Title="Status" Align="Align.Center" Class="text-center">
+                                    <ChildContent>
+                                        @if (IsRegistered(context))
+                                        {
+                                            <span class="enq-status enq-status-done"><i class="bi bi-patch-check-fill"></i>Registration Done</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="enq-status enq-status-open"><i class="bi bi-hourglass-split"></i>Enquiry Open</span>
+                                        }
+                                    </ChildContent>
+                                </TemplateColumn>
                                 <TemplateColumn Title="Action" Align="Align.Center">
                                     <ChildContent>
                                         <div class="action-btn-group">
@@ -295,7 +328,7 @@
                                                     <i class="bi bi-pencil-square"></i>
                                                 </button>
                                             }
-                                            <button class="btn-icon inactive-btn custom-tooltip" data-tooltip="@(IsRegistered(context) ? "Registration done" : "Followup")" disabled="@IsRegistered(context)" style="@(IsRegistered(context) ? "opacity:.4;cursor:not-allowed;" : "")" @onclick="() => AddFollowup(context)">
+                                            <button class="btn-icon inactive-btn custom-tooltip" data-tooltip="@(IsRegistered(context) ? "View Followup (Registration done)" : "Followup")" @onclick="() => AddFollowup(context)">
                                                 <i class="bi bi-hand-index-thumb"></i>
                                             </button>
                                         </div>
@@ -618,10 +651,20 @@
                             </div>
                         </div>
 
-                       
+
                         <div class="col-12">
                             <hr class="my-1" />
                         </div>
+                        @if (IsFollowupViewOnly && ShowViewOnlyNote)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-success py-2 px-3 mb-2 small d-flex align-items-center gap-2">
+                                    <i class="bi bi-patch-check-fill"></i>Registration is done for this enquiry. You can only view its follow-ups; a new follow-up cannot be submitted.
+                                </div>
+                            </div>
+                        }
+                        <fieldset class="col-12 p-0" disabled="@IsFollowupViewOnly">
+                        <div class="row m-0">
                         <div class="col-12 col-sm-6">
                             <div class="form-box-group static-label">
                                 <label for="" class="floating-label">Interaction Mode</label>
@@ -714,6 +757,8 @@
                                 <label class="floating-label">Followup Remark <span class="required">*</span></label>
                             </div>
                         </div>
+                        </div>
+                        </fieldset>
 
                         <div class="col-12 mt-3">
                             <hr class="my-1" />
@@ -750,7 +795,7 @@
 
                 <div class="modal-footer">
                     <div class="form-group btn-gr">
-                        <button type="submit" class="ui fade op-1 animated button form-btn" @onclick="OnSaveFolloup">
+                        <button type="submit" class="ui fade op-1 animated button form-btn" disabled="@IsFollowupViewOnly" title="@(IsFollowupViewOnly ? "Registration done - follow-up cannot be added" : "Submit")" @onclick="OnSaveFolloup">
                             <div class="visible content">Submit</div>
                             <div class="hidden content">
                                 <i class="fa fa-save"></i>
@@ -923,6 +968,20 @@
     private bool ShowPopup = false;
     private bool ShowPopupEnquery = false;
     private bool ShowPopupFollowup = false;
+    private bool IsFollowupViewOnly = false;
+    private bool ShowViewOnlyNote = false;
+    private int viewOnlyNoteVersion;
+
+    // the "registration done" note shows when the follow-up popup opens, then hides by itself
+    private async Task ShowViewOnlyNoteForAWhile()
+    {
+        var version = ++viewOnlyNoteVersion;
+        ShowViewOnlyNote = true;
+        await Task.Delay(4000);
+        if (version != viewOnlyNoteVersion) return;
+        ShowViewOnlyNote = false;
+        await InvokeAsync(StateHasChanged);
+    }
     PaginationState pagination = new() { ItemsPerPage = 15 };
     private List<SessionModel> sessionlist = new();
     private List<BranchClassModel> classlist = new();
@@ -1350,8 +1409,11 @@
     }
     private async Task AddFollowup(EnquiryListResponse enquiry)
     {
-        if (IsRegistered(enquiry))
-            return;
+        IsFollowupViewOnly = IsRegistered(enquiry);
+        if (IsFollowupViewOnly)
+        {
+            _ = ShowViewOnlyNoteForAWhile();
+        }
         IsLoading = true;
         enquiryModel = enquiry;
         EnquiryId = enquiry.EnquiryId.ToString();
@@ -1484,6 +1546,11 @@
     }
     private async Task OnSaveFolloup()
     {
+        if (IsFollowupViewOnly || IsRegistered(enquiryModel))
+        {
+            await customAlert.ShowCustomAlert("Registration is done for this enquiry. Follow-up cannot be added.", false);
+            return;
+        }
 
         try
         {
@@ -1580,6 +1647,9 @@
         ShowPopup = false;
         ShowPopupEnquery = false;
         ShowPopupFollowup = false;
+        IsFollowupViewOnly = false;
+        ShowViewOnlyNote = false;
+        viewOnlyNoteVersion++;
         IsEnquiryViewOnly = false;
         enquiryModel = NewEnquiry();
         OpenRegPopup = false;

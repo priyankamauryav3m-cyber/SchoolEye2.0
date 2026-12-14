@@ -67,15 +67,22 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 param.Add("@FeeHeadDetails", table.AsTableValuedParameter("dbo.FeeHeadDetailType"));
                 param.Add("@StudentReceiptNo", dbType: DbType.String, size: 50, direction: ParameterDirection.Output);
                 param.Add("@ReceiptId", dbType: DbType.Int64, direction: ParameterDirection.Output);
+                // 0 cash paid (dues taken from advance only) -> the SP makes no receipt
+                param.Add("@SkipReceiptWhenNoCash", true);
 
                 await connection.ExecuteAsync("V3M_FIN_InsertCounterReceiptDetails",
                       param,
                       commandType: CommandType.StoredProcedure);
 
+                // SP gives '' and 0 for an adjustment without receipt; NULL means it stopped without saving
+                var receiptNo = param.Get<string?>("@StudentReceiptNo");
+                var receiptId = param.Get<long?>("@ReceiptId");
+
                 return new AdjustStudentFeeHeadWiseResponse
                 {
-                    StudentReceiptNo = param.Get<string>("@StudentReceiptNo"),
-                    ReceiptId = param.Get<long>("@ReceiptId")
+                    StudentReceiptNo = receiptNo ?? "",
+                    ReceiptId = receiptId ?? 0,
+                    AdjustedFromAdvanceOnly = receiptNo == "" && receiptId == 0 && request.PaidAmount <= 0
                 };
             }
             catch (Exception ex)

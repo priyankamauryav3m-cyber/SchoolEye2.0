@@ -21,6 +21,10 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
     [ServerWebAPI.Authorization.ReportHeader] // PDF / Excel header from V3M_MstReportHeader
     public class StudentFeeReceiptController : ControllerBase
     {
+        // Cancel Receipt "Keep as Advance" is turned off for now (refund to parent with OTP only).
+        // To turn it on again set this to true here AND KeepAsAdvanceEnabled in StudentReceiptActions.razor.
+        private const bool CancelKeepAsAdvanceEnabled = false;
+
         private readonly IStudentFeeReceiptRepository _service;
         private readonly IPrintStudentRec _generateFile;
 
@@ -391,6 +395,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             if (request.SettlementMode > 2)
             {
                 return BadRequest(new ApiResponse<object> { Success = false, Message = "Please select Keep as Advance or Refund to Parent.", Code = 0 });
+            }
+            // Keep as Advance is turned off for now: a cancelled receipt can only be refunded to the parent (OTP)
+            if (request.SettlementMode == 1 && !CancelKeepAsAdvanceEnabled)
+            {
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Keep as Advance is not available. Please refund the amount to the parent with OTP.", Code = 0 });
             }
             if (request.SettlementMode == 2 && (string.IsNullOrWhiteSpace(request.OtpCode) || request.OtpCode.Trim().Length != 6 || !request.OtpCode.Trim().All(char.IsDigit)))
             {
