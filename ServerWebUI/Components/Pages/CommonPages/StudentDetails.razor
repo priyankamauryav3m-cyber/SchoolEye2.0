@@ -16,6 +16,27 @@
 @inject RegistrationAgeChecker AgeChecker
 @rendermode InteractiveServer
 
+<style>
+    .sd-success-alert {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px;
+    }
+
+        .sd-success-alert .btn-close {
+            position: static;
+            flex-shrink: 0;
+            margin: 0;
+            padding: 0;
+            width: 14px;
+            height: 14px;
+            background-size: 12px;
+            align-self: center;
+        }
+</style>
+
 @if (IsVisible)
 {
     <div class="custom-modal row m-0 align-items-center">
@@ -31,9 +52,9 @@
                             <div class="form-tab">
                                 @if (ShowSuccess)
                                 {
-                                    <div class="alert alert-success alert-dismissible fade show" role="alert">
-                                        ✅ &nbsp; &nbsp; <strong>  Data updated successfully !</strong>
-                                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                                    <div class="alert alert-success fade show sd-success-alert" role="alert">
+                                        <span>✅ &nbsp; &nbsp; <strong>  Data updated successfully !</strong></span>
+                                        <button type="button" class="btn-close" aria-label="Close" @onclick="() => ShowSuccess = false"></button>
                                     </div>
                                 }
                                 @* tab state: complete = green tick, active = blue number, incomplete = orange ! (left without saving required fields) *@
@@ -94,7 +115,15 @@
                                                         @tabNo
                                                     }
                                                 </span>
-                                                <i class="bi @TabInfo[tab].Icon wizard-icon"></i>
+                                                @* spinner in the tab while its data loads (popup open = Child Details, tab click = that tab) *@
+                                                @if (IsTabLoading && tab == ActiveTab)
+                                                {
+                                                    <span class="inline-spinner wizard-icon"></span>
+                                                }
+                                                else
+                                                {
+                                                    <i class="bi @TabInfo[tab].Icon wizard-icon"></i>
+                                                }
                                                 <span class="wizard-title">@TabInfo[tab].Title</span>
                                             </a>
                                         </li>
@@ -1999,6 +2028,7 @@
     private bool ShowSuccess;
     bool IsSameAsCurrent;
     private bool IsLoading = false;
+    private bool IsTabLoading = false;
     private bool childhave = false;
     public string? SelectedGender { get; set; }
     // address tab: who is the contact person in case of emergency (Father / Mother / Other)
@@ -2300,6 +2330,8 @@
     }
     private async Task TabnextPreviuos()
     {
+        IsTabLoading = true;
+        StateHasChanged();
         try
         {
             var url = "";
@@ -2353,6 +2385,7 @@
         }
         finally
         {
+            IsTabLoading = false;
             StateHasChanged();
         }
     }
@@ -2378,7 +2411,17 @@
                 ClearTabStatus();
                 _tabStatusRegId = RegId;
             }
-            await LoadData(RegId, SessionId);
+            IsTabLoading = true;
+            StateHasChanged();
+            try
+            {
+                await LoadData(RegId, SessionId);
+            }
+            finally
+            {
+                IsTabLoading = false;
+                StateHasChanged();
+            }
            await OnDOBChanged();
            // await TabnextPreviuos();
         }

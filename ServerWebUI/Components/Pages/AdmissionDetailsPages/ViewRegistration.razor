@@ -113,6 +113,11 @@
                                         <i class="bi bi-chat-dots-fill vr-msg-icon" title="Message sent"></i>
                                     }
                                 </ChildContent>
+                                <ColumnOptions>
+                                    <div class="search-box">
+                                        <input type="search" @bind="regNoFilter" @bind:event="oninput" placeholder="Reg no..." />
+                                    </div>
+                                </ColumnOptions>
                             </TemplateColumn>
                             <PropertyColumn Property="@(x => x.StudentName ?? " ")" Title="Student Name" Sortable="true">
                                 <ColumnOptions>
@@ -470,6 +475,7 @@ else
     private bool ShowPopup = false;
     PaginationState pagination = new() { ItemsPerPage = 15 };
     private string? nameFilter;
+    private string? regNoFilter;
     private long regId;
     private long session;
     private string? value;
@@ -510,14 +516,16 @@ else
     private string sessionvalue;
     private long CurrentSession;
     private string DashboardValue = "";
-    private void OpenSMSPopup()
+    private async Task OpenSMSPopup()
     {
         var data = moduleQuery.Where(x => x.IsSelected).ToList();
         if (data.Count == 0)
         {
-            JS.InvokeVoidAsync("showSelectRecordAlert");
+            await JS.InvokeVoidAsync("showSelectRecordAlert");
             return;
         }
+        if (await IsRegistrationFeePending(data, "send the message"))
+            return;
         smsStudents = data.Select(x => new MessageRecipient
         {
             RegistrationId = x.RegistrationId,
@@ -626,6 +634,11 @@ else
                 result = result.Where(x => (x.StudentName != null && x.StudentName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
             (x.FatherName != null && x.FatherName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)));
 
+            }
+            if (!string.IsNullOrWhiteSpace(regNoFilter))
+            {
+                var regNo = regNoFilter.Trim();
+                result = result.Where(x => x.RegistrationNo != null && x.RegistrationNo.Contains(regNo, StringComparison.CurrentCultureIgnoreCase));
             }
             return result;
         }
@@ -905,6 +918,9 @@ else
             await JS.InvokeVoidAsync("showSelectRecordAlert");
             return;
         }
+        if (await IsRegistrationFeePending(data, "admit the child"))
+            return;
+
         regId = data.First().RegistrationId;
         session = data[0].SessionId;
         showstudent = true;
@@ -926,6 +942,9 @@ else
                 await JS.InvokeVoidAsync("showSelectRecordAlert");
                 return;
             }
+
+            if (await IsRegistrationFeePending(data, "enter the details"))
+                return;
 
             regId = data[0].RegistrationId;
             session = data[0].SessionId;
@@ -950,6 +969,19 @@ else
     private RegistrationDto? feeRow;
 
     private static bool IsTempRegistration(RegistrationDto row) => (row.ApplicationStatus ?? "").Trim() == "0";
+
+    // Enter Details / Send Message / Admit Child are allowed only after the registration fee is paid
+    private async Task<bool> IsRegistrationFeePending(List<RegistrationDto> rows, string action)
+    {
+        var pending = rows.Where(IsTempRegistration)
+                          .Select(x => string.IsNullOrWhiteSpace(x.RegistrationNo) ? (x.StudentName ?? "") : x.RegistrationNo)
+                          .ToList();
+        if (pending.Count == 0)
+            return false;
+
+        await Alert.ShowWarning($"Registration fee is pending for {string.Join(", ", pending)}. Please pay the registration fee first (Enter Registration Fee), then {action}.");
+        return true;
+    }
 
     // Reg No. click: temporary (online) registration -> registration popup, otherwise the student details
     private async Task OnRegNoClick(RegistrationDto row)

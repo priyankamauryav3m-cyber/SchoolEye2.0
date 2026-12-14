@@ -2660,12 +2660,22 @@ else
                 IsLoading = false;
                 StateHasChanged();
 
-                // Yes -> receipt opens in a new tab, then the success message
-                receipt.ReceiptNo = response.Data.StudentReceiptNo;
-                if (await Alert.ShowConfirm("Do you want to print receipt?"))
-                    await PrintFeeReceipt(receipt);
+                if (response.Data.AdjustedFromAdvanceOnly)
+                {
+                    // nothing paid in cash: dues taken from the advance, no receipt to print
+                    await Alert.ShowSuccess(string.IsNullOrWhiteSpace(response.Message)
+                        ? "Fee adjusted from advance. No receipt is generated because no amount was paid."
+                        : response.Message);
+                }
+                else
+                {
+                    // Yes -> receipt opens in a new tab, then the success message
+                    receipt.ReceiptNo = response.Data.StudentReceiptNo;
+                    if (await Alert.ShowConfirm("Do you want to print receipt?"))
+                        await PrintFeeReceipt(receipt);
 
-                await Alert.ShowSuccess($"Fee collected successfully. Receipt No: {response.Data.StudentReceiptNo}");
+                    await Alert.ShowSuccess($"Fee collected successfully. Receipt No: {response.Data.StudentReceiptNo}");
+                }
                 adjustStudentFeeHeadWise = new();
                 ClearChequeDetails();
                 // student's balance / advance changed with this receipt: reload them so the next receipt

@@ -2129,6 +2129,8 @@ namespace DomainModel.FinanceMNGT
     {
         public string StudentReceiptNo { get; set; }
         public long ReceiptId { get; set; }
+        // true = nothing paid in cash, the dues were only adjusted from the student's advance: no receipt is made
+        public bool AdjustedFromAdvanceOnly { get; set; }
     }
 
     public class StudentLedgerChallanMiniDetailsRequest

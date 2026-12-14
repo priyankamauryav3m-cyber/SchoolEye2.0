@@ -155,6 +155,17 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     });
                 }
 
+                // nothing paid in cash: dues adjusted from advance, no receipt is made
+                if (result.AdjustedFromAdvanceOnly)
+                {
+                    return Ok(new ApiResponse<AdjustStudentFeeHeadWiseResponse>
+                    {
+                        Success = true,
+                        Message = "Fee adjusted from advance. No receipt is generated because no amount was paid.",
+                        Data = result
+                    });
+                }
+
                 if (string.IsNullOrWhiteSpace(result.StudentReceiptNo))
                 {
                     return Ok(new ApiResponse<object>
