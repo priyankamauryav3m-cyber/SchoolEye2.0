@@ -115,7 +115,8 @@
             @foreach (var item in feature)
             {
                 <li class="menu-group d-flex align-items-center gap-2">
-                    <p class="m-0 fts-12 text-white">@item.MName</p>
+                    <p class="m-0 fts-12 text-white menu-full-name">@item.MName</p>
+                    <span class="menu-short-name @(feature.IndexOf(item) % 2 == 0 ? "" : "menu-short-name-alt")" title="@item.MName">@GetShortName(item.MName)</span>
                     <hr class="m-0 w-webkit">
                 </li>
 
@@ -201,6 +202,21 @@
     public event Action? OnChange;
     private string DashboardUrl = "/";
     private string PageBreadcrumb = "";
+    // module name for the collapsed menu: one word -> 3 letters (Admission -> Adm),
+    // two or more words -> 2 letters of the first two (School Admin -> Sc Ad); "Management" is not counted
+    private static string GetShortName(string? name)
+    {
+        var words = (name ?? "").Split(new[] { ' ', '&', '-', '/' }, StringSplitOptions.RemoveEmptyEntries);
+        var mainWords = words.Where(w => !SkipWords.Contains(w)).ToArray();
+        if (mainWords.Length == 0) mainWords = words;
+        if (mainWords.Length == 0) return "";
+        if (mainWords.Length == 1) return mainWords[0][..Math.Min(3, mainWords[0].Length)];
+        return string.Join(" ", mainWords.Take(2).Select(w => w[..Math.Min(2, w.Length)]));
+    }
+
+    private static readonly HashSet<string> SkipWords = new(StringComparer.OrdinalIgnoreCase)
+        { "Management", "Mgmt", "Mngt", "Mgt", "and", "of" };
+
     private async Task ToggleAsync(SuperAdminActivity item)
     {
         await BookmarkState.ToggleAsync(new BookMarkModel

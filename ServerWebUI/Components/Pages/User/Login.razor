@@ -48,6 +48,7 @@
                         <i class="fa-solid fa-user"></i>
                         <InputText @ref="usernameInput" class="field-input" placeholder="Enter your username" @bind-Value="loginModel.Username" autocomplete="off" disabled="@IsLoading" />
                     </div>
+                    <ValidationMessage For="@(() => loginModel.Username)" class="field-error" />
                 </div>
 
                 <div class="field-block">
@@ -57,6 +58,7 @@
                         <InputText @ref="passwordInput" class="field-input" type="@(ShowPassword ? "text" : "password")" placeholder="Enter your password" disabled="@IsLoading" @bind-Value="loginModel.Password" autocomplete="off" />
                         <a class="show-toggle" @onclick="() => ShowPassword = !ShowPassword">@(ShowPassword ? "Hide" : "Show")</a>
                     </div>
+                    <ValidationMessage For="@(() => loginModel.Password)" class="field-error" />
                 </div>
 
                 <div class="field-block">
@@ -65,12 +67,24 @@
                         <span class="solve-hint">Solve the sum below</span>
                     </div>
                     <div class="captcha-row">
-                        <input @ref="captchaInput" class="field-input captcha-answer" placeholder="Your answer" @bind="loginModel.CapchaCode" @bind:event="oninput" autocomplete="off" />
+                        <div class="captcha-input-wrap">
+                            <input @ref="captchaInput" class="field-input captcha-answer @(CaptchaError != null ? "invalid" : "")" placeholder="Your answer" inputmode="numeric" maxlength="2"
+                                   onbeforeinput="if (event.data) { var v = this.value.slice(0, this.selectionStart) + event.data + this.value.slice(this.selectionEnd); if (/[^0-9]/.test(v) || Number(v) > 20) event.preventDefault(); }"
+                                   @bind:get="loginModel.CapchaCode" @bind:set="SetCaptchaAnswer" @bind:event="oninput" autocomplete="off" />
+                            @if (CaptchaSolved)
+                            {
+                                <i class="fa-solid fa-circle-check captcha-ok" title="Correct"></i>
+                            }
+                        </div>
                         <div class="captcha-box">@firstNumber @operation @secondNumber = ?</div>
                         <button type="button" class="captcha-refresh" @onclick="RefreshCaptcha" title="Refresh captcha">
                             <i class="fa-solid fa-rotate"></i>
                         </button>
                     </div>
+                    @if (CaptchaError != null)
+                    {
+                        <div class="field-error">@CaptchaError</div>
+                    }
                 </div>
 
                 @* one message for a wrong username or a wrong password, so it never tells which one *@
@@ -79,7 +93,7 @@
                     <div class="login-error"><i class="fa-solid fa-circle-exclamation me-1"></i>@LoginError</div>
                 }
 
-                <button class="btn-signin" type="submit" disabled="@IsLoading">
+                <button class="btn-signin" type="submit" disabled="@(IsLoading || CaptchaWrong)">
                     @if (IsLoading)
                     {
                         <div class="loading-text-container">
@@ -260,6 +274,17 @@
             box-shadow: 0 0 0 3px #1e6fb31a
         }
 
+        .field-input.invalid {
+            border-color: #dc2626
+        }
+
+    .field-error {
+        color: #dc2626;
+        font-size: 12px;
+        margin-top: 4px;
+        font-weight: 500;
+    }
+
     .show-toggle {
         position: absolute;
         right: 14px;
@@ -281,9 +306,24 @@
         gap: 10px
     }
 
+    .captcha-input-wrap {
+        position: relative;
+        flex: 1
+    }
+
     .captcha-answer {
         padding-left: 14px;
-        flex: 1
+        padding-right: 40px
+    }
+
+    .captcha-ok {
+        position: absolute;
+        right: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #16a34a;
+        font-size: 18px;
+        pointer-events: none
     }
 
     .captcha-box {
@@ -599,6 +639,12 @@
     private bool ShowPassword = false;
     private const string IncorrectLoginMessage = "Incorrect username or password.";
     private string? LoginError;
+    private const int MaxCaptchaAnswer = 20;
+    private const string CaptchaRequiredMessage = "Security check is required";
+    private const string CaptchaWrongMessage = "Please solve this correctly";
+    private string? CaptchaError;
+    private bool CaptchaSolved => int.TryParse(loginModel.CapchaCode, out int answer) && answer == correctResult;
+    private bool CaptchaWrong => CaptchaError == CaptchaWrongMessage;
     private const string LogFile = "Login";
 
     [Parameter]
@@ -609,21 +655,43 @@
     private void RefreshCaptcha()
     {
         GenerateMathProblem();
+        loginModel.CapchaCode = null;
+        CaptchaError = null;
+    }
+
+    // only digits, 2 characters and not more than 20 (the browser blocks the same while typing)
+    private void SetCaptchaAnswer(string? value)
+    {
+        var digits = new string((value ?? "").Where(char.IsAsciiDigit).Take(2).ToArray());
+        if (int.TryParse(digits, out int answer) && answer > MaxCaptchaAnswer)
+            digits = digits.Substring(0, 1);
+        loginModel.CapchaCode = digits;
+        // "1" is not wrong yet while the answer is 12, the user is still typing
+        bool stillTyping = correctResult.ToString().StartsWith(digits);
+        CaptchaError = CaptchaSolved || stillTyping ? null : CaptchaWrongMessage;
+    }
+
+    private void CheckCaptcha()
+    {
+        CaptchaError = string.IsNullOrWhiteSpace(loginModel.CapchaCode) ? CaptchaRequiredMessage
+            : CaptchaSolved ? null : CaptchaWrongMessage;
     }
 
     private async Task HandleInvalidSubmit()
     {
+        LoginError = null;
+        CheckCaptcha();
         if (string.IsNullOrWhiteSpace(loginModel.Username))
         {
-            await jsRuntime.InvokeVoidAsync("focusElement", usernameInput.Element);
+            if (usernameInput.Element is { } usernameElement) await usernameElement.FocusAsync();
         }
         else if (string.IsNullOrWhiteSpace(loginModel.Password))
         {
-            await jsRuntime.InvokeVoidAsync("focusElement", passwordInput.Element);
+            if (passwordInput.Element is { } passwordElement) await passwordElement.FocusAsync();
         }
         else if ((string.IsNullOrWhiteSpace(loginModel.CapchaCode)) || (int.TryParse(loginModel.CapchaCode, out int userInput) && userInput == correctResult))
         {
-            await jsRuntime.InvokeVoidAsync("focusElement", captchaInput);
+            await captchaInput.FocusAsync();
         }
     }
 
@@ -703,7 +771,8 @@
             }
             if (string.IsNullOrWhiteSpace(loginModel.CapchaCode))
             {
-                await customAlert.ShowCustomAlert("Please solve the captcha before logging in!", false);
+                CaptchaError = CaptchaRequiredMessage;
+                await captchaInput.FocusAsync();
                 return;
             }
             if (int.TryParse(loginModel.CapchaCode, out int userInput) && userInput == correctResult)
@@ -786,7 +855,8 @@
             else
             {
                 await UILog.LogWarningAsync(LogFile, $"Captcha wrong. User: {loginModel.Username}");
-                await customAlert.ShowCustomAlert("Captcha code not solved correctly!", false);
+                CheckCaptcha();
+                await captchaInput.FocusAsync();
             }
         }
         catch (Exception err)
