@@ -10,15 +10,18 @@ using static DomainModel.FinanceMNGT.FeeCollectionDuesNew;
 namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
 {
     [ApiExplorerSettings(GroupName = "FinanceManagement")]
-    //[Authorize]
+    [Authorize]
+    [ServerWebAPI.Authorization.TokenUser] // group / branch / user name from the login token
     [ApiController]
     [Route("api/[controller]")]
     public class StudentFeeController : ControllerBase
     {
         private readonly IStudentFeeRepository _studentFeeRepository;
+        private readonly IFeeApprovalService _approval;
 
-        public StudentFeeController(IStudentFeeRepository studentFeeRepository)
+        public StudentFeeController(IStudentFeeRepository studentFeeRepository, IFeeApprovalService approval)
         {
+            _approval = approval;
             _studentFeeRepository = studentFeeRepository;
         }
 
@@ -182,12 +185,22 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     Data = result
                 });
             }
-            catch (Exception ex)
+            catch (InvalidOperationException ex)
             {
-                return StatusCode(500, new ApiResponse<object>
+                // stopped by a check in the SP (already paid, advance changed ...): message is made for the user
+                return Ok(new ApiResponse<object>
                 {
                     Success = false,
                     Message = ex.Message
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(500, new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "An error occurred while saving the fee. Please check the student's receipts before trying again."
                 });
             }
         }
@@ -458,6 +471,10 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     Data = result
                 });
             }
+            catch (InvalidOperationException ex)
+            {
+                return Ok(new ApiResponse<object> { Success = false, Message = ex.Message, Code = 0 });
+            }
             catch (Exception ex)
             {
                 Console.WriteLine($"Exception: {ex.Message}");
@@ -465,6 +482,182 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                 {
                     Success = false,
                     Message = $"An error occurred while adjusting the {label}.",
+                    Code = -1
+                });
+            }
+        }
+
+        // ---------------- student advance: account, transfer, refund, reversal of an adjustment ----------------
+
+        [HttpPost("GetStudentAdvanceAccount")]
+        public async Task<IActionResult> GetStudentAdvanceAccount([FromBody] StudentAdvanceAccountRequest request)
+        {
+            request.StudentNo = request.StudentNo?.Trim();
+            if (request.SessionId <= 0 || string.IsNullOrEmpty(request.StudentNo))
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Please enter the student no.", Code = 0 });
+            try
+            {
+                var data = await _studentFeeRepository.GetStudentAdvanceAccount(request);
+                return Ok(new ApiResponse<StudentAdvanceAccount>
+                {
+                    Success = data != null,
+                    Message = data != null ? "Student advance fetched successfully." : "Student was not found in this session.",
+                    Code = data != null ? 1 : 0,
+                    Data = data
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while fetching the student advance.", Code = -1 });
+            }
+        }
+
+        [HttpPost("SaveAdvanceTransaction")]
+        public async Task<IActionResult> SaveAdvanceTransaction([FromBody] AdvanceTransactionRequest request)
+        {
+            request.TransType = request.TransType?.Trim().ToUpperInvariant();
+            request.Reason = request.Reason?.Trim();
+            request.PaymentRef = request.PaymentRef?.Trim();
+            request.PayeeName = request.PayeeName?.Trim();
+
+            var error = ValidateAdvanceTransaction(request);
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                // amount and invoice of the adjustment come from the ledger, not from the browser
+                if (request.TransType == AdvanceTransType.Reversal && !await _studentFeeRepository.FillAdvanceAdjustment(request))
+                    return Ok(new ApiResponse<object> { Success = false, Message = "Advance adjustment was not found.", Code = 0 });
+
+                var (type, operation, documentId, summary, refIds) = request.TransType switch
+                {
+                    AdvanceTransType.Transfer => (FeeApproval.AdvanceTransfer, FeeApproval.AdvTransfer, request.StudentId,
+                        $"Transfer advance {request.Amount:N2} to {{STUDENT}}", request.ToStudentId.ToString()),
+                    AdvanceTransType.Refund => (FeeApproval.AdvanceRefund, FeeApproval.AdvRefund, request.StudentId,
+                        $"Refund advance {request.Amount:N2} by {request.PaymentMode}{(string.IsNullOrEmpty(request.PayeeName) ? "" : $" to {request.PayeeName}")}", null),
+                    _ => (FeeApproval.AdvanceReversal, FeeApproval.AdvReversal, request.InvoiceId ?? 0,
+                        $"Reverse advance adjustment {request.Amount:N2} (ledger no. {request.SourceLedgerId}): the due opens again and the advance comes back", null)
+                };
+
+                var approval = await ServerWebAPI.Authorization.FeeApprovalExtensions.CheckAsync(_approval, HttpContext, type, operation, documentId,
+                    summary, request.Reason, request, refIds, request.SessionId, request.Amount);
+                if (approval != null)
+                    return Ok(approval);
+
+                var voucherNo = await _studentFeeRepository.PostAdvanceTransaction(request);
+                return Ok(new ApiResponse<string>
+                {
+                    Success = true,
+                    Message = $"Saved successfully. Voucher No: {voucherNo}",
+                    Code = 1,
+                    Data = voucherNo
+                });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Ok(new ApiResponse<object> { Success = false, Message = ex.Message, Code = 0 });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while saving the advance entry.", Code = -1 });
+            }
+        }
+
+        [HttpPost("PayAdvanceRefund")]
+        public async Task<IActionResult> PayAdvanceRefund([FromBody] PayAdvanceRefundRequest request)
+        {
+            if (request.RequestId <= 0)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Please select a refund.", Code = 0 });
+            request.PaymentRef = request.PaymentRef?.Trim();
+            try
+            {
+                return Ok(await _approval.PayAdvanceRefund(request));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while paying the refund. Please refresh and check the vouchers.", Code = -1 });
+            }
+        }
+
+        private static string? ValidateAdvanceTransaction(AdvanceTransactionRequest request)
+        {
+            if (request.SessionId <= 0 || request.StudentId <= 0)
+                return "Please select a student.";
+            if (string.IsNullOrEmpty(request.Reason))
+                return "Reason is required.";
+            if (string.IsNullOrWhiteSpace(request.RequestKey))
+                return "Request key is missing. Please open the page again.";
+            // reserved for approved requests (FeeApprovalService)
+            if (request.RequestKey.StartsWith("APPROVAL-", StringComparison.OrdinalIgnoreCase))
+                return "Invalid request key.";
+
+            switch (request.TransType)
+            {
+                case AdvanceTransType.Transfer:
+                    if (request.ToStudentId is null or <= 0 || request.ToStudentId == request.StudentId)
+                        return "Please select another student for the transfer.";
+                    break;
+                case AdvanceTransType.Refund:
+                    if (string.IsNullOrWhiteSpace(request.PaymentMode))
+                        return "Please select the payment mode.";
+                    break;
+                case AdvanceTransType.Reversal:
+                    return request.SourceLedgerId is null or <= 0 ? "Please select the adjustment to reverse." : null;
+                default:
+                    return "Invalid transaction type.";
+            }
+
+            if (request.Amount <= 0 || decimal.Round(request.Amount, 2) != request.Amount)
+                return "Please enter a valid amount.";
+            return null;
+        }
+
+        [HttpPost("GetStudentFeeHeadRemovePaidAmount")]
+        public async Task<IActionResult> GetStudentFeeHeadRemovePaidAmount([FromBody] StudentFeeHeadRemovePaidAmountRequest request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.GroupCode) || string.IsNullOrWhiteSpace(request.BranchCode) ||
+                request.SessionId <= 0 || request.StudentId <= 0)
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "Group, branch, session and student are required.",
+                    Code = 0
+                });
+            }
+
+            try
+            {
+                var data = await _studentFeeRepository.GetStudentFeeHeadRemovePaidAmount(request);
+                if (data == null || !data.Any())
+                {
+                    return Ok(new ApiResponse<IEnumerable<StudentFeeHeadRemovePaidAmountResponse>>
+                    {
+                        Success = true,
+                        Message = "No records found.",
+                        Code = 0,
+                        Data = Enumerable.Empty<StudentFeeHeadRemovePaidAmountResponse>()
+                    });
+                }
+
+                return Ok(new ApiResponse<IEnumerable<StudentFeeHeadRemovePaidAmountResponse>>
+                {
+                    Success = true,
+                    Message = "Student fee head paid details retrieved successfully.",
+                    Code = 1,
+                    Data = data
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "An error occurred while fetching the student fee head paid details.",
                     Code = -1
                 });
             }

@@ -186,6 +186,8 @@ namespace ServerWebAPI.FinanceManagement.Controllers.Masters
             {
                 if (!ModelState.IsValid)
                     return BadRequest(ApiResponse<string>.Fail("Invalid Request"));
+                if (LateFee.MaxLimit < 0)
+                    return BadRequest(ApiResponse<string>.Fail("Max late fee cannot be negative."));
                 var result = await _feeCollectionPeriodConfig.UpdateLateFeeDataData(LateFee);
                 return result switch
                 {

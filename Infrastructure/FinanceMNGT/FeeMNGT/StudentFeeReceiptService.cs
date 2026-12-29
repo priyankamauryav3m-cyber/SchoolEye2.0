@@ -214,9 +214,26 @@ namespace SchoolEye.Infrastructure.Admin
             }
         }
 
+        public async Task CheckReceiptCancel(long receiptId, string? groupCode, string? branchCode)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                await con.ExecuteAsync("V3M_FIN_UspCheckReceiptCancel",
+                    new { ReceiptId = receiptId, GroupCode = groupCode, BranchCode = branchCode },
+                    commandType: CommandType.StoredProcedure);
+            }
+            catch (SqlException ex) when (global::Infrastructure.FinanceMNGT.FeeMNGT.StudentFeeService.IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex); // rule of the SP, written for the user
+            }
+        }
+
         // returns @Result: 1 success, -1 receipt not found / already cancelled,
         // refund: -3 wrong OTP, -4 OTP not found / expired, -5 too many wrong attempts (SQL errors are thrown)
-        public async Task<int> CancelStudentReceipt(CancelStudentReceiptRequest request)
+        // -10 dues have to be selected on the adjustment screen: nothing is saved, ShortAmount + ReceivedDues are filled
+        // previewOnly: same checks, nothing is saved, the OTP is not checked
+        public async Task<CancelStudentReceiptResponse> CancelStudentReceipt(CancelStudentReceiptRequest request, bool previewOnly = false)
         {
             try
             {
@@ -231,20 +248,75 @@ namespace SchoolEye.Infrastructure.Admin
                 param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
                 param.Add("@SettleMode", request.SettlementMode, DbType.Byte);
                 // only the hash goes to the database, it is compared with the stored hash in the SP
-                param.Add("@RefundOtpHash", request.SettlementMode == 2 ? HashRefundOtp(request.ReceiptId, request.OtpCode) : null);
+                param.Add("@RefundOtpHash", request.SettlementMode == 2 && !previewOnly ? HashRefundOtp(request.ReceiptId, request.OtpCode) : null);
+                AddReversePicks(param, request.Picks, previewOnly);
 
-                await con.ExecuteAsync(
-                    "V3M_FIN_CancelStudentReceipt",
-                    param,
-                    commandType: CommandType.StoredProcedure);
-
-                return param.Get<int?>("@Result") ?? 0;
+                var dues = await ExecuteWithReceivedDues(con, "V3M_FIN_CancelStudentReceipt", param);
+                return new CancelStudentReceiptResponse
+                {
+                    Result = param.Get<int?>("@Result") ?? 0,
+                    ShortAmount = param.Get<decimal?>("@ShortAmount") ?? 0,
+                    ReceivedDues = dues
+                };
+            }
+            catch (SqlException ex) when (global::Infrastructure.FinanceMNGT.FeeMNGT.StudentFeeService.IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex); // rule of the SP, written for the user
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Exception: {ex.Message}");
                 throw;
             }
+        }
+
+        // parameters both receipt procedures (cancel / edit) have for the adjustment screen
+        private static void AddReversePicks(DynamicParameters param, List<ReceiptReversePick>? picks, bool previewOnly)
+        {
+            var table = new DataTable();
+            table.Columns.Add("DetInvoiceId", typeof(long));
+            table.Columns.Add("Amount", typeof(decimal));
+            foreach (var pick in picks ?? new())
+                table.Rows.Add(pick.DetInvoiceId, pick.Amount);
+
+            param.Add("@Picks", table.AsTableValuedParameter("dbo.ReceiptReversePickType"));
+            param.Add("@ShortAmount", dbType: DbType.Decimal, direction: ParameterDirection.Output, precision: 18, scale: 2);
+            param.Add("@PreviewOnly", previewOnly);
+        }
+
+        // runs the SP and reads its "received dues" result set (only there with @Result = -10; procedures it calls may return others)
+        private static async Task<List<FeeCollectionDuesNew>> ExecuteWithReceivedDues(SqlConnection con, string procedure, DynamicParameters param)
+        {
+            var dues = new List<FeeCollectionDuesNew>();
+            using var reader = await con.ExecuteReaderAsync(procedure, param, commandType: CommandType.StoredProcedure);
+            do
+            {
+                var columns = Enumerable.Range(0, reader.FieldCount).Select(reader.GetName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (!columns.Contains("DetInvoiceId") || !columns.Contains("ReceivedAmt") || !columns.Contains("Payable"))
+                    continue;
+
+                dues.Clear();
+                while (await reader.ReadAsync())
+                {
+                    dues.Add(new ReceiptPaidLine
+                    {
+                        InvoiceId = Convert.ToInt64(reader["InvoiceId"]),
+                        InvoiceNo = Convert.ToString(reader["InvoiceNo"]),
+                        DetInvoiceId = Convert.ToInt32(reader["DetInvoiceId"]),
+                        FeeHeadId = Convert.ToInt32(reader["FeeHeadId"]),
+                        FeeHeadName = Convert.ToString(reader["FeeHeadName"]) ?? string.Empty,
+                        MonthNo = Convert.ToInt32(reader["MonthNo"]),
+                        MonthDisplay = Convert.ToString(reader["MonthDisplay"]) ?? string.Empty,
+                        Amount = Convert.ToDecimal(reader["Amount"]),
+                        Concession = Convert.ToDecimal(reader["Concession"]),
+                        WaiveOff = Convert.ToDecimal(reader["WaiveOff"]),
+                        ReceivedAmt = Convert.ToDecimal(reader["ReceivedAmt"]),
+                        Payable = Convert.ToDecimal(reader["Payable"])
+                    });
+                }
+            }
+            while (await reader.NextResultAsync());
+            return dues;
         }
 
         public async Task<IEnumerable<ChqCombineReportResponse>> GetChqCombineReport(StudentChequeReportRequest request)
@@ -303,16 +375,18 @@ namespace SchoolEye.Infrastructure.Admin
                 param.Add("@BankAccountId", request.BankAccountId);
                 param.Add("@FeeReceivedBy", request.FeeReceivedBy ?? string.Empty);
 
-                var rows = await con.QueryAsync<StudentCollectionReportRow>(
+                using var result = await con.QueryMultipleAsync(
                     "V3M_FIN_GetStudentCollectionReport",
                     param,
                     commandType: CommandType.StoredProcedure);
+                var rows = await result.ReadAsync<StudentCollectionReportRow>();
 
                 return new StudentCollectionReport
                 {
                     FromDate = request.FromDate.Date,
                     ToDate = request.ToDate.Date,
-                    Rows = rows.ToList()
+                    Rows = rows.ToList(),
+                    AdvanceRefunds = (await result.ReadAsync<CollectionAdvanceRefundRow>()).ToList()
                 };
             }
             catch (Exception ex)
@@ -569,8 +643,9 @@ namespace SchoolEye.Infrastructure.Admin
             }
         }
 
-        // cancel & re-issue in one SP transaction; returns @Result (see V3M_FIN_EditStudentReceipt), SQL errors are thrown
-        public async Task<EditStudentReceiptResponse> EditStudentReceipt(EditStudentReceiptRequest request)
+        // the same receipt is corrected in one SP transaction; returns @Result (see V3M_FIN_EditStudentReceipt), SQL errors are thrown
+        // previewOnly: same checks, nothing is saved
+        public async Task<EditStudentReceiptResponse> EditStudentReceipt(EditStudentReceiptRequest request, bool previewOnly = false)
         {
             try
             {
@@ -597,24 +672,28 @@ namespace SchoolEye.Infrastructure.Admin
                 param.Add("@ReceiptDate", request.ReceiptDate?.Date, DbType.Date);
                 param.Add("@Remark", request.Remark ?? string.Empty);
                 param.Add("@EditReason", request.EditReason);
-                param.Add("@DifferenceMode", request.DifferenceMode, DbType.Byte);
                 param.Add("@EditedBy", request.EditedBy);
                 param.Add("@Lines", lines.AsTableValuedParameter("dbo.EditReceiptLineType"));
                 param.Add("@NewReceiptId", dbType: DbType.Int64, direction: ParameterDirection.Output);
                 param.Add("@NewReceiptNo", dbType: DbType.String, size: 50, direction: ParameterDirection.Output);
                 param.Add("@Result", dbType: DbType.Int32, direction: ParameterDirection.Output);
 
-                await con.ExecuteAsync(
-                    "V3M_FIN_EditStudentReceipt",
-                    param,
-                    commandType: CommandType.StoredProcedure);
+                AddReversePicks(param, request.Picks, previewOnly);
+
+                var dues = await ExecuteWithReceivedDues(con, "V3M_FIN_EditStudentReceipt", param);
 
                 return new EditStudentReceiptResponse
                 {
                     Result = param.Get<int?>("@Result") ?? 0,
                     NewReceiptId = param.Get<long?>("@NewReceiptId") ?? 0,
-                    NewReceiptNo = param.Get<string?>("@NewReceiptNo")
+                    NewReceiptNo = param.Get<string?>("@NewReceiptNo"),
+                    ShortAmount = param.Get<decimal?>("@ShortAmount") ?? 0,
+                    ReceivedDues = dues
                 };
+            }
+            catch (SqlException ex) when (global::Infrastructure.FinanceMNGT.FeeMNGT.StudentFeeService.IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex); // rule of the SP, written for the user
             }
             catch (Exception ex)
             {

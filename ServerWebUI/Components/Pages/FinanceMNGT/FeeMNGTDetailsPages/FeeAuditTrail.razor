@@ -1,0 +1,308 @@
+@page "/FeeAuditTrail"
+@using DomainModel.FinanceMNGT
+@using DomainModel.SchoolMaster
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@using ServerWebUI.Components.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+@inject ICommonMethod _commonmethod
+@rendermode InteractiveServer
+
+@* Every fee entry of the period: what was done, by whom, who approved it, and its ledger rows (read only) *@
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            <PageHeading Tittle="Fee Audit Trail">
+                <div class="form-box">
+                    <select class="form-input" aria-label="Session" @bind="search.SessionId">
+                        <option value="0">-- Select Session --</option>
+                        @foreach (var s in sessionlist.Where(x => x.IsValid == true))
+                        {
+                            <option value="@s.SessionId">@s.SessionName</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-box">
+                    <select class="form-input" aria-label="Entry" @bind="search.EventType">
+                        <option value="">-- All Entries --</option>
+                        @foreach (var e in FeeAuditEvent.All)
+                        {
+                            <option value="@e.Key">@e.Value</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-box">
+                    <input class="form-input" placeholder="Student no. / name" maxlength="100" @bind="search.StudentNo" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                </div>
+                <div class="form-box">
+                    <InputDate class="form-input" @bind-Value="search.FromDate" title="From Date" />
+                </div>
+                <div class="form-box">
+                    <InputDate class="form-input" @bind-Value="search.ToDate" title="To Date" />
+                </div>
+                <div class="form-box">
+                    <button type="button" class="ui fade op-1 animated button form-btn" @onclick="Search" disabled="@IsLoading">
+                        <div class="visible content">Search</div>
+                        <div class="hidden content"><i class="bi bi-search"></i></div>
+                    </button>
+                </div>
+            </PageHeading>
+        </div>
+
+        <div class="col-12 p-1">
+            <div class="card">
+                <div class="card-body table-card p-0">
+                    <div class="quick-main">
+                        <div class="grid-box">
+                            <QuickGrid Items="@rows.AsQueryable()" Class="table" Pagination="@pagination">
+                                <TemplateColumn Title="Recorded On" Sortable="true" SortBy="@(GridSort<FeeAuditTrailRow>.ByDescending(x => x.LastTransId))"><span>@RecordedOn(context.RecordedDate)</span></TemplateColumn>
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.EventText) ? " " : x.EventText)" Title="Entry" Sortable="true" />
+                                <TemplateColumn Title="Action" Align="Align.Center">
+                                    <ChildContent>
+                                        <button type="button" class="btn-icon edit-btn custom-tooltip" data-tooltip="Ledger rows" @onclick="() => ShowRows(context)"><i class="bi bi-eye"></i></button>
+                                    </ChildContent>
+                                </TemplateColumn>
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.DocumentNo) ? " " : x.DocumentNo)" Title="Document No" Sortable="true" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ControlNo) ? " " : x.ControlNo)" Title="Student No" Sortable="true" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.StudentName) ? " " : x.StudentName)" Title="Student" Sortable="true" />
+                                <TemplateColumn Title="Entry Date"><span>@context.TransDate?.ToString("dd-MM-yyyy")</span></TemplateColumn>
+                                <TemplateColumn Title="Dues +/-" Class="text-right" Align="Align.Right">@Money(context.DueChange)</TemplateColumn>
+                                <TemplateColumn Title="Advance +/-" Class="text-right" Align="Align.Right">@Money(context.AdvanceChange)</TemplateColumn>
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.TransBy) ? " " : x.TransBy)" Title="Done By" Sortable="true" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ApprovedBy) ? " " : x.ApprovedBy)" Title="Approved By" Sortable="true" />
+                                <TemplateColumn Title="Remarks"><span title="@context.Remarks">@Short(context.Remarks)</span></TemplateColumn>
+                            </QuickGrid>
+                            @if (searched && !IsLoading && rows.Count == 0)
+                            {
+                                <div class="text-center text-muted p-4">No records found.</div>
+                            }
+                        </div>
+                        <div class="footer-pagination">
+                            <Paginator State="@pagination" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (selected != null)
+{
+    <div class="custom-modal row m-0">
+        <div class="col-12 col-lg-10">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">@selected.EventText @selected.DocumentNo - @selected.StudentName (@selected.ControlNo)</h5>
+                    <button data-access="Close" type="button" @onclick="() => selected = null" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="fpr-flow fpr-flow-sm mb-2">
+                        <div class="fpr-flow-card"><div class="fpr-flow-label">Recorded on</div><div class="fpr-flow-value">@RecordedOn(selected.RecordedDate)</div><div class="fpr-flow-hint">entry date @selected.TransDate?.ToString("dd-MM-yyyy")</div></div>
+                        <div class="fpr-flow-card due"><div class="fpr-flow-label">Dues +/-</div><div class="fpr-flow-value @(selected.DueChange < 0 ? "fpr-neg" : "")">@Money(selected.DueChange)</div></div>
+                        <div class="fpr-flow-card con"><div class="fpr-flow-label">Advance +/-</div><div class="fpr-flow-value @(selected.AdvanceChange < 0 ? "fpr-neg" : "")">@Money(selected.AdvanceChange)</div></div>
+                        <div class="fpr-flow-card recv"><div class="fpr-flow-label">Done by</div><div class="fpr-flow-value">@(string.IsNullOrWhiteSpace(selected.TransBy) ? "-" : selected.TransBy)</div></div>
+                        <div class="fpr-flow-card closing"><div class="fpr-flow-label">Approved by</div><div class="fpr-flow-value">@(string.IsNullOrWhiteSpace(selected.ApprovedBy) ? "-" : selected.ApprovedBy)</div></div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(selected.Remarks))
+                    {
+                        <div class="mb-2"><b>Remarks:</b> @selected.Remarks</div>
+                    }
+
+                    @* which table the entry wrote to and what happened there *@
+                    <h6>Tables</h6>
+                    @if (tables.Count == 0)
+                    {
+                        <div class="text-muted mb-2">@(tablesError ?? "No table detail.")</div>
+                    }
+                    else
+                    {
+                        <div class="quick-main mb-2">
+                            <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:35vh;">
+                                <QuickGrid Items="@tables.AsQueryable()" Class="table">
+                                    <TemplateColumn Title="Table"><span class="fpr-name" title="@context.TableName">@context.TableText</span></TemplateColumn>
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.Action) ? " " : x.Action)" Title="What happened" />
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.DocumentNo) ? "-" : x.DocumentNo)" Title="Document No" />
+                                    <TemplateColumn Title="Debit (+)" Class="text-right" Align="Align.Right">@(context.Debit == 0 ? "-" : Money(context.Debit))</TemplateColumn>
+                                    <TemplateColumn Title="Credit (-)" Class="text-right" Align="Align.Right">@(context.Credit == 0 ? "-" : Money(context.Credit))</TemplateColumn>
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.Detail) ? " " : x.Detail)" Title="Detail" />
+                                    <TemplateColumn Title="When"><span class="text-nowrap">@(context.RecordedOn == null ? "-" : RecordedOn(context.RecordedOn))</span></TemplateColumn>
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.DoneBy) ? "-" : x.DoneBy)" Title="By" />
+                                </QuickGrid>
+                            </div>
+                        </div>
+                    }
+
+                    <h6>Ledger rows</h6>
+                    <FeeTransactionTable Rows="transactions" />
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <button type="button" class="ui fade op-1 animated button btn-cancle" @onclick="() => selected = null">
+                            <div class="visible content">Close</div>
+                            <div class="hidden content"><i class="bi bi-x-lg"></i></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+@code {
+    private List<SessionModel> sessionlist = new();
+    // group / branch are taken from the login token by the API
+    private FeeAuditTrailRequest search = new() { EventType = "", FromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1), ToDate = DateTime.Today };
+    private long shownSessionId;
+    private List<FeeAuditTrailRow> rows = new();
+    private FeeAuditTrailRow? selected;
+    private List<FeeTransactionRow> transactions = new();
+    private List<FeeEventTableRow> tables = new();
+    private string? tablesError;
+    private bool searched;
+    private bool IsLoading;
+    private PaginationState pagination = new() { ItemsPerPage = 20 };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            search.SessionId = await _commonmethod.SetCurrentSessionData();
+            sessionlist = await httpService.Get<List<SessionModel>>("Session/GetSession") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading filters: {ex.Message}");
+        }
+        StateHasChanged();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter")
+            await Search();
+    }
+
+    private async Task Search()
+    {
+        if (IsLoading)
+            return;
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<FeeAuditTrailRow>>>("StudentFeeInvoice/GetFeeAuditTrail", new FeeAuditTrailRequest
+            {
+                SessionId = search.SessionId,
+                EventType = search.EventType,
+                StudentNo = search.StudentNo?.Trim(),
+                FromDate = search.FromDate,
+                ToDate = search.ToDate
+            });
+            rows = response?.Data ?? new();
+            shownSessionId = search.SessionId;
+            searched = true;
+            await pagination.SetCurrentPageIndexAsync(0);
+        }
+        catch (Exception ex)
+        {
+            rows = new();
+            await Alert.ShowWarning(string.IsNullOrWhiteSpace(ex.Message) ? "Unable to load the audit trail." : ex.Message);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ShowRows(FeeAuditTrailRow row)
+    {
+        if (IsLoading)
+            return;
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<FeeTransactionRow>>>("StudentFeeInvoice/GetFeeTransactions", new FeeTransactionRequest
+            {
+                SessionId = shownSessionId,
+                StudentId = row.StudentId,
+                FromTransId = row.FirstTransId,
+                ToTransId = row.LastTransId
+            });
+            transactions = response?.Data ?? new();
+            await LoadTables(row);
+            selected = row;
+        }
+        catch (Exception ex)
+        {
+            await Alert.ShowWarning(string.IsNullOrWhiteSpace(ex.Message) ? "Unable to load the ledger rows." : ex.Message);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // the ledger rows are shown even when the table detail cannot be loaded
+    private async Task LoadTables(FeeAuditTrailRow row)
+    {
+        tables = new();
+        tablesError = null;
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<FeeEventTableRow>>>("StudentFeeInvoice/GetFeeEventDetail", new FeeEventDetailRequest
+            {
+                SessionId = shownSessionId,
+                StudentId = row.StudentId,
+                FromTransId = row.FirstTransId,
+                ToTransId = row.LastTransId
+            });
+            if (response != null && response.Success)
+                tables = response.Data ?? new();
+            else
+                tablesError = response?.Message ?? "Unable to load the table detail.";
+        }
+        catch (Exception)
+        {
+            tablesError = "Unable to load the table detail.";
+        }
+    }
+
+    // some ledger rows are saved with a date only
+    private static string RecordedOn(DateTime? date) => date?.ToString(date.Value.TimeOfDay == TimeSpan.Zero ? "dd-MM-yyyy" : "dd-MM-yyyy hh:mm tt") ?? "";
+
+    private static string Short(string? text) => text is { Length: > 60 } ? text[..60] + "..." : text ?? "";
+
+    // Indian grouping (1,23,456.00)
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 },
+        NumberGroupSeparator = ",",
+        NumberDecimalSeparator = "."
+    };
+
+    // currency with every amount: ₹1,23,456.00, negative = -₹
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+}

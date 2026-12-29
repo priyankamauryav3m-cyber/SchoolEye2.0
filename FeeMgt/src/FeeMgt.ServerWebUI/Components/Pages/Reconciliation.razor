@@ -1,0 +1,73 @@
+@page "/reconciliation"
+
+<PageHeading Title="Reconciliation" Subtitle="The four ledgers must tell the same story. Every check below should be clean.">
+    <button class="btn btn-sm btn-outline-secondary" @onclick="Load"><i class="bi bi-arrow-clockwise"></i> Re-run checks</button>
+</PageHeading>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_r is not null)
+{
+    <div class="alert @(_r.AllOk ? "alert-success" : "alert-danger") d-flex align-items-center gap-2">
+        <i class="bi @(_r.AllOk ? "bi-shield-check" : "bi-exclamation-octagon") fs-4"></i>
+        @(_r.AllOk ? "All checks pass: fee-head ledger, student ledger, advance ledger, lots, GL and balance cache agree for every student." : "One or more checks failed. Investigate the rows marked below before closing the period.")
+    </div>
+    <div class="row g-3 mb-3">
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Student positions" Icon="bi-people" Tone="blue" Value="@($"{_r.Positions.Count(p => p.ReconStatus == "OK")} / {_r.Positions.Count} agree")" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Unbalanced journals" Icon="bi-journal-x" Tone="@(_r.UnbalancedJournals.Count == 0 ? "green" : "red")" Value="@_r.UnbalancedJournals.Count.ToString()" ValueClass="@(_r.UnbalancedJournals.Count == 0 ? "text-success" : "text-danger")" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Cash vs collections" Icon="bi-cash-stack" Tone="@(_r.Collections is null || _r.Collections.ReconStatus == "OK" ? "green" : "red")" Value="@(_r.Collections?.ReconStatus ?? "OK")" ValueClass="@(_r.Collections is null || _r.Collections.ReconStatus == "OK" ? "text-success" : "text-danger")"
+                                       Hint="@(_r.Collections is null ? "No receipts yet" : $"Net {Fmt.Money(_r.Collections.NetCollections)} vs cash-type {Fmt.Money(_r.Collections.CashTypeBalance)}")" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Receipt / event / cancel checks" Icon="bi-list-check" Tone="@(_r.ReceiptBreaks.Count + _r.EventBreaks.Count + _r.CancelledWithAllocation.Count == 0 ? "green" : "red")" Value="@($"{_r.ReceiptBreaks.Count + _r.EventBreaks.Count + _r.CancelledWithAllocation.Count} breaks")"
+                                       ValueClass="@(_r.ReceiptBreaks.Count + _r.EventBreaks.Count + _r.CancelledWithAllocation.Count == 0 ? "text-success" : "text-danger")" /></div>
+    </div>
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-people"></i>Student positions (receivable and advance in every ledger)</div><div class="card-body p-0 table-responsive">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Student</th><th class="num">FHL rcv</th><th class="num">SL rcv</th><th class="num">GL 1200</th><th class="num">Challans</th><th class="num">Cache</th>
+                <th class="num">FHL adv</th><th class="num">SL adv</th><th class="num">AL</th><th class="num">Lots</th><th class="num">GL 2100</th><th class="num">Cache</th><th>Status</th></tr></thead>
+            <tbody>@foreach (var p in _r.Positions)
+            { <tr class="@(p.ReconStatus == "OK" ? "" : "table-danger")"><td><a href="students/@p.StudentNo">@(p.StudentName ?? p.StudentNo)</a></td>
+                  <td class="num">@Fmt.Money(p.FHL_Receivable)</td><td class="num">@Fmt.Money(p.SL_Receivable)</td><td class="num">@Fmt.Money(p.GL_Receivable)</td><td class="num">@Fmt.Money(p.Challan_Outstanding)</td><td class="num">@Fmt.Money(p.Cache_Receivable)</td>
+                  <td class="num">@Fmt.Money(p.FHL_Advance)</td><td class="num">@Fmt.Money(p.SL_Advance)</td><td class="num">@Fmt.Money(p.AL_Available)</td><td class="num">@Fmt.Money(p.Lots_Remaining)</td><td class="num">@Fmt.Money(p.GL_Advance)</td><td class="num">@Fmt.Money(p.Cache_Advance)</td>
+                  <td><StatusBadge Status="@p.ReconStatus" /></td></tr> }</tbody>
+        </table>
+    </div></div>
+
+    @if (_r.UnbalancedJournals.Count > 0)
+    {
+        <div class="card mb-3 border-danger"><div class="card-header">Unbalanced or incomplete journals</div><div class="card-body p-0">
+            <table class="table table-sm mb-0"><thead><tr><th>Journal</th><th>Status</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+                <tbody>@foreach (var j in _r.UnbalancedJournals) { <tr><td>@j.JournalNo</td><td>@j.Status</td><td class="num">@Fmt.Money(j.TotalDebit)</td><td class="num">@Fmt.Money(j.TotalCredit)</td></tr> }</tbody></table>
+        </div></div>
+    }
+    @if (_r.ReceiptBreaks.Count > 0)
+    {
+        <div class="card mb-3 border-danger"><div class="card-header">Receipts that do not conserve (amount ≠ allocated + advance + refunded)</div><div class="card-body p-0">
+            <table class="table table-sm mb-0"><thead><tr><th>Receipt</th><th>Student</th><th class="num">Amount</th><th class="num">Difference</th></tr></thead>
+                <tbody>@foreach (var x in _r.ReceiptBreaks) { <tr><td><a href="receipts/@x.ReceiptId">@x.ReceiptNo</a></td><td>@x.StudentNo</td><td class="num">@Fmt.Money(x.CurrentAmount)</td><td class="num">@Fmt.Money(x.Difference)</td></tr> }</tbody></table>
+        </div></div>
+    }
+    @if (_r.EventBreaks.Count > 0)
+    {
+        <div class="card mb-3 border-danger"><div class="card-header">Events whose ledgers disagree</div><div class="card-body p-0">
+            <table class="table table-sm mb-0"><tbody>@foreach (var x in _r.EventBreaks) { <tr><td><a href="events/@x.FinancialEventId">@x.FinancialEventId</a></td><td>@Fmt.Pretty(x.EventType)</td><td><StatusBadge Status="@x.ReconStatus" /></td></tr> }</tbody></table>
+        </div></div>
+    }
+    @if (_r.CancelledWithAllocation.Count > 0)
+    {
+        <div class="card mb-3 border-danger"><div class="card-header">Cancelled challans still holding money</div><div class="card-body p-0">
+            <table class="table table-sm mb-0"><tbody>@foreach (var x in _r.CancelledWithAllocation) { <tr><td><a href="challans/@x.ChallanId">@x.ChallanNo</a></td><td class="num">@Fmt.Money(x.StillAllocated)</td></tr> }</tbody></table>
+        </div></div>
+    }
+}
+</LoadingBlock>
+
+@code {
+    private ReconciliationDto? _r; private bool _loading = true; private string? _error;
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<ReconciliationDto>("api/ledgers/reconciliation");
+        _r = r.Data; _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

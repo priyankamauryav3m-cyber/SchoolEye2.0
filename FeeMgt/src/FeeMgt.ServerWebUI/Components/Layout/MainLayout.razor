@@ -1,0 +1,68 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+
+@if (!_ready)
+{
+    <div class="d-flex justify-content-center align-items-center vh-100 text-secondary"><div class="spinner-border me-2"></div> Loading…</div>
+}
+else
+{
+    <div class="app-shell">
+        <aside class="sidebar @(_menuOpen ? "open" : "")" id="sidebar">
+            <div class="brand"><i class="bi bi-mortarboard-fill"></i> SchoolEye <span>FeeMgt</span></div>
+            <nav aria-label="Main menu">
+                @foreach (var g in NavMap.Items.GroupBy(i => i.Group))
+                {
+                    <div class="nav-group">@g.Key</div>
+                    @foreach (var i in g)
+                    {
+                        <a class="nav-item @(i == _current ? "active" : "")" href="@i.Href" aria-current="@(i == _current ? "page" : null)"><i class="bi @i.Icon"></i> @i.Text</a>
+                    }
+                }
+            </nav>
+        </aside>
+        @if (_menuOpen) { <div class="sidebar-backdrop" @onclick="() => _menuOpen = false"></div> }
+        <div class="main">
+            <header class="topbar">
+                <button class="btn btn-sm btn-outline-secondary menu-btn" @onclick="() => _menuOpen = !_menuOpen" aria-label="Menu" aria-controls="sidebar" aria-expanded="@(_menuOpen ? "true" : "false")"><i class="bi bi-list"></i></button>
+                <span class="ctx-pill"><i class="bi bi-calendar3"></i> @Auth.User?.SessionFor</span>
+                <span class="text-secondary small d-none d-md-inline">Group @Auth.User?.GroupCode · Branch @Auth.User?.BranchCode</span>
+                <div class="ms-auto d-flex align-items-center gap-2">
+                    <span class="avatar" title="@Auth.User?.DisplayName">@Initial</span>
+                    <div class="user-text me-2"><div class="user-name">@Auth.User?.DisplayName</div><div class="user-roles">@string.Join(", ", Auth.User?.Roles ?? new())</div></div>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="SignOut" title="Sign out"><i class="bi bi-box-arrow-right"></i><span class="signout-text"> Sign out</span></button>
+                </div>
+            </header>
+            <main class="content">@Body</main>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _ready, _menuOpen;
+    private NavMap.Item? _current;
+    private string Initial => Auth.User?.DisplayName is { Length: > 0 } n ? n[..1].ToUpperInvariant() : "?";
+
+    protected override void OnInitialized()
+    {
+        Auth.Changed += OnAuthChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        _current = NavMap.Find(Nav.ToBaseRelativePath(Nav.Uri));
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+        InvokeAsync(() => { _current = NavMap.Find(Nav.ToBaseRelativePath(e.Location)); _menuOpen = false; StateHasChanged(); });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        if (await Auth.EnsureLoadedAsync()) { _ready = true; StateHasChanged(); }
+        else Nav.NavigateTo("/login");
+    }
+
+    private void OnAuthChanged() => InvokeAsync(() => { if (!Auth.IsSignedIn) Nav.NavigateTo("/login"); StateHasChanged(); });
+
+    private async Task SignOut() { await Auth.SignOutAsync(); Nav.NavigateTo("/login"); }
+
+    public void Dispose() { Auth.Changed -= OnAuthChanged; Nav.LocationChanged -= OnLocationChanged; }
+}

@@ -1,0 +1,124 @@
+@page "/receipts/new"
+
+<PageHeading Title="Collect fee" Subtitle="Posts the receipt, pays the selected lines and holds any excess as the student's advance" />
+
+<EditForm Model="_m" OnValidSubmit="Save" FormName="receipt">
+    <DataAnnotationsValidator />
+    <div class="row g-3">
+        <div class="col-xl-5">
+            <div class="card mb-3"><div class="card-header"><i class="bi bi-wallet2"></i>Payment</div><div class="card-body">
+                <div class="mb-3"><StudentPicker @bind-StudentNo="_m.StudentNo" OnSelected="StudentChosen" /><ValidationMessage For="() => _m.StudentNo" /></div>
+                @if (_student is not null)
+                {
+                    <div class="alert alert-light border small py-2">@_student.StudentName · Class @_student.ClassCode · Due <strong>@Fmt.Money(_student.Outstanding)</strong> · Advance @Fmt.Money(_student.Advance)</div>
+                }
+                <div class="row g-2">
+                    <div class="col-6"><div class="form-floating"><InputNumber id="amt" class="form-control text-end" @bind-Value="_m.Amount" @bind-Value:after="AmountChanged" /><label for="amt">Amount received</label></div><ValidationMessage For="() => _m.Amount" /></div>
+                    <div class="col-6"><div class="form-floating"><InputDate id="rd" class="form-control" @bind-Value="_m.ReceiptDate" /><label for="rd">Receipt date</label></div></div>
+                    <div class="col-6"><div class="form-floating"><InputSelect id="pm" class="form-select" @bind-Value="_m.PaymentMode">@foreach (var x in FeeLookups.PaymentModes) { <option value="@x">@x</option> }</InputSelect><label for="pm">Mode</label></div></div>
+                    <div class="col-6"><div class="form-floating"><InputSelect id="ch" class="form-select" @bind-Value="_m.Channel">@foreach (var x in FeeLookups.Channels) { <option value="@x">@Fmt.Pretty(x)</option> }</InputSelect><label for="ch">Channel</label></div></div>
+                    @if (_m.PaymentMode is not "CASH")
+                    {
+                        <div class="col-6"><div class="form-floating"><InputText id="ir" class="form-control" @bind-Value="_m.InstrumentRef" placeholder="ref" /><label for="ir">@(_m.PaymentMode is "CHEQUE" or "DD" ? "Cheque / DD no" : "UTR / reference")</label></div></div>
+                    }
+                    @if (_m.PaymentMode is "UPI" or "GATEWAY" or "CARD")
+                    {
+                        <div class="col-6"><div class="form-floating"><InputText id="bt" class="form-control" @bind-Value="_m.BankTransId" placeholder="txn" /><label for="bt">Gateway transaction id</label></div></div>
+                        <div class="col-6"><div class="form-floating"><InputText id="pg" class="form-control" @bind-Value="_m.PaymentGateway" placeholder="gw" /><label for="pg">Gateway name</label></div></div>
+                    }
+                    <div class="col-12"><div class="form-floating"><InputText id="rk" class="form-control" @bind-Value="_m.Remark" placeholder="remark" /><label for="rk">Remark</label></div></div>
+                </div>
+            </div></div>
+        </div>
+        <div class="col-xl-7">
+            <div class="card mb-3">
+                <div class="card-header d-flex align-items-center"><i class="bi bi-list-check"></i>Apply to open challan lines
+                    <div class="form-check form-switch ms-auto mb-0"><input class="form-check-input" type="checkbox" id="auto" checked="@_m.AutoAllocate" @onchange="ToggleAuto" />
+                        <label class="form-check-label small" for="auto">Oldest dues first</label></div>
+                </div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th>Challan</th><th>Head</th><th>Month</th><th class="num">Outstanding</th><th style="width:150px" class="num">Pay now</th></tr></thead>
+                        <tbody>
+                            @foreach (var l in _lines)
+                            {
+                                var line = l;
+                                <tr><td>@line.ChallanNo</td><td>@line.HeadName</td><td>@Fmt.Month(line.MonthNoFor)</td><td class="num">@Fmt.Money(line.Outstanding)</td>
+                                    <td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end" disabled="@_m.AutoAllocate"
+                                               value="@(_pay.TryGetValue(line.ChallanLineId, out var v) ? v : 0)" @onchange="e => SetPay(line, e)" /></td></tr>
+                            }
+                            @if (_lines.Count == 0) { <tr><td colspan="5" class="text-secondary text-center py-3">@(string.IsNullOrEmpty(_m.StudentNo) ? "Choose a student." : "No open dues; the whole amount will be held as advance.")</td></tr> }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="card-footer small d-flex flex-wrap gap-3">
+                    <span>Applied: <strong>@Fmt.Money(Applied)</strong></span>
+                    <span>To advance: <strong>@Fmt.Money(Math.Max(0, _m.Amount - Applied))</strong></span>
+                    @if (Applied > _m.Amount) { <span class="text-danger">Applied is more than the amount received.</span> }
+                </div>
+            </div>
+        </div>
+    </div>
+    <ActionButtonGroup Class="form-actions">
+        <a class="btn btn-outline-secondary" href="receipts">Cancel</a>
+        <SaveUpdateButton Text="Post receipt" IsBusy="_busy" Disabled="Applied > _m.Amount" />
+    </ActionButtonGroup>
+</EditForm>
+
+@code {
+    [SupplyParameterFromQuery(Name = "student")] public string? Student { get; set; }
+    private readonly CreateReceiptRequest _m = new();
+    private StudentDto? _student;
+    private List<OpenLineDto> _lines = new();
+    private readonly Dictionary<long, decimal> _pay = new();
+    private bool _busy;
+    private decimal Applied => _pay.Values.Sum();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !string.IsNullOrEmpty(Student))
+        {
+            var s = await Api.GetAsync<List<StudentDto>>($"api/students?q={Fmt.Q(Student)}");
+            var match = s.Data?.FirstOrDefault(x => x.StudentNo == Student);
+            if (match is not null) await StudentChosen(match);
+            _m.StudentNo = Student; StateHasChanged();
+        }
+    }
+
+    private async Task StudentChosen(StudentDto s)
+    {
+        _student = s; _m.StudentNo = s.StudentNo;
+        var r = await Api.GetAsync<List<OpenLineDto>>($"api/students/{Fmt.Q(s.StudentNo)}/open-lines");
+        _lines = r.Data ?? new();
+        if (_m.Amount == 0) _m.Amount = _lines.Sum(l => l.Outstanding);
+        Recalc();
+    }
+
+    private void ToggleAuto(ChangeEventArgs e) { _m.AutoAllocate = e.Value is true; Recalc(); }
+    private void AmountChanged() => Recalc();
+
+    /// <summary>Preview of the automatic rule (oldest challan first, then head order); the database applies the same rule.</summary>
+    private void Recalc()
+    {
+        if (!_m.AutoAllocate) return;
+        _pay.Clear(); var left = _m.Amount;
+        foreach (var l in _lines) { if (left <= 0) break; var take = Math.Min(left, l.Outstanding); _pay[l.ChallanLineId] = take; left -= take; }
+    }
+
+    private void SetPay(OpenLineDto l, ChangeEventArgs e)
+    {
+        var v = decimal.TryParse(e.Value?.ToString(), out var d) ? Math.Clamp(d, 0, l.Outstanding) : 0;
+        _pay[l.ChallanLineId] = v;
+    }
+
+    private async Task Save()
+    {
+        _m.Allocations = _m.AutoAllocate ? new() : _pay.Where(p => p.Value > 0).Select(p => new AllocationInput { ChallanLineId = p.Key, Amount = p.Value }).ToList();
+        if (!_m.AutoAllocate && _m.Allocations.Count == 0 && _lines.Count > 0 &&
+            !await Ui.Confirm("Hold all as advance?", "No line is selected, so the full amount will be held as advance.")) return;
+        _busy = true;
+        var r = await Api.PostAsync("api/receipts", _m);
+        _busy = false;
+        if (await Ui.Result(r) && r.Data?.DocumentId is long id) Nav.NavigateTo($"receipts/{id}");
+    }
+}

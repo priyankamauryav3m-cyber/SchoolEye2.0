@@ -1,0 +1,41 @@
+@page "/ledgers/student"
+
+<PageHeading Title="Student ledger" Subtitle="One row per student sub-account movement, with running balance (RCV = receivable, ADV = advance)" />
+
+<FilterBar OnApply="Load" OnReset="Reset" Busy="_loading">
+    <div class="col-xl-4 col-md-6"><label class="form-label">Student no</label><input class="form-control form-control-sm" placeholder="All students" @bind="_student" /></div>
+</FilterBar>
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <div class="tbl-wrap">
+        <QuickGrid Items="_rows" Pagination="_page" Class="quickgrid">
+            <PropertyColumn Title="#" Property="r => r.StudentLedgerId" Sortable="true" />
+            <PropertyColumn Title="Date" Property="r => r.TransDate" Format="dd-MMM-yyyy" />
+            <TemplateColumn Title="Student"><a href="students/@context.StudentNo">@context.StudentNo</a></TemplateColumn>
+            <TemplateColumn Title="Event"><a href="events/@context.FinancialEventId">@Fmt.Pretty(context.EventType)</a></TemplateColumn>
+            <PropertyColumn Title="Account" Property="r => r.SubAccount" />
+            <TemplateColumn Title="Debit" Align="Align.End"><span class="dr">@(context.CrDr == "DR" ? Fmt.Money(context.Amount) : "")</span></TemplateColumn>
+            <TemplateColumn Title="Credit" Align="Align.End"><span class="cr">@(context.CrDr == "CR" ? Fmt.Money(context.Amount) : "")</span></TemplateColumn>
+            <TemplateColumn Title="Before" Align="Align.End">@Fmt.Money(context.BalanceBefore)</TemplateColumn>
+            <TemplateColumn Title="After" Align="Align.End">@Fmt.Money(context.BalanceAfter)</TemplateColumn>
+            <TemplateColumn Title="Document">@context.ChallanNo @context.ReceiptNo</TemplateColumn>
+            <TemplateColumn Title="Narration"><span class="small cell-text">@context.Narration</span></TemplateColumn>
+        </QuickGrid>
+        </div>
+        @if (!_rows.Any()) { <EmptyState Text="No ledger entries found." /> }
+        <Paginator State="_page" />
+    </div></div>
+</LoadingBlock>
+@code {
+    private IQueryable<StudentLedgerRow> _rows = Enumerable.Empty<StudentLedgerRow>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 50 };
+    private string? _student; private bool _loading = true; private string? _error;
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Reset() { _student = null; await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<StudentLedgerRow>>($"api/ledgers/student?studentNo={Fmt.Q(_student)}&pageSize=1000");
+        _rows = (r.Data ?? new()).AsQueryable(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

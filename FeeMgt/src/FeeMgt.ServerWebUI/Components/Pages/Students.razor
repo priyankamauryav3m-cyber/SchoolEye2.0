@@ -1,0 +1,49 @@
+@page "/students"
+
+<PageHeading Title="Students" Subtitle="Search, then open a student's fee account">
+    <div class="input-group input-group-sm" style="width:320px;max-width:100%">
+        <input class="form-control" placeholder="Name, number, class or mobile" @bind="_q" @bind:event="oninput" @onkeydown="Key" />
+        <button class="btn btn-primary" @onclick="Load"><i class="bi bi-search"></i></button>
+    </div>
+</PageHeading>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <div class="tbl-wrap">
+        <QuickGrid Items="_rows" Pagination="_page" Class="quickgrid">
+            <TemplateColumn Title="Student" Sortable="true" SortBy="GridSort<StudentDto>.ByAscending(s => s.StudentName)">
+                <a href="students/@context.StudentNo">@context.StudentName</a> <div class="small text-secondary">@context.StudentNo</div>
+            </TemplateColumn>
+            <PropertyColumn Title="Class" Property="s => s.ClassCode" Sortable="true" />
+            <PropertyColumn Title="Section" Property="s => s.Section" />
+            <PropertyColumn Title="Guardian" Property="s => s.GuardianName" />
+            <PropertyColumn Title="Mobile" Property="s => s.Mobile" />
+            <TemplateColumn Title="Outstanding" Align="Align.End" Sortable="true" SortBy="GridSort<StudentDto>.ByDescending(s => s.Outstanding)"><span class="@(context.Outstanding > 0 ? "dr" : "")">@Fmt.Money(context.Outstanding)</span></TemplateColumn>
+            <TemplateColumn Title="Advance" Align="Align.End" Sortable="true" SortBy="GridSort<StudentDto>.ByDescending(s => s.Advance)"><span class="@(context.Advance > 0 ? "cr" : "")">@Fmt.Money(context.Advance)</span></TemplateColumn>
+            <TemplateColumn Title="" Align="Align.End">
+                <ActionButtonGroup>
+                    <a class="btn btn-sm btn-outline-primary" href="receipts/new?student=@context.StudentNo" title="Collect fee"><i class="bi bi-cash-coin"></i> Collect</a>
+                    <a class="btn btn-sm btn-outline-secondary" href="challans/new?student=@context.StudentNo" title="New challan"><i class="bi bi-file-earmark-plus"></i> Challan</a>
+                </ActionButtonGroup>
+            </TemplateColumn>
+        </QuickGrid>
+        </div>
+        @if (!_rows.Any()) { <EmptyState Text="No student matches this search." /> }
+        <Paginator State="_page" />
+    </div></div>
+</LoadingBlock>
+
+@code {
+    private IQueryable<StudentDto> _rows = Enumerable.Empty<StudentDto>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 20 };
+    private string? _q; private bool _loading = true; private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Key(KeyboardEventArgs e) { if (e.Key == "Enter") await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<StudentDto>>($"api/students?q={Fmt.Q(_q)}");
+        _rows = (r.Data ?? new()).AsQueryable(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

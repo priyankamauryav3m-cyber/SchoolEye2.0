@@ -2,9 +2,9 @@ using DomainModel.Admin;
 using ApplicationInterface.FinanceMNGT.FeeMNGT;
 using ApplicationInterface.GenerateFile;
 using DomainModel.FinanceMNGT;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MyApp.Common;
+using ServerWebAPI.Authorization;
 using SchoolEye.ApplicationInterface.Admin;
 using System;
 using System.Collections.Generic;
@@ -14,7 +14,8 @@ using System.Threading.Tasks;
 
 namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
 {
-    [Authorize]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [ServerWebAPI.Authorization.TokenUser] // group / branch / user name from the login token
     [ApiExplorerSettings(GroupName = "FinanceManagement")]
     [Route("api/[controller]")]
     [ApiController]
@@ -28,8 +29,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
         private readonly IStudentFeeReceiptRepository _service;
         private readonly IPrintStudentRec _generateFile;
 
-        public StudentFeeReceiptController(IStudentFeeReceiptRepository service, IPrintStudentRec generateFile = null)
+        private readonly IFeeApprovalService _approval;
+
+        public StudentFeeReceiptController(IStudentFeeReceiptRepository service, IFeeApprovalService approval, IPrintStudentRec generateFile = null)
         {
+            _approval = approval;
             _service = service;
             _generateFile = generateFile;
         }
@@ -342,6 +346,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             try
             {
                 request.Remark = request.Remark.Trim();
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ReceiptCancel, FeeApproval.ChequeBounce, request.ReceiptId,
+                    "Cancel receipt (cheque bounce)", request.Remark, request);
+                if (approval != null)
+                    return Ok(approval);
+
                 var result = await _service.GenerateReceiptChqBounceChallan(request);
                 return result switch
                 {
@@ -405,11 +414,37 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             {
                 return BadRequest(new ApiResponse<object> { Success = false, Message = "Please enter the 6 digit OTP sent to the parent.", Code = 0 });
             }
+            if (!ArePicksValid(request.Picks))
+            {
+                return BadRequest(new ApiResponse<object> { Success = false, Message = SelectedDuesNotValid, Code = 0 });
+            }
             try
             {
                 request.CancelReason = request.CancelReason.Trim();
                 request.OtpCode = request.OtpCode?.Trim();
-                var result = await _service.CancelStudentReceipt(request);
+                await _service.CheckReceiptCancel(request.ReceiptId, request.GroupCode, request.BranchCode);
+                // refund: normally approved already when the OTP was sent (SendReceiptRefundOtp); the OTP is never stored
+                var isRefund = request.SettlementMode == 2;
+                // not a refund: the dues are selected before the request goes for approval, the checker's posting cannot ask.
+                // refund: they are selected after the OTP (below)
+                if (!isRefund)
+                {
+                    var preview = await _service.CancelStudentReceipt(request, previewOnly: true);
+                    if (preview.Result == CancelStudentReceiptResponse.SelectDues)
+                        return Ok(SelectDuesResponse(preview.ShortAmount, preview.ReceivedDues));
+                }
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ReceiptCancel, isRefund ? FeeApproval.Refund : FeeApproval.Cancel, request.ReceiptId,
+                    isRefund ? RefundSummary : "Cancel receipt", request.CancelReason, isRefund
+                        ? new CancelStudentReceiptRequest { GroupCode = request.GroupCode, BranchCode = request.BranchCode, ReceiptId = request.ReceiptId, SettlementMode = 2 }
+                        : request);
+                if (approval != null)
+                    return Ok(approval);
+
+                var cancelled = await _service.CancelStudentReceipt(request);
+                var result = cancelled.Result;
+                // nothing is saved and the OTP is still valid: the same request comes again with the selected dues
+                if (result == CancelStudentReceiptResponse.SelectDues)
+                    return Ok(SelectDuesResponse(cancelled.ShortAmount, cancelled.ReceivedDues));
                 if (result == 1)
                 {
                     var message = request.SettlementMode switch
@@ -418,6 +453,18 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                         2 => "Receipt cancelled. Amount refunded to the parent.",
                         _ => "Receipt cancelled successfully."
                     };
+
+                    if (isRefund)
+                    {
+                        try
+                        {
+                            await _approval.CompleteRefund(request.ReceiptId, request.GroupCode, request.BranchCode, "Receipt cancelled and refunded with OTP.");
+                        }
+                        catch (Exception approvalEx)
+                        {
+                            Console.WriteLine($"Exception: {approvalEx.Message}");
+                        }
+                    }
 
                     // refund done: confirmation mail with the refund receipt to the parent.
                     // The refund is already saved, so a mail failure is only reported, it does not undo the refund.
@@ -439,11 +486,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                             message += " Refund receipt mail could not be sent.";
                         }
                     }
-                    return Ok(new ApiResponse<object> { Success = true, Message = message, Code = 1, Data = result });
+                    return Ok(new ApiResponse<object> { Success = true, Message = message, Code = 1, Data = cancelled });
                 }
                 if (result == -1)
                 {
-                    return Ok(new ApiResponse<object> { Success = false, Message = "Receipt is invalid or already cancelled.", Code = -1, Data = result });
+                    return Ok(new ApiResponse<object> { Success = false, Message = "Receipt is invalid or already cancelled.", Code = -1, Data = cancelled });
                 }
                 if (result is -3 or -4 or -5)
                 {
@@ -453,7 +500,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                         -4 => "OTP has expired or was not sent. Please send OTP again.",
                         _ => "Too many wrong OTP attempts. Please send OTP again."
                     };
-                    return Ok(new ApiResponse<object> { Success = false, Message = message, Code = result, Data = result });
+                    return Ok(new ApiResponse<object> { Success = false, Message = message, Code = result, Data = cancelled });
                 }
                 return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object>
                 {
@@ -461,6 +508,10 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     Message = "An error occurred while cancelling the receipt.",
                     Code = -1
                 });
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException)
+            {
+                return Ok(new ApiResponse<object> { Success = false, Message = ex.Message, Code = 0 });
             }
             catch (Exception ex)
             {
@@ -536,6 +587,13 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
             try
             {
+                await _service.CheckReceiptCancel(request.ReceiptId, request.GroupCode, request.BranchCode);
+                // approval first, then the OTP: it is valid for a few minutes only
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ReceiptCancel, FeeApproval.Refund, request.ReceiptId,
+                    RefundSummary, request.CancelReason, new CancelStudentReceiptRequest { GroupCode = request.GroupCode, BranchCode = request.BranchCode, ReceiptId = request.ReceiptId, SettlementMode = 2 });
+                if (approval != null)
+                    return Ok(approval);
+
                 var data = await _service.SendReceiptRefundOtp(request);
                 var message = data.Result switch
                 {
@@ -553,6 +611,10 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     Code = data.Result,
                     Data = data
                 });
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException)
+            {
+                return Ok(new ApiResponse<object> { Success = false, Message = ex.Message, Code = 0 });
             }
             catch (Exception ex)
             {
@@ -659,38 +721,21 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                 request.ChequeBank = request.ChequeBank?.Trim() ?? string.Empty;
                 request.BankBranch = request.BankBranch?.Trim() ?? string.Empty;
 
-                var result = await _service.EditStudentReceipt(request);
-                var message = result.Result switch
-                {
-                    1 => $"Receipt edited successfully. Revised Receipt No: {result.NewReceiptNo}",
-                    2 => "Receipt payment details updated successfully.",
-                    3 => "Receipt cancelled. No fee head was left to re-issue.",
-                    -1 => "Receipt is invalid or already cancelled.",
-                    -2 => "Only the latest receipt of the student can be edited.",
-                    -3 => "A fee head of this receipt was already removed through Edit Invoice (its paid amount is kept as student advance). This receipt cannot be edited.",
-                    -4 => "One or more fee heads are not valid dues of this student.",
-                    -5 => "Paid amount cannot be more than the due amount of a fee head.",
-                    -6 => "A fee head with paid amount cannot be removed from the invoice.",
-                    -7 => "Refund amount cannot be more than the amount received.",
-                    -8 => "No changes found to update.",
-                    _ => null
-                };
-                if (message == null)
-                {
-                    return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object>
-                    {
-                        Success = false,
-                        Message = "An error occurred while editing the receipt.",
-                        Code = -1
-                    });
-                }
-                return Ok(new ApiResponse<EditStudentReceiptResponse>
-                {
-                    Success = result.Result > 0,
-                    Message = message,
-                    Code = result.Result,
-                    Data = result
-                });
+                // everything is checked before the request goes for approval (and the dues are selected by the user who edits)
+                var preview = await _service.EditStudentReceipt(request, previewOnly: true);
+                if (preview.Result <= 0)
+                    return EditResult(preview);
+
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ReceiptEdit, FeeApproval.Edit, request.ReceiptId,
+                    EditSummary(request), request.EditReason, request);
+                if (approval != null)
+                    return Ok(approval);
+
+                return EditResult(await _service.EditStudentReceipt(request));
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException is Microsoft.Data.SqlClient.SqlException)
+            {
+                return Ok(new ApiResponse<object> { Success = false, Message = ex.Message, Code = 0 });
             }
             catch (Exception ex)
             {
@@ -702,6 +747,67 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     Code = -1
                 });
             }
+        }
+
+        private IActionResult EditResult(EditStudentReceiptResponse result)
+        {
+            if (result.Result == CancelStudentReceiptResponse.SelectDues)
+                return Ok(SelectDuesResponse(result.ShortAmount, result.ReceivedDues));
+
+            var message = result.Result switch
+            {
+                1 => $"Receipt {result.NewReceiptNo} edited successfully.",
+                2 => "Receipt payment details updated successfully.",
+                3 => "Receipt cancelled. No fee head was left in it.",
+                -1 => "Receipt is invalid or already cancelled.",
+                -4 => "One or more fee heads are not valid dues of this student.",
+                -5 => "Paid amount cannot be more than the due amount of a fee head.",
+                -6 => "This fee head cannot be removed from the invoice.",
+                -7 => "Fee heads cannot be reduced by more than the money received in this receipt. The rest was paid from the student advance. Please cancel the receipt and collect again.",
+                -8 => "No changes found to update.",
+                _ => null
+            };
+            if (message == null)
+            {
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = "An error occurred while editing the receipt.",
+                    Code = -1
+                });
+            }
+            return Ok(new ApiResponse<EditStudentReceiptResponse>
+            {
+                Success = result.Result > 0,
+                Message = message,
+                Code = result.Result,
+                Data = result
+            });
+        }
+
+        // last step of the cancel / edit flow: no active invoice or advance has the money. The user selects the paid fee heads (PaidLines) it is reduced from
+        private static ApiResponse<ReceiptCancelResult> SelectDuesResponse(decimal shortAmount, List<FeeCollectionDuesNew> dues) => new()
+        {
+            Success = false,
+            Code = CancelStudentReceiptResponse.SelectDues,
+            Message = $"₹ {shortAmount:N2} of this receipt is not on its own invoice any more, and no matching fee head or advance was found to take it back from. Please select the paid fee heads to reduce it from.",
+            Data = new ReceiptCancelResult { Result = CancelStudentReceiptResponse.SelectDues, ShortAmount = shortAmount, PaidLines = dues.OfType<ReceiptPaidLine>().ToList() }
+        };
+
+        private const string SelectedDuesNotValid = "Selected dues are not valid. Please select them again.";
+
+        private static bool ArePicksValid(List<ReceiptReversePick>? picks) =>
+            picks == null || (picks.All(x => x.DetInvoiceId > 0 && x.Amount > 0) && picks.Select(x => x.DetInvoiceId).Distinct().Count() == picks.Count);
+
+        private const string RefundSummary = "Cancel receipt and refund the amount to the parent (OTP)";
+
+        private static string EditSummary(EditStudentReceiptRequest request)
+        {
+            var removed = request.Lines.Count(x => x.RemoveFromInvoice);
+            return $"Edit receipt: new fee head total {request.Lines.Sum(x => x.PaidAmount):N2}, mode {request.PaymentMode}, date {request.ReceiptDate:dd-MM-yyyy}, "
+                + "reduced amount is taken out of the receipt, not kept as advance"
+                + (removed > 0 ? $", {removed} fee head(s) removed from the invoice" : "")
+                + (request.Picks?.Count > 0 ? $", {request.Picks.Sum(x => x.Amount):N2} taken back from {request.Picks.Count} selected due(s)" : "");
         }
 
         private static string? ValidateEditReceipt(EditStudentReceiptRequest? request)
@@ -722,14 +828,14 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                 return "Please select payment mode.";
             if (request.ReceiptDate == null || request.ReceiptDate.Value.Date > DateTime.Today)
                 return "Please select a valid receipt date.";
-            if (request.DifferenceMode != 1 && request.DifferenceMode != 2)
-                return "Please select how the difference amount is settled.";
-            if (request.Lines == null || request.Lines.Any(x => x.DetInvoiceId <= 0 || x.PaidAmount < 0))
+            if (request.Lines == null || request.Lines.Any(x => x.DetInvoiceId == 0 || x.PaidAmount < 0))
                 return "Fee head details are not valid.";
             if (request.Lines.GroupBy(x => x.DetInvoiceId).Any(g => g.Count() > 1))
                 return "A fee head is selected more than once.";
             if (request.Lines.Any(x => x.RemoveFromInvoice && x.PaidAmount > 0))
                 return "A fee head with paid amount cannot be removed from the invoice.";
+            if (!ArePicksValid(request.Picks))
+                return SelectedDuesNotValid;
             return null;
         }
 
@@ -791,7 +897,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             try
             {
                 var report = await _service.GetStudentCollectionReport(request);
-                if (report.Rows.Count == 0)
+                if (report.Rows.Count == 0 && report.AdvanceRefunds.Count == 0)
                 {
                     return Ok(new ApiResponse<string> { Success = false, Message = "No receipts found for the collection report.", Code = 0 });
                 }

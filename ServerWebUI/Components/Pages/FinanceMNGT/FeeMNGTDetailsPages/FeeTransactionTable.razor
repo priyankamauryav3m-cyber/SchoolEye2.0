@@ -1,0 +1,43 @@
+@using DomainModel.FinanceMNGT
+@using Microsoft.AspNetCore.Components.QuickGrid
+
+@* Fee head ledger rows, used in the popup of the Fee Position Report and of the Fee Audit Trail *@
+@if (Rows.Count == 0)
+{
+    <div class="text-muted">No transactions.</div>
+}
+else
+{
+    <div class="quick-main">
+        <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:45vh;">
+            @* quickgrid.css hides a row with an empty cell, so a blank value is given as " " or "-" *@
+            <QuickGrid Items="@Rows.AsQueryable()" Class="table">
+                <TemplateColumn Title="Date"><span class="text-nowrap">@context.TransDate?.ToString("dd-MM-yyyy")</span></TemplateColumn>
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.TypeText) ? " " : x.TypeText)" Title="Type" />
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.InvoiceNo) ? " " : x.InvoiceNo)" Title="Invoice No" />
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ReceiptNo) ? " " : x.ReceiptNo)" Title="Receipt No" />
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.FeeHeadName) ? " " : x.FeeHeadName)" Title="Fee Head" />
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.MonthName) ? " " : x.MonthName)" Title="Month" />
+                <TemplateColumn Title="Debit (+)" Class="text-right" Align="Align.Right">@(context.Debit == 0 ? "-" : Money(context.Debit))</TemplateColumn>
+                <TemplateColumn Title="Credit (-)" Class="text-right" Align="Align.Right">@(context.Credit == 0 ? "-" : Money(context.Credit))</TemplateColumn>
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.Narration) ? " " : x.Narration)" Title="Narration" />
+                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.TransBy) ? " " : x.TransBy)" Title="By" />
+            </QuickGrid>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public List<FeeTransactionRow> Rows { get; set; } = new();
+
+    // Indian grouping (1,23,456.00)
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 },
+        NumberGroupSeparator = ",",
+        NumberDecimalSeparator = "."
+    };
+
+    // currency with every amount: ₹1,23,456.00, negative = -₹
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+}

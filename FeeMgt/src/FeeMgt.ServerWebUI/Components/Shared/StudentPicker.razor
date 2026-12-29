@@ -1,0 +1,54 @@
+@* Type a name, number, class or mobile; pick a student. Two-way binds the StudentNo. *@
+<div class="position-relative">
+    <div class="form-floating">
+        <input class="form-control" id="@_id" placeholder="Student" value="@_text" @oninput="OnInput" autocomplete="off" disabled="@Disabled" />
+        <label for="@_id">@Label</label>
+    </div>
+    @if (_results.Count > 0 && _open)
+    {
+        <div class="list-group student-results shadow-sm">
+            @foreach (var s in _results)
+            {
+                <button type="button" class="list-group-item list-group-item-action py-2" @onclick="() => Pick(s)">
+                    <div class="d-flex justify-content-between"><strong>@s.StudentName</strong><span class="text-secondary small">@s.StudentNo</span></div>
+                    <div class="small text-secondary">Class @s.ClassCode@(s.Section is null ? "" : "-" + s.Section) · Due @Fmt.Money(s.Outstanding) · Advance @Fmt.Money(s.Advance)</div>
+                </button>
+            }
+        </div>
+    }
+</div>
+@code {
+    [Parameter] public string? StudentNo { get; set; }
+    [Parameter] public EventCallback<string?> StudentNoChanged { get; set; }
+    [Parameter] public EventCallback<StudentDto> OnSelected { get; set; }
+    [Parameter] public string Label { get; set; } = "Student (name, number, class or mobile)";
+    [Parameter] public bool Disabled { get; set; }
+    private readonly string _id = "sp" + Guid.NewGuid().ToString("N")[..8];
+    private string _text = string.Empty;
+    private List<StudentDto> _results = new();
+    private bool _open;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnParametersSet()
+    {
+        if (string.IsNullOrEmpty(_text) && !string.IsNullOrEmpty(StudentNo)) _text = StudentNo;
+    }
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? string.Empty;
+        _cts?.Cancel(); _cts = new CancellationTokenSource(); var token = _cts.Token;
+        if (_text.Trim().Length < 2) { _results.Clear(); return; }
+        try { await Task.Delay(300, token); } catch (TaskCanceledException) { return; }
+        var r = await Api.GetAsync<List<StudentDto>>($"api/students?q={Fmt.Q(_text.Trim())}");
+        if (token.IsCancellationRequested) return;
+        _results = r.Data ?? new(); _open = true;
+    }
+
+    private async Task Pick(StudentDto s)
+    {
+        _text = $"{s.StudentName} ({s.StudentNo})"; _open = false; _results.Clear();
+        await StudentNoChanged.InvokeAsync(s.StudentNo);
+        await OnSelected.InvokeAsync(s);
+    }
+}

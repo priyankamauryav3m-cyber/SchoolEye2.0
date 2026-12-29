@@ -1,0 +1,91 @@
+@page "/ledgers/gl"
+
+<PageHeading Title="General ledger" Subtitle="Balanced journals per financial event, and the trial balance" />
+
+<div class="card rpt-sheet">
+    <div class="rpt-tabs">
+        <button class="rpt-tab @(_tb ? "" : "active")" @onclick="() => Show(false)"><i class="bi bi-journal-text"></i> Journals</button>
+        <button class="rpt-tab @(_tb ? "active" : "")" @onclick="() => Show(true)"><i class="bi bi-clipboard-data"></i> Trial balance</button>
+    </div>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_tb)
+{
+    <div class="tbl-wrap">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Account</th><th>Name</th><th>Type</th><th class="num">Debits</th><th class="num">Credits</th><th class="num">Balance</th></tr></thead>
+            <tbody>@foreach (var a in _trial)
+            { <tr><td>@a.AccountCode</td><td>@a.AccountName</td><td>@Fmt.Pretty(a.AccountType)</td><td class="num">@Fmt.Money(a.TotalDebit)</td><td class="num">@Fmt.Money(a.TotalCredit)</td>
+                  <td class="num">@(a.NetDebit >= 0 ? Fmt.Money(a.NetDebit) + " Dr" : Fmt.Money(-a.NetDebit) + " Cr")</td></tr> }</tbody>
+            <tfoot><tr class="fw-semibold"><td colspan="3">Total</td><td class="num">@Fmt.Money(_trial.Sum(a => a.TotalDebit))</td><td class="num">@Fmt.Money(_trial.Sum(a => a.TotalCredit))</td>
+                <td class="num @(_trial.Sum(a => a.NetDebit) == 0 ? "text-success" : "text-danger")">@(_trial.Sum(a => a.NetDebit) == 0 ? "Balanced" : "Out by " + Fmt.Money(_trial.Sum(a => a.NetDebit)))</td></tr></tfoot>
+        </table>
+    </div>
+}
+else
+{
+    <div class="rpt-sheet-bar">
+        <div class="rpt-desc"><i class="bi bi-info-circle"></i> Open a row to see its debit and credit lines.</div>
+        <select class="form-select form-select-sm" style="width:260px" aria-label="Account" @bind="_account" @bind:after="Load"><option value="">All accounts</option>@foreach (var a in _accounts) { <option value="@a.AccountCode">@a.AccountCode @a.AccountName</option> }</select>
+    </div>
+    <div class="tbl-wrap">
+        <table class="table table-sm mb-0">
+            <thead><tr><th></th><th>Journal</th><th>Date</th><th>Event</th><th>Student</th><th>Memo</th><th class="num">Debit</th><th class="num">Credit</th><th>Status</th></tr></thead>
+            <tbody>@foreach (var j in _journals.Skip(_skip).Take(PageSize))
+            {
+                var jr = j;
+                <tr>
+                    <td><button aria-label="Show lines" class="btn btn-sm btn-link p-0" @onclick="() => Toggle(jr)"><i class="bi @(_open.ContainsKey(j.GLJournalId) ? "bi-chevron-down" : "bi-chevron-right")"></i></button></td>
+                    <td>@j.JournalNo</td><td>@Fmt.Date(j.PostingDate)</td><td><a href="events/@j.FinancialEventId">@Fmt.Pretty(j.EventType)</a></td><td>@j.StudentNo</td>
+                    <td class="small">@j.Memo</td><td class="num">@Fmt.Money(j.TotalDebit)</td><td class="num">@Fmt.Money(j.TotalCredit)</td><td><StatusBadge Status="@j.Status" /></td>
+                </tr>
+                @if (_open.TryGetValue(j.GLJournalId, out var lines))
+                {
+                    @foreach (var l in lines)
+                    {
+                        <tr class="table-light small"><td></td><td colspan="2">@l.LineNumber. @l.AccountCode</td><td colspan="2">@l.AccountName</td><td>@l.Narration</td>
+                            <td class="num">@(l.Debit == 0 ? "" : Fmt.Money(l.Debit))</td><td class="num">@(l.Credit == 0 ? "" : Fmt.Money(l.Credit))</td><td></td></tr>
+                    }
+                }
+            }</tbody>
+        </table>
+        @if (_journals.Count == 0) { <EmptyState Text="No journals for this account." /> }
+    </div>
+    <div class="paginator">
+        <div>@(_journals.Count == 0 ? 0 : _skip + 1)–@Math.Min(_skip + PageSize, _journals.Count) of <strong>@_journals.Count</strong> journals</div>
+        <nav aria-label="Journal pages">
+            <button class="go-previous" title="Previous page" aria-label="Previous page" disabled="@(_skip == 0)" @onclick="() => _skip = Math.Max(0, _skip - PageSize)"></button>
+            <button class="go-next" title="Next page" aria-label="Next page" disabled="@(_skip + PageSize >= _journals.Count)" @onclick="() => _skip += PageSize"></button>
+        </nav>
+    </div>
+}
+</LoadingBlock>
+</div>
+
+@code {
+    private const int PageSize = 25;
+    private bool _tb; private bool _loading = true; private string? _error; private string? _account; private int _skip;
+    private List<JournalDto> _journals = new(); private List<TrialBalanceRow> _trial = new(); private List<GLAccountDto> _accounts = new();
+    private readonly Dictionary<long, List<JournalLineDto>> _open = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var m = await Api.GetAsync<MastersDto>("api/masters"); _accounts = m.Data?.Accounts ?? new();
+        await Load();
+    }
+    private async Task Show(bool tb) { _tb = tb; await Load(); }
+    private async Task Load()
+    {
+        _loading = true; _skip = 0; StateHasChanged();
+        if (_tb) { var r = await Api.GetAsync<List<TrialBalanceRow>>("api/ledgers/trial-balance"); _trial = r.Data ?? new(); _error = r.Success ? null : r.Message; }
+        else { var r = await Api.GetAsync<List<JournalDto>>($"api/ledgers/journals?accountCode={Fmt.Q(_account)}&pageSize=1000"); _journals = r.Data ?? new(); _error = r.Success ? null : r.Message; }
+        _loading = false; StateHasChanged();
+    }
+    private async Task Toggle(JournalDto j)
+    {
+        if (_open.Remove(j.GLJournalId)) return;
+        var r = await Api.GetAsync<List<JournalLineDto>>($"api/ledgers/journals/{j.GLJournalId}/lines");
+        _open[j.GLJournalId] = r.Data ?? new();
+    }
+}

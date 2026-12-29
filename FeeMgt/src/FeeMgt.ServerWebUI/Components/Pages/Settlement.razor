@@ -1,0 +1,90 @@
+@page "/settlement"
+
+<PageHeading Title="Settlement & cheque clearance" Subtitle="Moves money from clearing accounts to the bank in the GL. Student ledgers are not touched." />
+
+<LoadingBlock Loading="_loading" Error="@_error">
+<div class="row g-3">
+    <div class="col-xl-7">
+        <div class="card h-100"><div class="card-header"><i class="bi bi-phone"></i>Gateway / UPI receipts awaiting payout (account 1120)</div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th><input type="checkbox" class="form-check-input" @onchange="SelectAll" /></th><th>Receipt</th><th>Date</th><th>Student</th><th>Txn</th><th class="num">Amount</th></tr></thead>
+                    <tbody>@foreach (var g in _p.GatewayUnsettled)
+                    {
+                        var row = g;
+                        <tr><td><input type="checkbox" class="form-check-input" checked="@_sel.Contains(g.ReceiptId)" @onchange="e => Toggle(row, e)" /></td>
+                            <td><a href="receipts/@g.ReceiptId">@g.ReceiptNo</a></td><td>@Fmt.Date(g.ReceiptDate)</td><td>@(g.StudentName ?? g.StudentNo)</td><td class="small">@g.BankTransId</td><td class="num">@Fmt.Money(g.CurrentAmount)</td></tr>
+                    }
+                    @if (_p.GatewayUnsettled.Count == 0) { <tr><td colspan="6" class="text-center text-secondary py-3">Nothing awaiting settlement.</td></tr> }</tbody>
+                </table>
+            </div>
+            @if (Auth.CanApprove && _p.GatewayUnsettled.Count > 0)
+            {
+                <div class="card-footer"><div class="row g-2 align-items-end">
+                    <div class="col-md-3"><label class="form-label small">Payout UTR</label><input class="form-control form-control-sm" @bind="_settle.UTRNo" /></div>
+                    <div class="col-md-3"><label class="form-label small">Settlement date</label><input type="date" class="form-control form-control-sm" @bind="_settle.SettleDate" /></div>
+                    <div class="col-md-2"><label class="form-label small">Charges</label><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end" @bind="_settle.Charges" /></div>
+                    <div class="col-md-4 text-end">
+                        <div class="small mb-1">Selected @Fmt.Money(SelectedTotal) · net to bank @Fmt.Money(SelectedTotal - _settle.Charges)</div>
+                        <SaveUpdateButton Text="Post settlement" ButtonType="button" CssClass="btn-sm btn-primary" IsBusy="_busy" OnClick="Settle" Disabled="_sel.Count == 0" />
+                    </div>
+                </div></div>
+            }
+        </div>
+    </div>
+    <div class="col-xl-5">
+        <div class="card h-100"><div class="card-header"><i class="bi bi-credit-card-2-front"></i>Cheques / DDs awaiting clearance (account 1130)</div>
+            <div class="card-body p-0">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Receipt</th><th>Cheque</th><th class="num">Amount</th><th></th></tr></thead>
+                    <tbody>@foreach (var c in _p.ChequesPending)
+                    {
+                        var row = c;
+                        <tr><td><a href="receipts/@c.ReceiptId">@c.ReceiptNo</a><div class="small text-secondary">@(c.StudentName ?? c.StudentNo) · @Fmt.Date(c.ReceiptDate)</div></td><td>@c.InstrumentRef</td><td class="num">@Fmt.Money(c.CurrentAmount)</td>
+                            <td class="text-end text-nowrap">@if (Auth.CanApprove)
+                            {
+                                <button class="btn btn-sm btn-success" @onclick="() => Clear(row)"><i class="bi bi-check2"></i> Cleared</button>
+                                <a class="btn btn-sm btn-outline-danger" href="receipts/@c.ReceiptId" title="Record dishonour from the receipt page"><i class="bi bi-x"></i> Bounced</a>
+                            }</td></tr>
+                    }
+                    @if (_p.ChequesPending.Count == 0) { <tr><td colspan="4" class="text-center text-secondary py-3">No uncleared cheques.</td></tr> }</tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+</LoadingBlock>
+
+@code {
+    private PendingClearingDto _p = new(); private bool _loading = true; private string? _error; private bool _busy;
+    private readonly HashSet<long> _sel = new();
+    private SettleGatewayRequest _settle = new();
+    private decimal SelectedTotal => _p.GatewayUnsettled.Where(g => _sel.Contains(g.ReceiptId)).Sum(g => g.CurrentAmount);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<PendingClearingDto>("api/settlement/pending");
+        _p = r.Data ?? new(); _error = r.Success ? null : r.Message; _sel.Clear(); _loading = false; StateHasChanged();
+    }
+    private void Toggle(PendingSettlementDto g, ChangeEventArgs e) { if (e.Value is true) _sel.Add(g.ReceiptId); else _sel.Remove(g.ReceiptId); }
+    private void SelectAll(ChangeEventArgs e) { _sel.Clear(); if (e.Value is true) foreach (var g in _p.GatewayUnsettled) _sel.Add(g.ReceiptId); }
+
+    private async Task Settle()
+    {
+        if (string.IsNullOrWhiteSpace(_settle.UTRNo)) { await Ui.Error("Enter the payout UTR."); return; }
+        _settle.ReceiptIds = _sel.ToList();
+        _busy = true;
+        var r = await Api.PostAsync("api/settlement/gateway", _settle);
+        _busy = false;
+        if (await Ui.Result(r)) { _settle = new(); await Load(); }
+    }
+
+    private async Task Clear(PendingSettlementDto c)
+    {
+        if (!await Ui.Confirm("Mark cheque cleared?", $"{c.ReceiptNo} · {c.InstrumentRef} · {Fmt.Money(c.CurrentAmount)}", "Mark cleared")) return;
+        var r = await Api.PostAsync("api/settlement/cheque", new ClearChequeRequest { ReceiptId = c.ReceiptId, ClearanceDate = DateTime.Today });
+        if (await Ui.Result(r)) await Load();
+    }
+}

@@ -1,0 +1,604 @@
+@page "/FeePositionReport"
+@using DomainModel.Admin
+@using DomainModel.FinanceMNGT
+@using DomainModel.SchoolMaster
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@using ServerWebUI.Components.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+@inject ICommonMethod _commonmethod
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+@* Opening due + Dues - Concession - Received = Closing due, per student and fee head for a period (from the fee head ledger).
+   The tabs are the sheets of the Excel (FeePositionSheets). *@
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            @* heading: title + quick periods of the selected session *@
+            <PageHeading Tittle="Fee Position Report">
+                @foreach (var q in QuickRanges())
+                {
+                    var range = q;
+                    <div class="form-box">
+                        <button type="button" class="table-btn @(search.FromDate == range.From && search.ToDate == range.To ? "active" : "")" @onclick="() => SetRange(range.From, range.To)">@range.Label</button>
+                    </div>
+                }
+            </PageHeading>
+        </div>
+
+        @* filters: session to export *@
+        <div class="col-12 p-1">
+            <div class="card fpr-filter">
+                <div class="fpr-filter-row">
+                    <div class="form-box">
+                        <select class="form-input" aria-label="Session" @bind="search.SessionId" @bind:after="OnSessionChanged">
+                            <option value="0">-- Select Session --</option>
+                            @foreach (var s in sessionlist.Where(x => x.IsValid == true))
+                            {
+                                <option value="@s.SessionId">@s.SessionName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-box">
+                        <select class="form-input" aria-label="Class" @bind="search.ClassCode">
+                            <option value="">-- All Class --</option>
+                            @foreach (var c in classlist)
+                            {
+                                <option value="@c.ClassCode">@c.ClassName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-box">
+                        <select class="form-input" aria-label="Fee Head" @bind="search.FeeHeadId">
+                            <option value="0">-- All Fee Head --</option>
+                            @foreach (var h in feeheadlist)
+                            {
+                                <option value="@h.FeeHeadId">@h.FeeHeadName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-box">
+                        <input class="form-input" placeholder="Student no. / name" maxlength="100" @bind="search.StudentNo" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                    </div>
+                    <div class="form-box">
+                        <InputDate class="form-input" @bind-Value="search.FromDate" title="From Date" />
+                    </div>
+                    <div class="form-box">
+                        <InputDate class="form-input" @bind-Value="search.ToDate" title="To Date" />
+                    </div>
+                    <div class="form-box">
+                        <button type="button" class="ui fade op-1 animated button form-btn" @onclick="Search" disabled="@IsLoading">
+                            <div class="visible content">Search</div>
+                            <div class="hidden content"><i class="bi bi-search"></i></div>
+                        </button>
+                    </div>
+                    <div class="form-box">
+                        <button type="button" class="table-btn" @onclick="Export" disabled="@(IsLoading || !searched)"><i class="bi bi-file-earmark-excel"></i> Excel</button>
+                    </div>
+                </div>
+                @if (searched)
+                {
+                    <div class="fpr-period-text">
+                        <i class="bi bi-calendar3"></i> @D(shown.FromDate) &nbsp;→&nbsp; @D(shown.ToDate)
+                        @if (ActiveFilterCount > 0)
+                        {
+                            <span class="fpr-dot">·</span><span>@ActiveFilterCount filter@(ActiveFilterCount > 1 ? "s" : "") on</span>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        @if (searched)
+        {
+            var opening = students.Sum(x => x.Opening);
+            var dues = students.Sum(x => x.Dues);
+            var lateFee = LateFeeOf(students);
+            var concession = students.Sum(x => x.Concession);
+            var received = students.Sum(x => x.Received);
+            var closing = students.Sum(x => x.Closing);
+
+            @* Opening + Dues - Concession - Received = Closing *@
+            <div class="col-12 p-1">
+                <div class="fpr-flow">
+                    <div class="fpr-flow-card">
+                        <div class="fpr-flow-label">Opening due</div>
+                        <div class="fpr-flow-value @Neg(opening)">@Money(opening)</div>
+                        <div class="fpr-flow-hint">as on @D(shown.FromDate?.AddDays(-1))</div>
+                    </div>
+                    <div class="fpr-op">+</div>
+                    <div class="fpr-flow-card due">
+                        <div class="fpr-flow-label">Dues in duration</div>
+                        @* total on top, due and late fee separately below *@
+                        <div class="fpr-flow-value @Neg(dues)">@Money(dues)</div>
+                        @if (lateFee == null)
+                        {
+                            <div class="fpr-flow-hint">invoices, fee heads, cancel / reopen, late fee</div>
+                        }
+                        else
+                        {
+                            <div class="fpr-flow-late" title="invoices, fee heads, cancel / reopen"><span>Due</span><b class="@Neg(dues - lateFee.Value)">@Money(dues - lateFee.Value)</b></div>
+                            <div class="fpr-flow-late"><span>Late fee</span><b class="@Neg(lateFee.Value)">@Money(lateFee.Value)</b></div>
+                        }
+                    </div>
+                    <div class="fpr-op">−</div>
+                    <div class="fpr-flow-card con">
+                        <div class="fpr-flow-label">Concession</div>
+                        <div class="fpr-flow-value @Neg(concession)">@Money(concession)</div>
+                        <div class="fpr-flow-hint">concession and waive off</div>
+                    </div>
+                    <div class="fpr-op">−</div>
+                    <div class="fpr-flow-card recv">
+                        <div class="fpr-flow-label">Received on fees</div>
+                        <div class="fpr-flow-value @Neg(received)">@Money(received)</div>
+                        <div class="fpr-flow-hint">receipts @Money(students.Sum(x => x.FromReceipts)) · advance @Money(students.Sum(x => x.FromAdvance))</div>
+                    </div>
+                    <div class="fpr-op">=</div>
+                    <div class="fpr-flow-card closing">
+                        <div class="fpr-flow-label">Closing due</div>
+                        <div class="fpr-flow-value @Neg(closing)">@Money(closing)</div>
+                        <div class="fpr-flow-hint">as on @D(shown.ToDate)</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 p-1">
+                <div class="row g-3 dash-tint-stats">
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="stat-card tint-green p-3 h-100">
+                            <div class="state-icon--bxds">
+                                <div class="stat-icon green"><i class="bi bi-cash-stack"></i></div>
+                                <div class="flex-grow-1">
+                                    <div class="stat-label text-nowrap text-muted small">Collection (net)</div>
+                                    <div class="stat-value fw-bold fs-5">@Money(students.Sum(x => x.CashReceived))</div>
+                                    <div class="fpr-stat-sub">refund @Money(students.Sum(x => x.Refunded))</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="stat-card tint-blue p-3 h-100">
+                            <div class="state-icon--bxds">
+                                <div class="stat-icon blue"><i class="bi bi-arrow-left-right"></i></div>
+                                <div class="flex-grow-1">
+                                    <div class="stat-label text-nowrap text-muted small">Adjusted from advance</div>
+                                    <div class="stat-value fw-bold fs-5">@Money(students.Sum(x => x.FromAdvance))</div>
+                                    <div class="fpr-stat-sub">advance added @Money(students.Sum(x => x.AdvanceAdded))</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="stat-card tint-purple p-3 h-100">
+                            <div class="state-icon--bxds">
+                                <div class="stat-icon purple"><i class="bi bi-piggy-bank"></i></div>
+                                <div class="flex-grow-1">
+                                    <div class="stat-label text-nowrap text-muted small">Advance held</div>
+                                    <div class="stat-value fw-bold fs-5">@Money(students.Sum(x => x.ClosingAdvance))</div>
+                                    <div class="fpr-stat-sub">opening @Money(students.Sum(x => x.OpeningAdvance))</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6 col-xl-3">
+                        <div class="stat-card tint-orange p-3 h-100">
+                            <div class="state-icon--bxds">
+                                <div class="stat-icon orange"><i class="bi bi-people"></i></div>
+                                <div class="flex-grow-1">
+                                    <div class="stat-label text-nowrap text-muted small">Students</div>
+                                    <div class="stat-value fw-bold fs-5">@students.Count</div>
+                                    <div class="fpr-stat-sub">@students.Count(x => x.Closing > 0) with dues · @students.Count(x => x.Closing - x.ClosingAdvance < 0) in advance</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 p-1">
+                <div class="card fpr-sheet">
+                    <div class="fpr-tabs scrollbar-thin">
+                        @foreach (var sh in sheets)
+                        {
+                            var sheet = sh;
+                            <button type="button" class="fpr-tab @(sheet == active ? "active" : "")" @onclick="() => SelectSheet(sheet)">
+                                <i class="bi @sheet.Icon"></i> @sheet.Name <span class="fpr-count">@sheet.Rows.Count</span>
+                            </button>
+                        }
+                    </div>
+
+                    @if (active != null)
+                    {
+                        var rows = VisibleRows();
+                        <div class="fpr-sheet-bar">
+                            <div class="fpr-desc"><i class="bi bi-info-circle"></i> @active.Description</div>
+                            <div class="form-box fpr-search">
+                                <input class="form-input" placeholder="Search in this tab..." maxlength="100" @bind="sheetSearch" @bind:event="oninput" @bind:after="OnSheetSearch" />
+                            </div>
+                        </div>
+
+                        @if (rows.Count > 0 && active.Columns.Any(c => c.Total))
+                        {
+                            <div class="fpr-totals scrollbar-thin">
+                                @for (var i = 0; i < active.Columns.Count; i++)
+                                {
+                                    var col = active.Columns[i];
+                                    if (!col.Total)
+                                        continue;
+                                    var total = active.ColumnTotal(i, rows);
+                                    <span class="fpr-total @(col.Header == FeePositionSheets.TotalAmount ? "fpr-total-main" : "")">
+                                        <span class="fpr-total-label">@col.Header</span>
+                                        <b class="@Neg(total)">@Money(total)</b>
+                                    </span>
+                                }
+                            </div>
+                        }
+
+                        <div class="card-body table-card p-0">
+                            <div class="quick-main">
+                                <div class="grid-box">
+                                    @* new grid per tab: the columns of every tab are different *@
+                                    <QuickGrid @key="active.Key" Items="@rows.AsQueryable()" Class="table" Pagination="@pagination">
+                                        @if (active.Key != "transactions")
+                                        {
+                                            <TemplateColumn Title="Action" Align="Align.Center">
+                                                <button type="button" class="btn-icon edit-btn custom-tooltip" data-tooltip="View details" @onclick="() => ShowStudent(context.StudentId)"><i class="bi bi-eye"></i></button>
+                                            </TemplateColumn>
+                                        }
+                                        @for (var c = 0; c < active.Columns.Count; c++)
+                                        {
+                                            var index = c;
+                                            var col = active.Columns[index];
+                                            if (col.Kind == FeeReportCellKind.Text)
+                                            {
+                                                <TemplateColumn Title="@col.Header" Sortable="true" SortBy="@(GridSort<FeeReportRow>.ByAscending(x => x.Text(index)))">
+                                                    <span class="@(index == 1 ? "fpr-name" : "")">@Blank(context.Text(index))</span>
+                                                </TemplateColumn>
+                                            }
+                                            else if (col.Kind == FeeReportCellKind.Number)
+                                            {
+                                                <TemplateColumn Title="@col.Header" Align="Align.Center">@Blank(context.Text(index))</TemplateColumn>
+                                            }
+                                            else
+                                            {
+                                                <TemplateColumn Title="@col.Header" Class="@(col.Header == FeePositionSheets.TotalAmount || col.Header == "Net Balance" ? "text-right fpr-col-total" : "text-right")" Align="Align.Right"
+                                                                Sortable="true" SortBy="@(GridSort<FeeReportRow>.ByAscending(x => x.Amount(index)))">
+                                                    <span class="@Neg(context.Amount(index))">@(context.Amount(index) == 0 ? "-" : Money(context.Amount(index)))</span>
+                                                </TemplateColumn>
+                                            }
+                                        }
+                                    </QuickGrid>
+                                    @if (!IsLoading && rows.Count == 0)
+                                    {
+                                        <div class="text-center text-muted p-4">@(string.IsNullOrWhiteSpace(sheetSearch) ? "No records for this period and filter." : "Nothing matches your search.")</div>
+                                    }
+                                </div>
+                                <div class="footer-pagination">
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                        <Paginator State="@pagination" />
+                                        <div class="welcome-text">
+                                            @rows.Count of @active.Rows.Count rows &nbsp;|&nbsp; <span class="fpr-neg">red</span> = advance / reduction, - = zero
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@if (selected != null)
+{
+    <div class="custom-modal row m-0">
+        <div class="col-12 col-lg-10">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">@selected.StudentName (@selected.ControlNo) - @selected.ClassSection</h5>
+                    <button data-access="Close" type="button" @onclick="() => selected = null" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="fpr-flow fpr-flow-sm mb-2">
+                        <div class="fpr-flow-card"><div class="fpr-flow-label">Opening</div><div class="fpr-flow-value @Neg(selected.Opening)">@Money(selected.Opening)</div></div>
+                        <div class="fpr-op">+</div>
+                        <div class="fpr-flow-card due">
+                            <div class="fpr-flow-label">Dues</div>
+                            <div class="fpr-flow-value @Neg(selected.Dues)">@Money(selected.Dues)</div>
+                            @if (selected.LateFee != null)
+                            {
+                                <div class="fpr-flow-late"><span>Due</span><b class="@Neg(selected.Dues - selected.LateFee.Value)">@Money(selected.Dues - selected.LateFee.Value)</b></div>
+                                <div class="fpr-flow-late"><span>Late fee</span><b class="@Neg(selected.LateFee.Value)">@Money(selected.LateFee.Value)</b></div>
+                            }
+                        </div>
+                        <div class="fpr-op">−</div>
+                        <div class="fpr-flow-card con"><div class="fpr-flow-label">Concession</div><div class="fpr-flow-value @Neg(selected.Concession)">@Money(selected.Concession)</div></div>
+                        <div class="fpr-op">−</div>
+                        <div class="fpr-flow-card recv"><div class="fpr-flow-label">Received</div><div class="fpr-flow-value @Neg(selected.Received)">@Money(selected.Received)</div></div>
+                        <div class="fpr-op">=</div>
+                        <div class="fpr-flow-card closing"><div class="fpr-flow-label">Closing</div><div class="fpr-flow-value @Neg(selected.Closing)">@Money(selected.Closing)</div></div>
+                    </div>
+                    <div class="quick-main">
+                        <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:35vh;">
+                            <QuickGrid Items="@selectedHeads" Class="table">
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.FeeHeadName) ? " " : x.FeeHeadName)" Title="Fee Head" />
+                                <TemplateColumn Title="Opening" Class="text-right" Align="Align.Right">@Money(context.Opening)</TemplateColumn>
+                                <TemplateColumn Title="Dues" Class="text-right" Align="Align.Right">@Money(context.Dues)</TemplateColumn>
+                                <TemplateColumn Title="Concession" Class="text-right" Align="Align.Right">@Money(context.Concession)</TemplateColumn>
+                                <TemplateColumn Title="Received" Class="text-right" Align="Align.Right">@Money(context.Received)</TemplateColumn>
+                                <TemplateColumn Title="Closing" Class="text-right" Align="Align.Right"><b>@Money(context.Closing)</b></TemplateColumn>
+                            </QuickGrid>
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <b>Student advance:</b> Opening @Money(selected.OpeningAdvance) + Added @Money(selected.AdvanceAdded) - Used for dues @Money(selected.FromAdvance)
+                        - Refunded @Money(selected.Refunded) + Transfer (net) @Money(selected.TransferNet) = Closing @Money(selected.ClosingAdvance)
+                    </div>
+                    <h6>Transactions of the period</h6>
+                    <FeeTransactionTable Rows="transactions" />
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <button type="button" class="ui fade op-1 animated button btn-cancle" @onclick="() => selected = null">
+                            <div class="visible content">Close</div>
+                            <div class="hidden content"><i class="bi bi-x-lg"></i></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+@code {
+    private List<SessionModel> sessionlist = new();
+    private List<BranchClassModel> classlist = new();
+    private List<FeeHeadModel> feeheadlist = new();
+    // group / branch are taken from the login token by the API
+    private FeePositionReportRequest search = new() { ClassCode = "", FromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1), ToDate = DateTime.Today };
+    private FeePositionReportRequest shown = new();
+    private FeePositionReportData report = new();
+    private List<FeePositionStudentRow> students = new();
+    private List<FeeReportSheet> sheets = new();
+    private FeeReportSheet? active;
+    private string? sheetSearch;
+    private FeePositionStudentRow? selected;
+    private IQueryable<FeePositionHeadRow> selectedHeads => report.Heads.Where(x => x.StudentId == selected?.StudentId).AsQueryable();
+    private List<FeeTransactionRow> transactions = new();
+    private bool searched;
+    private bool IsLoading;
+    private PaginationState pagination = new() { ItemsPerPage = 20 };
+
+    private int ActiveFilterCount =>
+        (string.IsNullOrWhiteSpace(shown.ClassCode) ? 0 : 1) + (string.IsNullOrWhiteSpace(shown.StudentNo) ? 0 : 1) + (shown.FeeHeadId > 0 ? 1 : 0);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            search.SessionId = await _commonmethod.SetCurrentSessionData();
+            sessionlist = await httpService.Get<List<SessionModel>>("Session/GetSession") ?? new();
+            classlist = await httpService.Get<List<BranchClassModel>>("BranchClass/GetClassCode") ?? new();
+            feeheadlist = (await httpService.Get<List<FeeHeadModel>>("FeeHead/GetFeeHeadList") ?? new())
+                .Where(x => x.FeeHeadId > 0).OrderBy(x => x.FeeHeadName).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading filters: {ex.Message}");
+        }
+
+        // open with session to date of the current session
+        if (SelectedSession != null)
+        {
+            OnSessionChanged();
+            await Search();
+        }
+        else
+        {
+            StateHasChanged();
+        }
+    }
+
+    private SessionModel? SelectedSession => sessionlist.FirstOrDefault(x => x.SessionId == search.SessionId);
+
+    // quarters of the session, this month, session to date, full session
+    private IEnumerable<(string Label, DateTime From, DateTime To)> QuickRanges()
+    {
+        var session = SelectedSession;
+        if (session == null)
+            yield break;
+        var start = session.StartDate.Date;
+        var end = session.EndDate.Date;
+        for (var q = 0; q < 4; q++)
+        {
+            var from = start.AddMonths(q * 3);
+            if (from > end)
+                break;
+            var to = from.AddMonths(3).AddDays(-1);
+            yield return ($"Q{q + 1} · {from:MMM}–{to:MMM}", from, to > end ? end : to);
+        }
+        var today = DateTime.Today;
+        var monthStart = new DateTime(today.Year, today.Month, 1);
+        yield return ("This month", monthStart, monthStart.AddMonths(1).AddDays(-1));
+        yield return ("Session to date", start, today < end ? today : end);
+        yield return ("Full session", start, end);
+    }
+
+    // session to date of the selected session
+    private void OnSessionChanged()
+    {
+        var session = SelectedSession;
+        if (session != null)
+        {
+            search.FromDate = session.StartDate.Date;
+            search.ToDate = DateTime.Today < session.EndDate.Date ? DateTime.Today : session.EndDate.Date;
+        }
+    }
+
+    private async Task SetRange(DateTime from, DateTime to)
+    {
+        search.FromDate = from;
+        search.ToDate = to;
+        await Search();
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter")
+            await Search();
+    }
+
+    private async Task Search()
+    {
+        if (IsLoading)
+            return;
+        if (search.SessionId <= 0)
+        {
+            await Alert.ShowWarning("Please select a session.");
+            return;
+        }
+        if (search.FromDate == null || search.ToDate == null)
+        {
+            await Alert.ShowWarning("Please select from date and to date.");
+            return;
+        }
+        if (search.FromDate > search.ToDate)
+        {
+            await Alert.ShowWarning("From date cannot be greater than to date.");
+            return;
+        }
+
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var request = new FeePositionReportRequest
+            {
+                SessionId = search.SessionId,
+                ClassCode = search.ClassCode,
+                StudentNo = search.StudentNo?.Trim(),
+                FeeHeadId = search.FeeHeadId,
+                FromDate = search.FromDate,
+                ToDate = search.ToDate
+            };
+            var response = await httpService.Post<ApiResponse<FeePositionReportData>>("StudentFeeInvoice/GetFeePositionReport", request);
+            if (response == null || !response.Success)
+            {
+                await Alert.ShowWarning(response?.Message ?? "Unable to load the report.");
+                return;
+            }
+
+            var activeKey = active?.Key;
+            report = response.Data ?? new();
+            students = report.ByStudent();
+            sheets = FeePositionSheets.Build(report, request.FromDate.Value, request.ToDate.Value);
+            active = sheets.FirstOrDefault(x => x.Key == activeKey) ?? sheets.FirstOrDefault();
+            sheetSearch = null;
+            shown = request;
+            searched = true;
+            await pagination.SetCurrentPageIndexAsync(0);
+        }
+        catch (Exception ex)
+        {
+            await Alert.ShowWarning(string.IsNullOrWhiteSpace(ex.Message) ? "Unable to load the report." : ex.Message);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SelectSheet(FeeReportSheet sheet)
+    {
+        active = sheet;
+        sheetSearch = null;
+        await pagination.SetCurrentPageIndexAsync(0);
+    }
+
+    private async Task OnSheetSearch() => await pagination.SetCurrentPageIndexAsync(0);
+
+    private List<FeeReportRow> VisibleRows()
+    {
+        if (active == null)
+            return new();
+        if (string.IsNullOrWhiteSpace(sheetSearch))
+            return active.Rows;
+        var term = sheetSearch.Trim();
+        return active.Rows.Where(r => r.Cells.Any(v => v is string s && s.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    // fee heads and the ledger rows of the period (already loaded with the report)
+    private void ShowStudent(long studentId)
+    {
+        selected = students.FirstOrDefault(x => x.StudentId == studentId);
+        transactions = report.Transactions.Where(x => x.StudentId == studentId).ToList();
+    }
+
+    // same filters as the rows on the screen
+    private async Task Export()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<string>>("StudentFeeInvoice/ExportFeePositionReport", shown);
+            if (response != null && response.Success && !string.IsNullOrEmpty(response.Data))
+                await JS.InvokeVoidAsync("downloadExcel", response.Data, $"FeePositionReport_{shown.FromDate:ddMMyyyy}_{shown.ToDate:ddMMyyyy}.xlsx");
+            else
+                await Alert.ShowWarning(response?.Message ?? "Unable to export the report.");
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to export the report.");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // quickgrid.css hides a row with an empty cell
+    private static string Blank(string? value) => string.IsNullOrWhiteSpace(value) ? " " : value;
+
+    // null = the procedure on this database does not send the late fee yet: dues are then shown with the late fee in them
+    private static decimal? LateFeeOf(List<FeePositionStudentRow> rows) =>
+        rows.Any(x => x.LateFee != null) ? rows.Sum(x => x.LateFee ?? 0) : null;
+
+    private static string Neg(decimal value) => value < 0 ? "fpr-neg" : "";
+
+    private static string D(DateTime? value) => value?.ToString("dd-MMM-yyyy") ?? "";
+
+    // Indian grouping (1,23,456.00)
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 },
+        NumberGroupSeparator = ",",
+        NumberDecimalSeparator = "."
+    };
+
+    // currency with every amount: ₹1,23,456.00, negative = -₹
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+}

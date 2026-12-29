@@ -1048,7 +1048,7 @@
     }
 
     // Resets the month list, then ticks + disables the months already invoiced for the given fee head
-    // in this session. Every other month stays enabled for selection.
+    // in this session. Months of a cancelled invoice are not returned: they stay enabled like every other month.
     private async Task MarkInvoicedMonths(int feeHeadId)
     {
         monthNoResponseslist = new();
@@ -1085,8 +1085,8 @@
     }
 
     // Quarterly: each selected month represents one quarter (3 months in session order).
-    // Only the first month of each remaining future quarter stays enabled;
-    // everything up to and including the last already-invoiced quarter is disabled.
+    // Only the first month of a quarter without an active invoice stays enabled, also when it is
+    // before an invoiced quarter (its invoice was cancelled).
     private void ApplyQuarterlyMonthRules()
     {
         const int quarterSize = 3;
@@ -1097,13 +1097,12 @@
             .ToList();
 
         int alignment = existingIndexes.Count > 0 ? existingIndexes[0] % quarterSize : 0;
-        int lastExisting = existingIndexes.Count > 0 ? existingIndexes.Max() : -1;
 
         for (int i = 0; i < MonthList.Count; i++)
         {
             bool isQuarterStart = i % quarterSize == alignment;
-            bool isFuture = i >= lastExisting + quarterSize;
-            if (!(isQuarterStart && isFuture) && !MonthList[i].IsSelected)
+            bool isInvoiced = existingIndexes.Any(x => x >= i && x < i + quarterSize);
+            if (!(isQuarterStart && !isInvoiced) && !MonthList[i].IsSelected)
             {
                 MonthList[i].IsDisabled = true;
             }
@@ -1159,6 +1158,11 @@
             feeHeadToStudent.SelectMonthNo = selecteddata.MonthNo;
             feeHeadToStudent.AllowPaidHead = AllowPaidInvoiceEdit && paidOnHead > 0;
             var response = await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/RemoveFeeHeadToStudentChallan", feeHeadToStudent);
+            if (response?.Code == FeeApproval.SentCode)
+            {
+                await ShowInfoAlert(response.Message ?? "Sent for approval.");
+                return;
+            }
             if (response.Success && response.Code == 1)
             {
                 await ShowSweetAlert(() => Alert.ShowSuccess(paidOnHead > 0
@@ -1216,6 +1220,11 @@
             removeStudentConcessionFromInvoice.Narration = studentConcessionOnChallanRequest.Narration;
 
             var response = await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/RemoveStudentConcessionFromInvoice", removeStudentConcessionFromInvoice);
+            if (response?.Code == FeeApproval.SentCode)
+            {
+                await ShowInfoAlert(response.Message ?? "Sent for approval.");
+                return;
+            }
             if (response == null)
             {
                 await ShowInfoAlert("Unable to remove concession. Please try again.");
@@ -1298,6 +1307,11 @@
             studentConcessionOnChallanRequest.CreatedBy = UserName;
 
             var response = await httpService.Post<ApiResponse<ApplyStudentConcessionOnChallanResponse>>("StudentFeeInvoice/ApplyStudentConcessionOnChallan", studentConcessionOnChallanRequest);
+            if (response?.Code == FeeApproval.SentCode)
+            {
+                await ShowInfoAlert(response.Message ?? "Sent for approval.");
+                return;
+            }
             if (response == null)
             {
                 await ShowInfoAlert("Unable to apply concession. Please try again.");
@@ -1459,6 +1473,11 @@
             }
             ShowPopupAddFeehead = false;
             var response = await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/AddFeeHeadToStudentChallan", feeHeadToStudent);
+            if (response?.Code == FeeApproval.SentCode)
+            {
+                await ShowInfoAlert(response.Message ?? "Sent for approval.");
+                return;
+            }
             if (response.Success && response.Code == 1)
             {
                 await ShowSweetAlert(() => Alert.ShowSuccess("Feehead added sucessfully."));
@@ -1564,6 +1583,11 @@
             challanDueDate.InvoiceId = SelectedStudent.InvoiceId;
             ShowPopupUpdateDueDate = false;
             var response = await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/StudentUpdateInvoiceDue", challanDueDate);
+            if (response?.Code == FeeApproval.SentCode)
+            {
+                await ShowInfoAlert(response.Message ?? "Sent for approval.");
+                return;
+            }
             if (response.Code == 1 && response.Success)
             {
                 await ShowSweetAlert(() => Alert.ShowSuccess("Invoice due date has been updated successfully.."));

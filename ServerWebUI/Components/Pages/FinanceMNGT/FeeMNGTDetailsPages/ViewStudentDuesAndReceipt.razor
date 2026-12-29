@@ -283,25 +283,27 @@
                                     }
                                     else
                                     {
+                                        <div class="student-suggest-head">
+                                            <span>Student Name</span>
+                                            <span>Admission No.</span>
+                                            <span>Class</span>
+                                            <span>Father Name</span>
+                                        </div>
                                         @for (int i = 0; i < suggestions.Count; i++)
                                         {
                                             var item = suggestions[i];
                                             var index = i;
                                             <div class="student-suggest-item @(index == activeSuggestion ? "active" : "")" @onclick="() => SelectStudent(item)">
                                                 <div class="student-suggest-column">
-                                                    <span class="student-suggest-label">Student Name</span>
                                                     <span class="student-suggest-value">@item.StudentName</span>
                                                 </div>
                                                 <div class="student-suggest-column">
-                                                    <span class="student-suggest-label">Admission No.</span>
                                                     <span class="student-suggest-value">@item.ControlNo</span>
                                                 </div>
                                                 <div class="student-suggest-column">
-                                                    <span class="student-suggest-label">Class</span>
                                                     <span class="student-suggest-value">@item.ClassSection</span>
                                                 </div>
                                                 <div class="student-suggest-column">
-                                                    <span class="student-suggest-label">Father</span>
                                                     <span class="student-suggest-value">@item.FatherName</span>
                                                 </div>
                                             </div>
@@ -661,36 +663,44 @@
         return (response != null && response.Success && response.Data != null) ? response.Data : new();
     }
 
-    // suggestions while typing (after 3 characters)
+    // students of the last search: typing / Backspace filters the open list instead of closing it
+    private readonly StudentSearchList<StudentLedgerChallanMiniDetailsResponse> searchList = new(x => x.StudentName, x => x.ControlNo);
+
+    // typing (3+ characters) opens the list below the box
     private async Task OnSearchTextChanged()
     {
         ClearSelectedStudent();
         typingCts?.Cancel();
 
+        IsSearchingStudents = false;
         var term = searchText?.Trim() ?? "";
-        if (term.Length < 3 || CurrentSession <= 0)
-        {
-            ShowSuggestions = false;
-            suggestions = new();
+        if (term.Length == 0)
+            searchList.Clear();
+        var hasList = searchList.IsLoaded(CurrentSession);
+        suggestions = hasList ? searchList.Filter(term) : new();
+        activeSuggestion = suggestions.Count > 0 ? 0 : -1;
+        ShowSuggestions = hasList;
+        if (CurrentSession <= 0 || !searchList.NeedsLoad(term, CurrentSession))
             return;
-        }
 
         var cts = typingCts = new CancellationTokenSource();
         try
         {
             await Task.Delay(400, cts.Token);
+            var sessionId = CurrentSession;
             var results = await FetchStudents(term);
             if (cts.IsCancellationRequested) return;
-
-            suggestions = results;
-            activeSuggestion = results.Count > 0 ? 0 : -1;
+            if (results.Count > 0)
+                searchList.Set(term, sessionId, results);
+            suggestions = results.Count > 0 ? results : searchList.IsLoaded(sessionId) ? searchList.Filter(term) : new();
+            activeSuggestion = suggestions.Count > 0 ? 0 : -1;
             ShowSuggestions = true;
             StateHasChanged();
         }
         catch (TaskCanceledException) { }
         catch (Exception ex)
         {
-            ShowSuggestions = false;
+            ShowSuggestions = hasList;   // load failed: the filtered list stays open
             Console.WriteLine($"Error fetching student suggestions: {ex.Message}");
         }
     }
@@ -731,6 +741,14 @@
                 results = await FetchStudents(term);
                 await loaderDelay;
                 IsSearchingStudents = false;
+                // text was changed while the search was running -> list for the new text
+                if (term != (searchText?.Trim() ?? ""))
+                {
+                    if (results.Count > 0)
+                        searchList.Set(term, CurrentSession, results);
+                    await OnSearchTextChanged();
+                    return;
+                }
             }
             else
             {
@@ -745,6 +763,7 @@
             else
             {
                 ClearSelectedStudent();
+                searchList.Set(term, CurrentSession, results);
                 suggestions = results;
                 activeSuggestion = results.Count > 0 ? 0 : -1;
                 ShowSuggestions = true;
@@ -806,6 +825,7 @@
     private async Task SelectStudent(StudentLedgerChallanMiniDetailsResponse item)
     {
         typingCts?.Cancel();
+        searchList.Clear();
         selectedStudent = item;
         ShowSuggestions = false;
         suggestions = new();

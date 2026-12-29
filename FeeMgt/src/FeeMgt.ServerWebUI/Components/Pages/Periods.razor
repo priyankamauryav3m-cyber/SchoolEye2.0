@@ -1,0 +1,40 @@
+@page "/periods"
+
+<PageHeading Title="Posting periods" Subtitle="GL journals can only be posted into open months. Closing a month blocks back-dated corrections into it." />
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Month</th><th>From</th><th>To</th><th>Status</th><th>Closed by</th><th></th></tr></thead>
+            <tbody>@foreach (var p in _rows)
+            {
+                var row = p;
+                <tr><td>@p.PeriodStart.ToString("MMMM yyyy")</td><td>@Fmt.Date(p.PeriodStart)</td><td>@Fmt.Date(p.PeriodEnd)</td><td><StatusBadge Status="@(p.Status == "OPEN" ? "OPEN_PERIOD" : p.Status)" /></td>
+                    <td class="small">@p.ClosedBy @(p.ClosedAtUtc is null ? "" : Fmt.DateTime(p.ClosedAtUtc.Value))</td>
+                    <td class="text-end">@if (Auth.IsAdmin)
+                    {
+                        <button class="btn btn-sm @(p.Status == "OPEN" ? "btn-outline-danger" : "btn-outline-success")" @onclick="() => Set(row)">@(p.Status == "OPEN" ? "Close" : "Reopen")</button>
+                    }</td></tr>
+            }</tbody>
+        </table>
+    </div></div>
+    @if (!Auth.IsAdmin) { <div class="small text-secondary mt-2">Only an administrator can open or close periods.</div> }
+</LoadingBlock>
+
+@code {
+    private List<PostingPeriodDto> _rows = new(); private bool _loading = true; private string? _error;
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<MastersDto>("api/masters");
+        _rows = r.Data?.Periods ?? new(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+    private async Task Set(PostingPeriodDto p)
+    {
+        var to = p.Status == "OPEN" ? "CLOSED" : "OPEN";
+        if (!await Ui.Confirm($"{(to == "CLOSED" ? "Close" : "Reopen")} {p.PeriodStart:MMMM yyyy}?", to == "CLOSED" ? "No journal can then be posted into this month." : "Postings into this month will be allowed again.")) return;
+        var r = await Api.PostAsync("api/settlement/periods", new PeriodStatusRequest { PeriodStart = p.PeriodStart, Status = to });
+        if (await Ui.Result(r)) await Load();
+    }
+}

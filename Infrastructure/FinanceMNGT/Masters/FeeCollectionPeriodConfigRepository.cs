@@ -200,6 +200,7 @@ namespace Infrastructure.FinanceMNGT
                 parameters.Add("@BranchCode", lateFee.BranchCode);
                 parameters.Add("@SessionId", lateFee.SessionId);
                 parameters.Add("@Amount", lateFee.Amount);
+                parameters.Add("@MaxLimit", lateFee.MaxLimit);
                 parameters.Add("@periodId", lateFee.PeriodId);
                 parameters.Add("@ClassCode", lateFee.ClassCode);
                 parameters.Add("@StartDate", lateFee.StartDate);
@@ -210,7 +211,7 @@ namespace Infrastructure.FinanceMNGT
                     dbType: DbType.Int32,
                     direction: ParameterDirection.Output);
                 await con.ExecuteAsync(
-                    "V3M_FIN_UspUpdateLateFee",
+                    "V3M_FIN_UspUpdateLateFeeWithMaxLimit",
                     parameters,
                     commandType: CommandType.StoredProcedure);
                 return parameters.Get<int>("@ResultValue");

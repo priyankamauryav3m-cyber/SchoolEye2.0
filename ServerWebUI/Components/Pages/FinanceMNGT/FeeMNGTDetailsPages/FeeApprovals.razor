@@ -1,0 +1,318 @@
+@page "/FeeApprovals"
+@using DomainModel.FinanceMNGT
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+@rendermode InteractiveServer
+
+@* Fee approval queue: approvers see every request of the branch, other users only their own (decided by the API) *@
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            <PageHeading Tittle="Fee Approvals">
+                <div class="form-box">
+                    <select class="form-input" aria-label="Status" value="@statusFilter" @onchange="OnStatusChanged">
+                        <option value="OPEN">-- Open --</option>
+                        <option value="COMPLETED">Completed</option>
+                        <option value="REJECTED">Rejected</option>
+                        <option value="FAILED">Failed</option>
+                        <option value="">-- All Status --</option>
+                    </select>
+                </div>
+                <div class="form-box">
+                    <button type="button" class="ui fade op-1 animated button form-btn" @onclick="LoadData" disabled="@IsLoading">
+                        <div class="visible content">Refresh</div>
+                        <div class="hidden content"><i class="bi bi-arrow-clockwise"></i></div>
+                    </button>
+                </div>
+            </PageHeading>
+        </div>
+
+        <div class="col-12 p-1">
+            <div class="card">
+                <div class="card-body table-card p-0">
+                    <div class="quick-main">
+                        <div class="grid-box">
+                            <QuickGrid Items="@requestQuery" Class="table" Pagination="@pagination">
+                                <PropertyColumn Property="@(x => x.CreatedDate)" Format="dd-MM-yyyy HH:mm" Title="Date" Sortable="true" Align="Align.Center" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(TypeText(x)) ? " " : TypeText(x))" Title="Request" Align="Align.Left" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.DocumentNo) ? " " : x.DocumentNo)" Title="Document No" Align="Align.Left" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.StudentName) ? " " : x.StudentName)" Title="Student" Sortable="true" Align="Align.Left">
+                                    <ColumnOptions>
+                                        <div class="search-box">
+                                            <input type="search" autofocus @bind="nameFilter" @bind:event="oninput" placeholder="Search..." />
+                                        </div>
+                                    </ColumnOptions>
+                                </PropertyColumn>
+                                <PropertyColumn Property="@(x => (x.Amount ?? 0).ToString("N2"))" Title="Amount" Class="text-right" Align="Align.Right" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.MakerName) ? " " : x.MakerName)" Title="Requested By" Align="Align.Left" />
+                                <TemplateColumn Title="Status" Align="Align.Center">
+                                    <ChildContent><span class="badge @StatusClass(context.Status)">@StatusText(context)</span></ChildContent>
+                                </TemplateColumn>
+                                <TemplateColumn Title="Action" Align="Align.Center">
+                                    <ChildContent>
+                                        <button type="button" class="btn-icon edit-btn custom-tooltip" data-tooltip="@(context.CanApprove ? "Review" : "View")" @onclick="() => Open(context)"><i class="bi @(context.CanApprove ? "bi-pencil-square" : "bi-eye")"></i></button>
+                                    </ChildContent>
+                                </TemplateColumn>
+                            </QuickGrid>
+                            @if (!IsLoading && !requestQuery.Any())
+                            {
+                                <div class="text-center text-muted p-4">No requests found.</div>
+                            }
+                        </div>
+                        <div class="footer-pagination">
+                            <div class="d-flex align-items-center">
+                                <div class="welcome-text w-100"><Paginator State="@pagination" /></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (selected != null)
+{
+    <div class="custom-modal row m-0">
+        <div class="col-12 col-sm-9 col-md-7 col-lg-6">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">@TypeText(selected) - @selected.DocumentNo</h5>
+                    <button data-access="Close" type="button" @onclick="Close" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="quick-main">
+                        <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:50vh;">
+                            <QuickGrid Items="@Details(selected).AsQueryable()" Class="table">
+                                <PropertyColumn Property="@(x => x.Title)" Title="Detail" />
+                                <TemplateColumn Title="Value">
+                                    <ChildContent>
+                                        @if (context.Badge != null)
+                                        {
+                                            <span class="badge @context.Badge">@context.Value</span>
+                                        }
+                                        else
+                                        {
+                                            <span>@context.Value</span>
+                                        }
+                                    </ChildContent>
+                                </TemplateColumn>
+                            </QuickGrid>
+                        </div>
+                    </div>
+                    @if (selected.Status == "PROCESSING")
+                    {
+                        <div class="text-danger small mb-2">Saving did not finish. Check the document first, then close this request with Reject.</div>
+                    }
+                    @if (selected.CanApprove || selected.CanReject)
+                    {
+                        <div class="form-box-group">
+                            <input class="floating-input" placeholder=" " maxlength="250" @bind="remarks" @bind:event="oninput" />
+                            <label class="floating-label">Remarks (required to reject)</label>
+                        </div>
+                        @if (remarksError)
+                        {
+                            <div class="validation-message">Please enter the reason for rejecting.</div>
+                        }
+                    }
+                    else if (selected.IsOwn && selected.Status == "PENDING")
+                    {
+                        <div class="text-muted small">This is your request. Another user must approve it.</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        @if (selected.CanApprove)
+                        {
+                            <button type="button" class="ui fade op-1 animated button form-btn" @onclick="() => Decide(true)" disabled="@IsLoading">
+                                <div class="visible content">Approve</div>
+                                <div class="hidden content"><i class="bi bi-check-lg"></i></div>
+                            </button>
+                        }
+                        @if (selected.CanReject)
+                        {
+                            <button type="button" class="ui fade op-1 animated button btn-cancle" @onclick="() => Decide(false)" disabled="@IsLoading">
+                                <div class="visible content">Reject</div>
+                                <div class="hidden content"><i class="bi bi-x-lg"></i></div>
+                            </button>
+                        }
+                        <button type="button" class="table-btn" @onclick="Close">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+@code {
+    private record DetailLine(string Title, string? Value, string? Badge = null);
+
+    // rows of the popup grid
+    private List<DetailLine> Details(FeeApprovalListItem r)
+    {
+        var list = new List<DetailLine>
+        {
+            new("Student", string.IsNullOrWhiteSpace(r.ClassCode) ? r.StudentName : $"{r.StudentName} ({r.ClassCode})"),
+            new("Change", r.Summary),
+            new("Reason", string.IsNullOrWhiteSpace(r.Reason) ? "-" : r.Reason),
+            new(IsAdvance(r) ? "Amount" : IsInvoice(r) ? "Invoice amount" : "Receipt amount", (r.Amount ?? 0).ToString("N2"))
+        };
+        if (r.RequestType is FeeApproval.AdvanceTransfer or FeeApproval.AdvanceRefund)
+            list.Add(new("Advance (at request time)", (r.ReceivedAmount ?? 0).ToString("N2")));
+        if (IsInvoice(r))
+            list.Add(new("Received (at request time)", (r.ReceivedAmount ?? 0).ToString("N2")));
+        list.Add(new("Requested by", $"{r.MakerName}, {r.CreatedDate:dd-MM-yyyy HH:mm}"));
+        list.Add(new("Status", StatusText(r), StatusClass(r.Status)));
+        if (r.DecidedDate != null)
+            list.Add(new("Decided by", $"{r.CheckerName}, {r.DecidedDate:dd-MM-yyyy HH:mm}"));
+        if (!string.IsNullOrWhiteSpace(r.CheckerRemarks))
+            list.Add(new("Approver remarks", r.CheckerRemarks));
+        if (!string.IsNullOrWhiteSpace(r.ResultMessage))
+            list.Add(new("Result", r.ResultMessage));
+        return list;
+    }
+
+    private List<FeeApprovalListItem> list = new();
+    private FeeApprovalListItem? selected;
+    private string statusFilter = "OPEN";
+    private string? nameFilter;
+    private string remarks = string.Empty;
+    private bool remarksError;
+    private bool IsLoading;
+    private PaginationState pagination = new() { ItemsPerPage = 15 };
+
+    private IQueryable<FeeApprovalListItem> requestQuery => string.IsNullOrWhiteSpace(nameFilter)
+        ? list.AsQueryable()
+        : list.Where(x => x.StudentName?.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase) == true).AsQueryable();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await LoadData();
+    }
+
+    private async Task OnStatusChanged(ChangeEventArgs e)
+    {
+        statusFilter = e.Value?.ToString() ?? "";
+        await pagination.SetCurrentPageIndexAsync(0);
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            // group / branch are taken from the login token by the API
+            var response = await httpService.Post<ApiResponse<List<FeeApprovalListItem>>>("FeeApproval/GetFeeApprovalList",
+                new FeeApprovalListRequest { Status = string.IsNullOrEmpty(statusFilter) ? null : statusFilter });
+            list = response?.Data ?? new();
+        }
+        catch (Exception ex)
+        {
+            list = new();
+            await Alert.ShowError(string.IsNullOrWhiteSpace(ex.Message) ? "Unable to load the requests." : ex.Message);
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void Open(FeeApprovalListItem row)
+    {
+        selected = row;
+        remarks = string.Empty;
+        remarksError = false;
+    }
+
+    private void Close() => selected = null;
+
+    private async Task Decide(bool approve)
+    {
+        if (selected == null || IsLoading)
+            return;
+
+        remarksError = !approve && string.IsNullOrWhiteSpace(remarks);
+        if (remarksError)
+            return;
+
+        var row = selected;
+        var request = new FeeApprovalDecideRequest { RequestId = row.RequestId, Approve = approve, Remarks = remarks.Trim() };
+        selected = null;
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<object>>("FeeApproval/DecideFeeApproval", request);
+            IsLoading = false;
+            StateHasChanged();
+            if (response != null && response.Success)
+                await Alert.ShowSuccess(response.Message);
+            else
+                await Alert.ShowWarning(response?.Message ?? "Request could not be processed.");
+        }
+        catch (Exception ex)
+        {
+            IsLoading = false;
+            StateHasChanged();
+            await Alert.ShowError(string.IsNullOrWhiteSpace(ex.Message) ? "Request could not be processed." : ex.Message);
+        }
+        await LoadData();
+    }
+
+    private static bool IsAdvance(FeeApprovalListItem x) => x.RequestType.StartsWith("ADVANCE");
+    private static bool IsInvoice(FeeApprovalListItem x) => x.RequestType.StartsWith("CHALLAN");
+
+    private static string TypeText(FeeApprovalListItem x) => x.RequestType switch
+    {
+        FeeApproval.ChallanEdit => "Invoice Edit",
+        FeeApproval.ChallanCancel => "Invoice Cancel",
+        FeeApproval.ChallanReopen => "Invoice Reopen",
+        FeeApproval.AdvanceTransfer => "Advance Transfer",
+        FeeApproval.AdvanceRefund => "Advance Refund",
+        FeeApproval.AdvanceReversal => "Adjustment Reversal",
+        FeeApproval.ReceiptEdit => "Receipt Edit",
+        FeeApproval.ReceiptCancel => x.Operation == FeeApproval.Refund ? "Receipt Refund" : "Receipt Cancel",
+        _ => x.RequestType
+    };
+
+    private static string StatusText(FeeApprovalListItem x) => x.Status switch
+    {
+        "PENDING" => "Pending",
+        "PROCESSING" => "Saving",
+        "APPROVED" => x.Operation == FeeApproval.AdvRefund ? "Approved - payment pending" : "Approved - OTP pending",
+        "COMPLETED" => "Completed",
+        "REJECTED" => "Rejected",
+        "FAILED" => "Failed",
+        _ => x.Status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "COMPLETED" => "bg-success",
+        "APPROVED" or "PROCESSING" => "bg-info text-dark",
+        "REJECTED" or "FAILED" => "bg-danger",
+        _ => "bg-warning text-dark"
+    };
+}

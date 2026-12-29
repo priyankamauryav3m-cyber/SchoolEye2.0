@@ -1,0 +1,323 @@
+@using DomainModel.Common
+@using MyApp.Common
+@using Microsoft.AspNetCore.Components.QuickGrid
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+
+@*
+    Receipt cancel / edit -> "Paid invoice" popup. Opened only when the receipt's money was not found on its own invoice, on the
+    same fee head (with / without month) or in the student advance (API Code -10).
+    Grid  : StudentFee/GetStudentFeeHeadRemovePaidAmount. The minus icon takes the amount from that fee head, the amount can be changed.
+    Only the received amount gets less, the fee amount stays the same. Nothing is saved here: Submit gives the selected amounts back
+    with OnSelected and the receipt is cancelled / edited together with them.
+    Selection.PaidLines are the lines the procedure accepts, as they are AFTER it took back what it finds by itself (same fee head);
+    a grid row is matched by invoice + fee head + month. Paid in the grid - received in PaidLines = already taken back.
+    Invoice no. and cancelled invoices: StudentFee/GetStudentChallan.
+*@
+
+<div class="fee-collection-page">
+    <div class="custom-modal row m-0 adv-adjust-popup">
+        <div class="col-12">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">Receipt @Selection.ReceiptNo - reduce paid amount</h5>
+                    <button data-access="Close" type="button" class="close" @onclick="Close" disabled="@IsBusy"><span aria-hidden="true">&times;</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="fee-module-content">
+                        <div class="row g-2 mb-2">
+                            <div class="col-6 col-md-2"><div class="adv-info"><span>Student no.</span><strong>@TextOr(Selection.StudentNo)</strong></div></div>
+                            <div class="col-6 col-md-3"><div class="adv-info"><span>Student name</span><strong title="@Selection.StudentName">@TextOr(Selection.StudentName)</strong></div></div>
+                            <div class="col-6 col-md-2"><div class="adv-info"><span>Class - section</span><strong>@TextOr(Selection.ClassSection)</strong></div></div>
+                            <div class="col-6 col-md-3"><div class="adv-info"><span>Father name</span><strong title="@Selection.FatherName">@TextOr(Selection.FatherName)</strong></div></div>
+                            <div class="col-12 col-md-2"><div class="adv-info"><span>Session</span><strong>@TextOr(Selection.SessionName)</strong></div></div>
+                        </div>
+
+                        <div class="module-summary">
+                            <div class="adv-card adv-card-blue"><span>Total paid</span><strong>@Money(MaxTotal)</strong></div>
+                            <div class="adv-card adv-card-red"><span>Amount to reduce</span><strong>@Money(Selection.Amount)</strong></div>
+                            <div class="adv-card adv-card-teal"><span>Selected</span><strong>@Money(TotalReduced)</strong></div>
+                            <div class="adv-card @(Remaining < 0 ? "adv-card-red" : "adv-card-green")"><span>@(Remaining < 0 ? "Extra selected" : "Still to select")</span><strong>@Money(Math.Abs(Remaining))</strong></div>
+                        </div>
+
+                        <div class="card mb-2">
+                            <div class="card-body table-card p-0">
+                                <div class="quick-main">
+                                    <div class="mb-3">
+                                        <div class="fee-head-title" style="font-size:15px;">Paid fee heads</div>
+                                        <div class="fee-head-sub">Click <i class="bi bi-dash-circle"></i> on the fee head to reduce the amount from. Change the amount if only a part is needed. The fee amount stays the same, the reduced part is due again. "Already taken back" is taken by this receipt change itself and is not in the total paid.</div>
+                                    </div>
+                                    @if (IsLoading)
+                                    {
+                                        <div class="inline-loader"><span>Loading paid fee heads</span><span class="inline-spinner"></span></div>
+                                    }
+                                    else if (rows.Count == 0)
+                                    {
+                                        <div class="adv-empty"><i class="bi bi-inbox"></i> @(loadError ?? "No paid fee head found for this student.")</div>
+                                    }
+                                    else
+                                    {
+                                        @if (MaxTotal < Selection.Amount)
+                                        {
+                                            <div class="text-danger small fw-semibold mb-2">Only @Money(MaxTotal) can be reduced from these fee heads, @Money(Selection.Amount) is needed.</div>
+                                        }
+                                        else if (rows.Any(x => x.Reduce != 0) && Problem is { } problem)
+                                        {
+                                            <div class="text-danger small fw-semibold mb-2">@problem</div>
+                                        }
+                                        <div class="grid-box scrollbar-thin">
+                                            <QuickGrid Items="@rows.AsQueryable()" Class="table" RowClass="@RowClass">
+                                                <TemplateColumn Title="Invoice no." Align="Align.Left"><ChildContent>@context.InvoiceNo</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Month" Align="Align.Center" Class="text-center"><ChildContent>@TextOr(context.Paid.MonthName)</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Fee head" Align="Align.Left"><ChildContent>@TextOr(context.Paid.FeeHeadName)</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Amount" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.Paid.Amount)</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Concession" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.Paid.Concession)</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Waive off" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.Paid.WaiveOff)</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Paid" Align="Align.Right" Class="text-right"><ChildContent><span class="fw-semibold">@Money(context.Paid.ReceivedAmt)</span></ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Already taken back" Align="Align.Right" Class="text-right"><ChildContent>@(context.TakenBack > 0 ? Money(context.TakenBack) : "-")</ChildContent></TemplateColumn>
+                                                <TemplateColumn Title="Reduce by" Align="Align.Right" Class="text-right">
+                                                    <ChildContent>
+                                                        <input type="number" class="form-input text-end rpa-amount @(context.Reduce < 0 || context.Reduce > context.Max ? "border-danger text-danger" : "")" min="0" max="@context.Max" step="0.01" aria-label="Reduce by"
+                                                               value="@context.Reduce.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" disabled="@(context.Max <= 0 || IsBusy)"
+                                                               onfocus="this.select()" @onchange="e => SetAmount(context, e)" />
+                                                    </ChildContent>
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="Paid after" Align="Align.Right" Class="text-right">
+                                                    <ChildContent>
+                                                        @if (context.Max > 0 || context.TakenBack > 0)
+                                                        {
+                                                            <span class="adv-pill @(context.Reduce > 0 || context.TakenBack > 0 ? "part" : "")">@Money(context.Max - context.Reduce)</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span>-</span>
+                                                        }
+                                                    </ChildContent>
+                                                </TemplateColumn>
+                                                <TemplateColumn Title="Action" Align="Align.Center" Class="text-center">
+                                                    <ChildContent>
+                                                        @if (context.Max <= 0)
+                                                        {
+                                                            <span class="text-muted">@context.Note</span>
+                                                        }
+                                                        else if (context.Reduce != 0)
+                                                        {
+                                                            <button type="button" class="btn-icon edit-btn custom-tooltip" data-tooltip="Undo" disabled="@IsBusy" @onclick="() => context.Reduce = 0"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                                        }
+                                                        else
+                                                        {
+                                                            <button type="button" class="btn-icon inactive-btn custom-tooltip" data-tooltip="Reduce" disabled="@IsBusy" @onclick="() => Take(context)"><i class="bi bi-dash-circle"></i></button>
+                                                        }
+                                                    </ChildContent>
+                                                </TemplateColumn>
+                                            </QuickGrid>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer adv-footer">
+                    <div class="adv-footer-info">
+                        <span>Total record(s) : <strong>@rows.Count</strong></span>
+                        <span>Selected : <strong>@rows.Count(x => x.Reduce > 0)</strong></span>
+                    </div>
+                    <div class="form-group btn-gr d-flex mb-0">
+                        <SaveUpdateButton ShowSaveButton="false" Text="Close" OnClickCancel="Close" />
+                        <div class="form-box">
+                            <button type="button" class="ui fade op-1 animated button form-btn w-100" tabindex="0" disabled="@IsBusy" @onclick="Submit">
+                                <div class="visible content justify-content-center">Submit</div>
+                                <div class="hidden content"><i class="bi bi-check2-circle"></i></div>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PaidAmountSelection Selection { get; set; } = new();
+    [Parameter] public string? GroupCode { get; set; }
+    [Parameter] public string? BranchCode { get; set; }
+    // selected lines; their total is always Selection.Amount
+    [Parameter] public EventCallback<List<ReceiptReversePick>> OnSelected { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private class PaidRow
+    {
+        public StudentFeeHeadRemovePaidAmountResponse Paid { get; init; } = new();
+        public ReceiptPaidLine? Line { get; init; }
+        public string InvoiceNo { get; init; } = "-";
+        // why nothing can be reduced; shown in place of the icon
+        public string Note { get; init; } = "-";
+        // taken back by the receipt change itself, before this screen; only on an active invoice
+        public decimal TakenBack { get; init; }
+        public decimal Reduce { get; set; }
+        // never more than what is received on the line now
+        public decimal Max => Line == null ? 0 : Math.Max(0, Math.Min(Paid.ReceivedAmt, Line.ReceivedAmt));
+    }
+
+    private List<PaidRow> rows = new();
+    private bool IsLoading = true;
+    private bool IsSubmitting;
+    private string? loadError;
+
+    private bool IsBusy => IsLoading || IsSubmitting;
+    private decimal TotalReduced => rows.Sum(x => x.Reduce);
+    private decimal Remaining => Selection.Amount - TotalReduced;
+    private decimal MaxTotal => rows.Sum(x => x.Max);
+
+    private static string TextOr(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value;
+    private static string Money(decimal value) => $"₹{value:N2}";
+    private static string? RowClass(PaidRow row) => row.Reduce > 0 ? "adv-row-selected" : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var invoiceTask = LoadInvoices();
+            var response = await httpService.Post<ApiResponse<List<StudentFeeHeadRemovePaidAmountResponse>>>("StudentFee/GetStudentFeeHeadRemovePaidAmount",
+                new StudentFeeHeadRemovePaidAmountRequest
+                {
+                    GroupCode = GroupCode ?? string.Empty,
+                    BranchCode = BranchCode ?? string.Empty,
+                    SessionId = Selection.SessionId,
+                    StudentId = Selection.StudentId
+                });
+            if (response?.Success != true)
+            {
+                loadError = response?.Message ?? "Unable to load the paid fee heads.";
+                return;
+            }
+
+            var invoices = await invoiceTask;
+            // the status is used only when the API really sends it (0 = cancelled)
+            var hasStatus = invoices.Any(x => x.Ch_Status > 0);
+            var activeIds = Selection.PaidLines.Select(x => x.InvoiceId)
+                .Concat(invoices.Where(x => x.Ch_Status > 0).Select(x => x.InvoiceId)).ToHashSet();
+
+            // each accepted line is used by one row only
+            var lines = Selection.PaidLines.ToList();
+            foreach (var paid in (response.Data ?? new()).Where(x => x.ReceivedAmt > 0))
+            {
+                var line = lines.FirstOrDefault(x => x.InvoiceId == paid.InvoiceId && x.FeeHeadId == paid.FeeHeadId && x.MonthNo == paid.MonthNo);
+                if (line != null)
+                    lines.Remove(line);
+
+                var invoice = invoices.FirstOrDefault(x => x.InvoiceId == paid.InvoiceId);
+                var invoiceNo = line?.InvoiceNo ?? Selection.PaidLines.FirstOrDefault(x => x.InvoiceId == paid.InvoiceId)?.InvoiceNo ?? invoice?.InvoiceNo;
+                // a late fee is never in PaidLines, it follows its own invoice
+                var isLateFee = line == null && paid.FeeHeadName.Contains("late fee", StringComparison.OrdinalIgnoreCase);
+                var takenBack = activeIds.Contains(paid.InvoiceId) && !isLateFee ? Math.Max(0, paid.ReceivedAmt - (line?.ReceivedAmt ?? 0)) : 0;
+                rows.Add(new PaidRow
+                {
+                    Paid = paid,
+                    Line = line,
+                    InvoiceNo = string.IsNullOrWhiteSpace(invoiceNo) ? $"ID {paid.InvoiceId}" : invoiceNo,
+                    TakenBack = takenBack,
+                    Note = isLateFee ? "Late fee"
+                        : takenBack > 0 ? "Already taken back"
+                        : hasStatus && invoice?.Ch_Status == 0 ? "Invoice cancelled" : "-"
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading paid fee heads: {ex.Message}");
+            loadError = "Unable to load the paid fee heads. Please try again.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    // only for the invoice no. and the cancelled mark: the grid still opens without it
+    private async Task<List<StudentChallanResponse>> LoadInvoices()
+    {
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<StudentChallanResponse>>>("StudentFee/GetStudentChallan",
+                new StudentChallanRequest { GroupCode = GroupCode, BranchCode = BranchCode, SessionId = Selection.SessionId, StudentId = Selection.StudentId });
+            return response?.Success == true && response.Data != null ? response.Data : new();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading invoice numbers: {ex.Message}");
+            return new();
+        }
+    }
+
+    // the icon takes as much as is still needed and the fee head has
+    private async Task Take(PaidRow row)
+    {
+        if (Remaining <= 0)
+        {
+            await Alert.ShowWarning($"{Money(Selection.Amount)} is already fully selected. Reduce another fee head first.");
+            return;
+        }
+        row.Reduce = Math.Min(row.Max, Remaining);
+    }
+
+    // the typed amount stays as it is, a wrong amount is shown above the grid and stops Submit
+    private static void SetAmount(PaidRow row, ChangeEventArgs e) =>
+        row.Reduce = decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var amount)
+            ? Math.Round(amount, 2) : 0;
+
+    // why the selection cannot be submitted, null = it is right
+    private string? Problem
+    {
+        get
+        {
+            var wrong = rows.FirstOrDefault(x => x.Reduce < 0 || x.Reduce > x.Max);
+            if (wrong != null)
+            {
+                var name = $"{TextOr(wrong.Paid.FeeHeadName)} ({TextOr(wrong.Paid.MonthName)})";
+                return wrong.Reduce < 0
+                    ? $"{name}: the amount cannot be less than zero."
+                    : $"{name}: only {Money(wrong.Max)} can be reduced, but {Money(wrong.Reduce)} is entered.";
+            }
+            if (MaxTotal < Selection.Amount)
+                return $"Only {Money(MaxTotal)} can be reduced from these fee heads, but {Money(Selection.Amount)} is needed.";
+            if (TotalReduced == 0)
+                return $"Please select the fee heads to reduce {Money(Selection.Amount)} from.";
+            if (Remaining < 0)
+                return $"The selected amount is {Money(-Remaining)} more. Only {Money(Selection.Amount)} has to be reduced, but {Money(TotalReduced)} is selected.";
+            if (Remaining > 0)
+                return $"The selected amount is {Money(Remaining)} less. {Money(Selection.Amount)} has to be reduced, but only {Money(TotalReduced)} is selected.";
+            return null;
+        }
+    }
+
+    private async Task Submit()
+    {
+        if (IsBusy || Selection.Amount <= 0)
+            return;
+        if (Problem is { } problem)
+        {
+            await Alert.ShowWarning(problem);
+            return;
+        }
+        IsSubmitting = true;
+        try
+        {
+            if (!await Alert.ShowConfirm($"{Money(TotalReduced)} will be reduced from the paid amount of the selected fee heads and will be due again. Continue?"))
+                return;
+            await OnSelected.InvokeAsync(rows.Where(x => x.Reduce > 0)
+                .Select(x => new ReceiptReversePick { DetInvoiceId = x.Line!.DetInvoiceId, Amount = x.Reduce }).ToList());
+        }
+        finally
+        {
+            IsSubmitting = false;
+        }
+    }
+
+    private async Task Close()
+    {
+        if (!IsSubmitting)
+            await OnClose.InvokeAsync();
+    }
+}

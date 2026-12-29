@@ -1,4 +1,5 @@
-﻿using ApplicationInterface.FinanceMNGT.FeeMNGT;
+﻿using ClosedXML.Excel;
+using ApplicationInterface.FinanceMNGT.FeeMNGT;
 using Dapper;
 using DocumentFormat.OpenXml.EMMA;
 using DocumentFormat.OpenXml.InkML;
@@ -73,11 +74,11 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 parameters.Add("@InvoiceTypeId", request.InvoiceTypeId);
                 parameters.Add("@InvoiceFor", request.InvoiceFor);
                 // all classes x all periods runs for minutes; the default 30 sec timeout aborted it half way
-                // rows-affected is -1 when the SPs run with SET NOCOUNT ON, so it can't tell success;
-                // the SP raises nothing on success, so finishing without an exception = generated
+                // number of invoices really made: students can be skipped (other period type, already generated)
+                parameters.Add("@GeneratedCount", dbType: DbType.Int32, direction: ParameterDirection.Output);
                 await con.ExecuteAsync("Usp_GenerateStudentChallanForAllClassWithTemplate", parameters,
                     commandType: CommandType.StoredProcedure, commandTimeout: 900);
-                return 1;
+                return parameters.Get<int?>("@GeneratedCount") ?? 0;
             }
             catch (Exception ex)
             {
@@ -353,7 +354,7 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 param.Add("@FeeHeadId", request.FeeHeadId);
 
                 return await con.QueryAsync<InvoiceFeeheadMonthNoResponse>(
-                    "Usp_EditInvoiceFeeheadMonthNoUpdate",
+                    "V3M_FIN_UspGetInvoicedFeeHeadMonths",
                     param,
                     commandType: CommandType.StoredProcedure);
             }
@@ -497,6 +498,40 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 throw;
             }
         }
+
+        // same columns, rows and total as the Fee Head Ledger page
+        public async Task<byte[]> ExportFeeHeadLedger(FeeHeadLedgerRequest request)
+        {
+            var rows = await GetFeeHeadLedger(request);
+            if (!string.IsNullOrEmpty(request.SearchText))
+                rows = rows.Where(x => x.Matches(request.SearchText));
+
+            var sheet = new FeeReportSheet
+            {
+                Name = "Fee Head Ledger",
+                Columns = new[] { "TransId", "Fee Head", "Trans Date", "Month For", "Amount", "Narration", "Trans Type", "StudentNo", "Name", "Class", "EnteredVia" }
+                    .Select(x => x == "Amount" ? new FeeReportColumn(x, FeeReportCellKind.Money, total: true) : new FeeReportColumn(x)).ToList(),
+                Rows = rows.Select(x => new FeeReportRow
+                {
+                    Cells = new object?[] { (decimal)x.TransId, x.FeeHeadName, x.TransDate.ToString("dd-MM-yyyy"), x.MonthNoFor, x.Amount, x.Narration, x.TransType, x.StudentNo, x.StudentName, x.ClassName, x.EnteredVia }
+                }).ToList()
+            };
+            sheet.Description = $"{sheet.Rows.Count} entries. Total = dues less received and advance.";
+
+            using var workbook = new XLWorkbook();
+            AddPositionSheet(workbook, sheet, $"Fee Head Ledger ({request.DateFrom:dd-MM-yyyy} to {request.DateTo:dd-MM-yyyy})");
+
+            // total row: a negative total is an advance, shown without minus as on the page
+            const int amountColumn = 4;
+            var total = sheet.ColumnTotal(amountColumn);
+            var totalRow = workbook.Worksheet(1).Row(sheet.Rows.Count + 4);
+            totalRow.Cell(1).Value = BalanceDisplay.Label(total, "Total Due", "Total Advance");
+            totalRow.Cell(amountColumn + 1).Value = BalanceDisplay.Amount(total);
+
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            return stream.ToArray();
+        }
         public async Task<int> CancelGeneratedStudentChallan(CancelGeneratedStudentChallanRequest request)
         {
             try
@@ -506,12 +541,15 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 param.Add("@InvoiceId", request.InvoiceId);
                 param.Add("@Createdby", request.CreatedBy);
                 param.Add("@Narration1", request.Narration1);
+                param.Add("@UserGroupCode", request.GroupCode);
+                param.Add("@UserBranchCode", request.BranchCode);
                 param.Add("@ReturnValue", dbType: DbType.Int32, direction: ParameterDirection.ReturnValue);
-                var result = await con.ExecuteAsync(
+                await con.ExecuteAsync(
                     "Usp_CancelGeneratedStudentChallan",
                     param,
                     commandType: CommandType.StoredProcedure);
-                return result;
+                // 0 = cancelled, negative = why it was not (rows affected can't tell it)
+                return param.Get<int>("@ReturnValue");
 
             }
             catch (Exception ex)
@@ -521,8 +559,188 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
             }
         }
 
+        public async Task ReopenStudentChallan(ReopenStudentChallanRequest request)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                await con.ExecuteAsync("V3M_FIN_UspReopenStudentChallan",
+                    new { request.GroupCode, request.BranchCode, request.InvoiceId, request.CreatedBy, request.Reason },
+                    commandType: CommandType.StoredProcedure);
+            }
+            catch (SqlException ex) when (StudentFeeService.IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex);
+            }
+        }
 
+        public async Task<FeePositionReportData> GetFeePositionReport(FeePositionReportRequest request)
+        {
+            using var con = new SqlConnection(_connectionString);
+            using var result = await con.QueryMultipleAsync("V3M_FIN_UspGetFeePositionReport", new
+            {
+                request.GroupCode,
+                request.BranchCode,
+                request.SessionId,
+                request.FromDate,
+                request.ToDate,
+                request.ClassCode,
+                request.StudentNo,
+                request.FeeHeadId
+            }, commandType: CommandType.StoredProcedure);
 
+            var report = new FeePositionReportData
+            {
+                Heads = (await result.ReadAsync<FeePositionHeadRow>()).ToList(),
+                Advances = (await result.ReadAsync<FeePositionAdvanceRow>()).ToList(),
+                Movements = (await result.ReadAsync<FeePositionMovementRow>()).ToList()
+            };
 
+            // ledger rows of the same period and filters ("Transactions" tab / sheet, student popup)
+            report.Transactions = (await con.QueryAsync<FeeTransactionRow>("V3M_FIN_UspGetFeeTransactionList", new
+            {
+                request.GroupCode,
+                request.BranchCode,
+                request.SessionId,
+                request.FromDate,
+                request.ToDate,
+                request.ClassCode,
+                request.StudentNo,
+                request.FeeHeadId
+            }, commandType: CommandType.StoredProcedure)).ToList();
+            return report;
+        }
+
+        public async Task<List<FeeTransactionRow>> GetFeeTransactions(FeeTransactionRequest request)
+        {
+            using var con = new SqlConnection(_connectionString);
+            return (await con.QueryAsync<FeeTransactionRow>("V3M_FIN_UspGetFeeTransactionList", new
+            {
+                request.GroupCode,
+                request.BranchCode,
+                request.SessionId,
+                request.StudentId,
+                request.FromDate,
+                request.ToDate,
+                request.FromTransId,
+                request.ToTransId
+            }, commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<FeeReconciliationData> GetFeeReconciliation(FeeReconciliationRequest request)
+        {
+            using var con = new SqlConnection(_connectionString);
+            using var result = await con.QueryMultipleAsync("V3M_FIN_UspGetFeeReconciliation",
+                new { request.GroupCode, request.BranchCode, request.SessionId }, commandType: CommandType.StoredProcedure);
+
+            return new FeeReconciliationData
+            {
+                Totals = await result.ReadSingleAsync<FeeReconciliationTotals>(),
+                Students = (await result.ReadAsync<FeeReconciliationStudentRow>()).ToList(),
+                Invoices = (await result.ReadAsync<FeeReconciliationInvoiceRow>()).ToList(),
+                Receipts = (await result.ReadAsync<FeeReconciliationReceiptRow>()).ToList()
+            };
+        }
+
+        public async Task<List<FeeAuditTrailRow>> GetFeeAuditTrail(FeeAuditTrailRequest request)
+        {
+            using var con = new SqlConnection(_connectionString);
+            return (await con.QueryAsync<FeeAuditTrailRow>("V3M_FIN_UspGetFeeAuditTrail", new
+            {
+                request.GroupCode,
+                request.BranchCode,
+                request.SessionId,
+                request.FromDate,
+                request.ToDate,
+                request.StudentNo,
+                request.EventType
+            }, commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        // one audit trail entry: which table it wrote to and what happened there
+        public async Task<List<FeeEventTableRow>> GetFeeEventDetail(FeeEventDetailRequest request)
+        {
+            using var con = new SqlConnection(_connectionString);
+            return (await con.QueryAsync<FeeEventTableRow>("V3M_FIN_UspGetFeeEventDetail", new
+            {
+                request.GroupCode,
+                request.BranchCode,
+                request.SessionId,
+                request.StudentId,
+                request.FromTransId,
+                request.ToTransId
+            }, commandType: CommandType.StoredProcedure)).ToList();
+        }
+
+        public async Task<byte[]> ExportFeePositionReport(FeePositionReportRequest request)
+        {
+            var report = await GetFeePositionReport(request);
+            var period = $"{request.FromDate:dd-MM-yyyy} to {request.ToDate:dd-MM-yyyy}";
+
+            // same sheets as the tabs on the screen
+            using var workbook = new XLWorkbook();
+            foreach (var sheet in FeePositionSheets.Build(report, request.FromDate!.Value, request.ToDate!.Value))
+                AddPositionSheet(workbook, sheet, $"{sheet.Name} ({period})");
+
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            return stream.ToArray();
+        }
+
+        // title, description, header, rows and a total row of the amount columns
+        private static void AddPositionSheet(XLWorkbook workbook, FeeReportSheet sheet, string title)
+        {
+            var columns = sheet.Columns.Count;
+            var ws = workbook.AddWorksheet(sheet.Name.Length > 31 ? sheet.Name[..31] : sheet.Name);
+            ws.Range(1, 1, 1, columns).Merge();
+            ws.Cell(1, 1).Value = title;
+            ws.Cell(1, 1).Style.Font.Bold = true;
+            ws.Cell(1, 1).Style.Font.FontSize = 14;
+            ws.Range(2, 1, 2, columns).Merge();
+            ws.Cell(2, 1).Value = sheet.Description;
+            ws.Cell(2, 1).Style.Font.Italic = true;
+
+            for (var c = 0; c < columns; c++)
+                ws.Cell(3, c + 1).Value = sheet.Columns[c].Header;
+            var head = ws.Range(3, 1, 3, columns);
+            head.Style.Font.Bold = true;
+            head.Style.Fill.BackgroundColor = XLColor.FromHtml("#DCE6F1");
+
+            var r = 4;
+            foreach (var row in sheet.Rows)
+            {
+                for (var c = 0; c < columns; c++)
+                {
+                    var cell = ws.Cell(r, c + 1);
+                    switch (c < row.Cells.Length ? row.Cells[c] : null)
+                    {
+                        case decimal d: cell.Value = d; break;
+                        case int i: cell.Value = i; break;
+                        case null: break;
+                        case var v: cell.Value = v.ToString(); break;
+                    }
+                }
+                r++;
+            }
+
+            ws.Cell(r, 1).Value = "Total";
+            for (var c = 0; c < columns; c++)
+            {
+                if (sheet.Columns[c].Total)
+                    ws.Cell(r, c + 1).Value = sheet.ColumnTotal(c);
+            }
+            ws.Range(r, 1, r, columns).Style.Font.Bold = true;
+
+            for (var c = 0; c < columns; c++)
+            {
+                if (sheet.Columns[c].IsAmount)
+                    ws.Range(4, c + 1, r, c + 1).Style.NumberFormat.Format = "\"₹\"#,##0.00;[Red]-\"₹\"#,##0.00";
+            }
+            var table = ws.Range(3, 1, r, columns);
+            table.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            table.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
+            ws.SheetView.FreezeRows(3);
+            ws.Columns().AdjustToContents();
+        }
     }
 }

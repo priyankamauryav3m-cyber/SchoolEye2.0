@@ -1,0 +1,52 @@
+@page "/receipts"
+
+<PageHeading Title="Receipts" Subtitle="Money received. Receipts are never deleted; every edit or cancellation is kept as a revision.">
+    <a class="btn btn-sm btn-primary" href="receipts/new"><i class="bi bi-cash-coin"></i> Collect fee</a>
+</PageHeading>
+
+<FilterBar OnApply="Load" OnReset="Reset" Busy="_loading">
+    <div class="col-xl-3 col-md-4"><label class="form-label">Search</label><input class="form-control form-control-sm" placeholder="Receipt, student, instrument" @bind="_search" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">Mode</label>
+        <select class="form-select form-select-sm" @bind="_mode"><option value="">All</option>@foreach (var m in FeeLookups.PaymentModes) { <option>@m</option> }</select></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">Status</label>
+        <select class="form-select form-select-sm" @bind="_status"><option value="">All</option><option>POSTED</option><option>CANCELLED</option><option>DISHONOURED</option></select></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">From</label><input type="date" class="form-control form-control-sm" @bind="_from" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">To</label><input type="date" class="form-control form-control-sm" @bind="_to" /></div>
+</FilterBar>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <div class="tbl-wrap">
+        <QuickGrid Items="_rows" Pagination="_page" Class="quickgrid">
+            <TemplateColumn Title="Receipt" SortBy="GridSort<ReceiptListItem>.ByDescending(r => r.ReceiptId)"><a href="receipts/@context.ReceiptId">@context.ReceiptNo</a></TemplateColumn>
+            <PropertyColumn Title="Date" Property="r => r.ReceiptDate" Format="dd-MMM-yyyy" Sortable="true" />
+            <TemplateColumn Title="Student"><a href="students/@context.StudentNo">@(context.StudentName ?? context.StudentNo)</a></TemplateColumn>
+            <TemplateColumn Title="Mode">@context.PaymentMode <span class="small text-secondary">@context.InstrumentRef</span></TemplateColumn>
+            <TemplateColumn Title="Status"><StatusBadge Status="@context.Status" /> @if (context.ClearanceStatus == "PENDING") { <span class="st st-warn">Uncleared</span> }</TemplateColumn>
+            <TemplateColumn Title="Amount" Align="Align.End" SortBy="GridSort<ReceiptListItem>.ByDescending(r => r.CurrentAmount)">
+                @Fmt.Money(context.CurrentAmount) @if (context.CurrentAmount != context.OriginalAmount) { <div class="small text-secondary">orig @Fmt.Money(context.OriginalAmount)</div> }
+            </TemplateColumn>
+            <PropertyColumn Title="Rev" Property="r => r.RevisionNo" />
+            <PropertyColumn Title="By" Property="r => r.CreatedBy" />
+        </QuickGrid>
+        </div>
+        @if (!_rows.Any()) { <EmptyState Text="No receipts match this filter." /> }
+        <Paginator State="_page" />
+        <div class="tbl-total"><span>Total of @_rows.Count() receipts <strong>@Fmt.Money(_rows.Sum(r => r.CurrentAmount))</strong></span></div>
+    </div></div>
+</LoadingBlock>
+
+@code {
+    private IQueryable<ReceiptListItem> _rows = Enumerable.Empty<ReceiptListItem>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 25 };
+    private string? _search, _mode, _status; private DateTime? _from, _to; private bool _loading = true; private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Reset() { _search = _mode = _status = null; _from = _to = null; await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<ReceiptListItem>>($"api/receipts?search={Fmt.Q(_search)}&mode={Fmt.Q(_mode)}&status={Fmt.Q(_status)}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&pageSize=1000");
+        _rows = (r.Data ?? new()).AsQueryable(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

@@ -1,0 +1,118 @@
+@page "/"
+
+<PageHeading Title="Fee dashboard" Subtitle="@($"Session {Auth.User?.SessionFor} · figures as of {Fmt.Date(_asOf)}")">
+    <input type="date" class="form-control form-control-sm" style="width:auto" value="@_asOf.ToString("yyyy-MM-dd")" @onchange="OnDate" />
+    <button class="btn btn-sm btn-outline-secondary" @onclick="Load"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+    <a class="btn btn-sm btn-primary" href="receipts/new"><i class="bi bi-cash-coin"></i> Collect fee</a>
+</PageHeading>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_d is not null)
+{
+    var k = _d.Kpi;
+    var rate = k.TotalDemand == 0 ? 0 : (k.TotalDemand - k.TotalOutstanding) / k.TotalDemand * 100;
+    <div class="row g-3 mb-3">
+        <div class="col-sm-6 col-xl-3"><KpiCard Label="Collected today" Icon="bi-cash-coin" Tone="green" Value="@Fmt.Money(k.CollectedToday)" Hint="@($"This month {Fmt.Money(k.CollectedThisMonth)}")" /></div>
+        <div class="col-sm-6 col-xl-3"><KpiCard Label="Total collected" Icon="bi-graph-up" Tone="green" Value="@Fmt.Money(k.TotalCollected)" Hint="@($"Refunds paid {Fmt.Money(k.RefundsPaid)}")" /></div>
+        <div class="col-sm-6 col-xl-3"><KpiCard Label="Outstanding dues" Icon="bi-hourglass-split" Tone="orange" Value="@Fmt.Money(k.TotalOutstanding)" Hint="@($"{k.StudentsWithDues} students · {k.OverdueChallans} overdue challans")" /></div>
+        <div class="col-sm-6 col-xl-3"><KpiCard Label="Advance held" Icon="bi-piggy-bank" Tone="purple" Value="@Fmt.Money(k.AdvanceHeld)" Hint="Student money not yet applied" /></div>
+        <div class="col-sm-6 col-xl-3"><KpiCard Label="Demand raised" Icon="bi-receipt" Tone="blue" Value="@Fmt.Money(k.TotalDemand)" Hint="@($"{rate:0.#}% of demand settled")" /></div>
+        <div class="col-sm-6 col-xl-3">
+            <a href="approvals" class="text-decoration-none text-reset"><KpiCard Label="Pending approvals" Icon="bi-check2-square" Tone="orange" Value="@k.PendingApprovals.ToString()" Hint="@($"{k.PendingRefunds} refunds awaiting action")" ValueClass="@(k.PendingApprovals > 0 ? "text-warning" : null)" /></a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a href="settlement" class="text-decoration-none text-reset"><KpiCard Label="Unsettled / uncleared" Icon="bi-arrow-left-right" Tone="gray" Value="@Fmt.Money(k.UnsettledGateway + k.UnclearedCheques)" Hint="@($"Gateway {Fmt.Money(k.UnsettledGateway)} · cheques {Fmt.Money(k.UnclearedCheques)}")" /></a>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <a href="reconciliation" class="text-decoration-none text-reset">
+                <KpiCard Label="Ledger reconciliation" Tone="@(k.ReconMismatches == 0 ? "green" : "red")" Icon="@(k.ReconMismatches == 0 ? "bi-shield-check" : "bi-exclamation-octagon")"
+                         Value="@(k.ReconMismatches == 0 ? "All ledgers agree" : $"{k.ReconMismatches} mismatch(es)")"
+                         ValueClass="@(k.ReconMismatches == 0 ? "text-success" : "text-danger")" Hint="Fee-head · student · advance · GL" />
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-xl-7">
+            <div class="card h-100"><div class="card-header"><i class="bi bi-bar-chart-line"></i>Demand vs collected by fee month</div>
+                <div class="card-body">
+                    <BarChart Labels="@_d.ByMonth.Select(m => Fmt.Month(m.MonthNoFor)).ToList()" Series1="@_d.ByMonth.Select(m => m.Demand).ToList()"
+                              Series2="@_d.ByMonth.Select(m => m.Collected).ToList()" Name1="Demand" Name2="Collected" AriaLabel="Demand and collection by fee month" />
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-5">
+            <div class="card h-100"><div class="card-header"><i class="bi bi-calendar-week"></i>Daily collection, last 14 days</div>
+                <div class="card-body">
+                    <BarChart Labels="@_d.Daily.Select(x => x.Day.ToString("dd MMM")).ToList()" Series1="@_d.Daily.Select(x => x.Amount).ToList()" Name1="Collected" AriaLabel="Daily collection" W="460" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-xl-4">
+            <div class="card h-100"><div class="card-header"><i class="bi bi-credit-card"></i>Collection by payment mode</div>
+                <div class="card-body"><HBarList Items="@_d.ByMode.Select(m => new HBarList.Item(Fmt.Pretty(m.PaymentMode), m.Amount, $"{m.Receipts} rcpt")).ToList()" /></div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card h-100"><div class="card-header"><i class="bi bi-tags"></i>Collection applied by fee head</div>
+                <div class="card-body"><HBarList Items="@_d.ByHead.Select(h => new HBarList.Item(h.HeadName ?? $"Head {h.HeadId}", h.Amount)).ToList()" /></div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card h-100"><div class="card-header d-flex align-items-center"><i class="bi bi-exclamation-circle"></i>Highest dues <a class="ms-auto small" href="students">All students</a></div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th>Student</th><th>Class</th><th class="num">Due</th></tr></thead>
+                        <tbody>
+                            @foreach (var t in _d.TopDues)
+                            {
+                                <tr><td><a href="students/@t.StudentNo">@(t.StudentName ?? t.StudentNo)</a></td><td>@t.ClassCode</td><td class="num">@Fmt.Money(t.Outstanding)</td></tr>
+                            }
+                            @if (_d.TopDues.Count == 0) { <tr><td colspan="3" class="text-secondary text-center py-3">No dues.</td></tr> }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card"><div class="card-header d-flex align-items-center"><i class="bi bi-clock-history"></i>Recent financial events <a class="ms-auto small" href="events">Full audit trail</a></div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0">
+                <thead><tr><th>#</th><th>Event</th><th>Document</th><th>Student</th><th>Date</th><th>Maker</th><th>Checker</th></tr></thead>
+                <tbody>
+                    @foreach (var e in _d.RecentEvents)
+                    {
+                        <tr>
+                            <td><a href="events/@e.FinancialEventId">@e.FinancialEventId</a></td><td>@Fmt.Pretty(e.EventType)</td><td>@Fmt.Pretty(e.SourceDocumentType)</td>
+                            <td>@e.StudentNo</td><td>@Fmt.Date(e.TransDate)</td><td>@e.MakerId</td><td>@e.CheckerId</td>
+                        </tr>
+                    }
+                    @if (_d.RecentEvents.Count == 0) { <tr><td colspan="7" class="text-secondary text-center py-3">No events yet.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+</LoadingBlock>
+
+@code {
+    private DashboardDto? _d;
+    private bool _loading = true;
+    private string? _error;
+    private DateTime _asOf = DateTime.Today;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+
+    private async Task OnDate(ChangeEventArgs e) { if (DateTime.TryParse(e.Value?.ToString(), out var d)) { _asOf = d; await Load(); } }
+
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<DashboardDto>($"api/dashboard?asOf={_asOf:yyyy-MM-dd}");
+        _d = r.Data; _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

@@ -1,0 +1,500 @@
+@page "/StudentAdvance"
+@using DomainModel.Admin
+@using DomainModel.FinanceMNGT
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using DomainModel.SchoolMaster
+@using MyApp.Common
+@using ServerWebUI.Components.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+@inject ICommonMethod _commonmethod
+@rendermode InteractiveServer
+
+@* Advance of one student: transfer to another student, refund to the parent, reversal of dues adjusted from advance.
+   With approval switched on (DefaultSettings FeeApprovalFor) the API answers "sent for approval" and nothing is saved yet. *@
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            <PageHeading Tittle="Student Advance">
+                <div class="form-box">
+                    <select class="form-input" aria-label="Session" value="@sessionId" @onchange="OnSessionChanged">
+                        <option value="0">-- Select Session --</option>
+                        @foreach (var s in sessionlist.Where(x => x.IsValid == true))
+                        {
+                            <option value="@s.SessionId">@s.SessionName</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-box">
+                    <input class="form-input" placeholder="Student No..." maxlength="50" @bind="studentNo" @bind:event="oninput" @onkeydown="OnSearchKey" />
+                </div>
+                <div class="form-box">
+                    <button type="button" class="ui fade op-1 animated button form-btn" @onclick="Search" disabled="@IsLoading">
+                        <div class="visible content">Search</div>
+                        <div class="hidden content"><i class="bi bi-search"></i></div>
+                    </button>
+                </div>
+            </PageHeading>
+        </div>
+
+        @if (account != null)
+        {
+            <div class="col-12 p-1">
+                <div class="card">
+                    <div class="card-body d-flex align-items-center justify-content-between flex-wrap gap-3">
+                        <div>
+                            <h6 class="mb-1">@account.StudentName (@account.ControlNo)</h6>
+                            <small class="text-muted">Class: @account.ClassSection &middot; Father: @account.FatherName</small>
+                        </div>
+                        <div class="text-end">
+                            <small class="text-muted">Advance</small>
+                            <h5 class="mb-0">@Money(Available)</h5>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="table-btn" @onclick="() => OpenForm(AdvanceTransType.Transfer)" disabled="@(Available <= 0)"><i class="bi bi-arrow-left-right"></i> Transfer</button>
+                            <button type="button" class="table-btn" @onclick="() => OpenForm(AdvanceTransType.Refund)" disabled="@(Available <= 0)"><i class="bi bi-arrow-return-left"></i> Refund</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (account.OpenRequests.Count > 0)
+            {
+                <div class="col-12 p-1">
+                    <div class="card">
+                        <div class="card-body">
+                            <h6>Approval requests</h6>
+                            <div class="quick-main">
+                                <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:300px;">
+                                    <QuickGrid Items="@account.OpenRequests.AsQueryable()" Class="table">
+                                        <TemplateColumn Title="Date">@context.CreatedDate.ToString("dd-MM-yyyy HH:mm")</TemplateColumn>
+                                        <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.Summary) ? " " : x.Summary)" Title="Request" />
+                                        <TemplateColumn Title="Amount" Class="text-right" Align="Align.Right">@Money(context.Amount ?? 0)</TemplateColumn>
+                                        <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.MakerName) ? " " : x.MakerName)" Title="Requested By" />
+                                        <TemplateColumn Title="Status">@(context.CanPay ? $"Approved by {context.CheckerName}" : context.Status == "PENDING" ? "Waiting for approval" : "Saving")</TemplateColumn>
+                                        <TemplateColumn Title="Action" Align="Align.Center">
+                                            <ChildContent>
+                                                @if (context.CanPay)
+                                                {
+                                                    <button type="button" class="btn-icon edit-btn custom-tooltip" data-tooltip="Pay" @onclick="() => OpenPay(context)"><i class="bi bi-cash-coin"></i></button>
+                                                }
+                                                else
+                                                {
+                                                    <span>-</span>
+                                                }
+                                            </ChildContent>
+                                        </TemplateColumn>
+                                    </QuickGrid>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <div class="col-12 p-1">
+                <div class="card">
+                    <div class="card-body">
+                        <h6>Dues adjusted from advance</h6>
+                        <div class="quick-main">
+                            <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:420px;">
+                                <QuickGrid Items="@account.Adjustments.AsQueryable()" Class="table">
+                                    <TemplateColumn Title="Date"><span>@context.TransDate?.ToString("dd-MM-yyyy")</span></TemplateColumn>
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.InvoiceNo) ? " " : x.InvoiceNo)" Title="Invoice" />
+                                    <TemplateColumn Title="Fee Head">@context.FeeHeadName @(context.MonthNo is >= 1 and <= 12 ? $"({MonthName(context.MonthNo.Value)})" : "")</TemplateColumn>
+                                    <TemplateColumn Title="Amount" Class="text-right" Align="Align.Right">@Money(context.Amount)</TemplateColumn>
+                                    <TemplateColumn Title="Action" Align="Align.Center">
+                                        <ChildContent>
+                                            @if (context.CanReverse)
+                                            {
+                                                <button type="button" class="btn-icon inactive-btn custom-tooltip" data-tooltip="Reverse" @onclick="() => OpenReversal(context)"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                            }
+                                            else
+                                            {
+                                                <small class="text-muted">@(context.ReversalNo != null ? $"Reversed {context.ReversalNo}" : "Invoice cancelled")</small>
+                                            }
+                                        </ChildContent>
+                                    </TemplateColumn>
+                                </QuickGrid>
+                                @if (account.Adjustments.Count == 0)
+                                {
+                                    <div class="text-center text-muted p-2">No adjustments.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 p-1">
+                <div class="card">
+                    <div class="card-body">
+                        <h6>Transfer / refund / reversal vouchers</h6>
+                        <div class="quick-main">
+                            <div class="grid-box scrollbar-thin" style="height:auto; min-height:100px; max-height:420px;">
+                                <QuickGrid Items="@account.Vouchers.AsQueryable()" Class="table">
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.VoucherNo) ? " " : x.VoucherNo)" Title="Voucher" />
+                                    <TemplateColumn Title="Date">@context.CreatedDate.ToString("dd-MM-yyyy")</TemplateColumn>
+                                    <TemplateColumn Title="Details">@VoucherText(context)<br /><small class="text-muted">@context.Reason</small></TemplateColumn>
+                                    <TemplateColumn Title="Amount" Class="text-right" Align="Align.Right">@Money(context.Amount)</TemplateColumn>
+                                    <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.CreatedBy) ? " " : x.CreatedBy)" Title="By" />
+                                </QuickGrid>
+                                @if (account.Vouchers.Count == 0)
+                                {
+                                    <div class="text-center text-muted p-2">No vouchers.</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@if (form != null && account != null)
+{
+    <div class="custom-modal row m-0">
+        <div class="col-12 col-sm-9 col-md-6 col-lg-5">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">@FormTitle</h5>
+                    <button data-access="Close" type="button" @onclick="CloseForm" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row gap-10-0">
+                        <div class="col-12 text-muted">@account.StudentName (@account.ControlNo) &middot; Advance @Money(Available)</div>
+
+                        @if (payRequest != null)
+                        {
+                            <div class="col-12">@payRequest.Summary</div>
+                        }
+                        else if (form.TransType == AdvanceTransType.Reversal)
+                        {
+                            <div class="col-12">@reversalText<br /><small class="text-muted">The due opens again and the amount comes back to the advance.</small></div>
+                        }
+                        else
+                        {
+                            <div class="col-12">
+                                <div class="form-box">
+                                    <label class="form-label">Amount <span class="text-danger">*</span></label>
+                                    <input type="number" step="0.01" min="0" class="form-input" @bind="form.Amount" />
+                                </div>
+                            </div>
+                        }
+
+                        @if (payRequest == null && form.TransType == AdvanceTransType.Transfer)
+                        {
+                            <div class="col-12">
+                                <div class="form-box">
+                                    <label class="form-label">Transfer to (Student No) <span class="text-danger">*</span></label>
+                                    <div class="d-flex gap-2">
+                                        <input class="form-input" maxlength="50" value="@toStudentNo" @oninput="OnToStudentChanged" />
+                                        <button type="button" class="table-btn" @onclick="FindToStudent" disabled="@IsLoading">Find</button>
+                                    </div>
+                                </div>
+                                @if (toStudent != null)
+                                {
+                                    <div class="text-success small"><i class="bi bi-check-circle-fill"></i> @toStudent.StudentName (@toStudent.ControlNo), @toStudent.ClassSection</div>
+                                }
+                            </div>
+                        }
+                        @if (payRequest == null && form.TransType == AdvanceTransType.Refund)
+                        {
+                            <div class="col-12">
+                                <div class="form-box">
+                                    <label class="form-label">Payment mode <span class="text-danger">*</span></label>
+                                    <select class="form-input" @bind="form.PaymentMode">
+                                        <option value="">-- Select --</option>
+                                        @foreach (var m in paymentModes.Where(x => !string.IsNullOrWhiteSpace(x.ModeName)))
+                                        {
+                                            <option value="@m.ModeName">@m.ModeName</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <div class="form-box">
+                                    <label class="form-label">Paid to</label>
+                                    <input class="form-input" maxlength="100" @bind="form.PayeeName" />
+                                </div>
+                            </div>
+                        }
+                        @if (payRequest != null || form.TransType == AdvanceTransType.Refund)
+                        {
+                            <div class="col-12">
+                                <div class="form-box">
+                                    <label class="form-label">Payment reference (UTR / cheque no.)</label>
+                                    <input class="form-input" maxlength="100" @bind="form.PaymentRef" />
+                                    <small class="text-muted">Needed for every mode except cash, when the money is paid.</small>
+                                </div>
+                            </div>
+                        }
+                        @if (payRequest == null)
+                        {
+                            <div class="col-12">
+                                <div class="form-box">
+                                    <label class="form-label">Reason <span class="text-danger">*</span></label>
+                                    <textarea class="form-input" rows="3" maxlength="200" @bind="form.Reason"></textarea>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <div class="form-group btn-gr">
+                        <button type="button" class="ui fade op-1 animated button form-btn" @onclick="Submit" disabled="@IsLoading">
+                            <div class="visible content">@(payRequest != null ? "Pay" : "Submit")</div>
+                            <div class="hidden content"><i class="bi bi-check-lg"></i></div>
+                        </button>
+                        <button type="button" class="ui fade op-1 animated button btn-cancle" @onclick="CloseForm">
+                            <div class="visible content">Close</div>
+                            <div class="hidden content"><i class="bi bi-x-lg"></i></div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+@code {
+    private List<SessionModel> sessionlist = new();
+    private List<PaymentModel> paymentModes = new();
+    private long sessionId;
+    private string? studentNo;
+    private StudentAdvanceAccount? account;
+    private bool IsLoading;
+
+    // popup: one form for transfer / refund / reversal; payRequest != null = paying an approved refund
+    private AdvanceTransactionRequest? form;
+    private AdvanceOpenRequest? payRequest;
+    private string? reversalText;
+    private string? toStudentNo;
+    private StudentAdvanceAccount? toStudent;
+
+    private decimal Available => Math.Max(account?.Advance ?? 0, 0);
+
+    private string FormTitle => payRequest != null ? "Pay Advance Refund" : form?.TransType switch
+    {
+        AdvanceTransType.Transfer => "Transfer Advance",
+        AdvanceTransType.Refund => "Refund Advance",
+        _ => "Reverse Advance Adjustment"
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            sessionId = await _commonmethod.SetCurrentSessionData();
+            sessionlist = await httpService.Get<List<SessionModel>>("Session/GetSession") ?? new();
+            paymentModes = await httpService.Get<List<PaymentModel>>("PaymentMode/GetBankPaymentMode") ?? new();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading masters: {ex.Message}");
+        }
+        StateHasChanged();
+    }
+
+    private void OnSessionChanged(ChangeEventArgs e)
+    {
+        sessionId = long.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        account = null;
+    }
+
+    private async Task OnSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter")
+            await Search();
+    }
+
+    private async Task Search()
+    {
+        if (IsLoading)
+            return;
+        account = await LoadAccount(studentNo);
+        StateHasChanged();
+    }
+
+    private async Task<StudentAdvanceAccount?> LoadAccount(string? no)
+    {
+        if (sessionId <= 0 || string.IsNullOrWhiteSpace(no))
+        {
+            await Alert.ShowWarning("Please select a session and enter the student no.");
+            return null;
+        }
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<StudentAdvanceAccount>>("StudentFee/GetStudentAdvanceAccount",
+                new StudentAdvanceAccountRequest { SessionId = sessionId, StudentNo = no.Trim() });
+            if (response?.Data == null)
+                await Alert.ShowWarning(response?.Message ?? "Student was not found.");
+            return response?.Data;
+        }
+        catch (Exception ex)
+        {
+            await Alert.ShowWarning(string.IsNullOrWhiteSpace(ex.Message) ? "Unable to load the student." : ex.Message);
+            return null;
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OpenForm(string type)
+    {
+        if (account == null)
+            return;
+        payRequest = null;
+        toStudent = null;
+        toStudentNo = null;
+        // a new key for every opened form: a double click or retry of the same form cannot save twice
+        form = new AdvanceTransactionRequest
+        {
+            TransType = type,
+            SessionId = sessionId,
+            StudentId = account.StudentId,
+            PaymentMode = "",
+            RequestKey = Guid.NewGuid().ToString("N")
+        };
+    }
+
+    private void OpenReversal(AdvanceAdjustmentLine line)
+    {
+        OpenForm(AdvanceTransType.Reversal);
+        if (form == null)
+            return;
+        form.SourceLedgerId = line.TransId;
+        reversalText = $"Invoice {line.InvoiceNo}, {line.FeeHeadName}: {Money(line.Amount)}";
+    }
+
+    private void OpenPay(AdvanceOpenRequest request)
+    {
+        OpenForm(AdvanceTransType.Refund);
+        payRequest = request;
+    }
+
+    private void CloseForm()
+    {
+        form = null;
+        payRequest = null;
+    }
+
+    private void OnToStudentChanged(ChangeEventArgs e)
+    {
+        toStudentNo = e.Value?.ToString();
+        toStudent = null; // must be found again
+    }
+
+    private async Task FindToStudent() => toStudent = await LoadAccount(toStudentNo);
+
+    private async Task Submit()
+    {
+        if (form == null || account == null || IsLoading)
+            return;
+
+        if (payRequest == null)
+        {
+            var isReversal = form.TransType == AdvanceTransType.Reversal;
+            if (!isReversal && (form.Amount <= 0 || form.Amount > Available))
+            {
+                await Alert.ShowWarning($"Please enter an amount up to {Money(Available)}.");
+                return;
+            }
+            if (form.TransType == AdvanceTransType.Transfer)
+            {
+                if (toStudent == null || toStudent.StudentId == account.StudentId)
+                {
+                    await Alert.ShowWarning("Please find another student for the transfer.");
+                    return;
+                }
+                form.ToStudentId = toStudent.StudentId;
+            }
+            if (form.TransType == AdvanceTransType.Refund && string.IsNullOrWhiteSpace(form.PaymentMode))
+            {
+                await Alert.ShowWarning("Please select the payment mode.");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(form.Reason))
+            {
+                await Alert.ShowWarning("Please enter the reason.");
+                return;
+            }
+        }
+
+        IsLoading = true;
+        StateHasChanged();
+        ApiResponse<object>? response = null;
+        string? error = null;
+        try
+        {
+            response = payRequest != null
+                ? await httpService.Post<ApiResponse<object>>("StudentFee/PayAdvanceRefund", new PayAdvanceRefundRequest { RequestId = payRequest.RequestId, PaymentRef = form.PaymentRef })
+                : await httpService.Post<ApiResponse<object>>("StudentFee/SaveAdvanceTransaction", form);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        IsLoading = false;
+
+        if (response != null && (response.Success || response.Code == FeeApproval.SentCode))
+        {
+            CloseForm();
+            StateHasChanged();
+            if (response.Success)
+                await Alert.ShowSuccess(response.Message);
+            else
+                await Alert.ShowWarning(response.Message ?? "Sent for approval.");
+            account = await LoadAccount(account.ControlNo) ?? account;
+        }
+        else
+        {
+            StateHasChanged();
+            await Alert.ShowWarning(response?.Message ?? error ?? "Unable to save.");
+        }
+        StateHasChanged();
+    }
+
+    private static string VoucherText(AdvanceVoucher v) => v.TransType switch
+    {
+        AdvanceTransType.Transfer => $"{(v.IsIncoming ? "Received from" : "Transferred to")} {v.OtherStudent} ({v.OtherControlNo})",
+        AdvanceTransType.Refund => $"Refund by {v.PaymentMode}{(string.IsNullOrWhiteSpace(v.PaymentRef) ? "" : $", ref {v.PaymentRef}")}{(string.IsNullOrWhiteSpace(v.PayeeName) ? "" : $", to {v.PayeeName}")}",
+        _ => "Advance adjustment reversed"
+    };
+
+    private static string MonthName(int month) => System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedMonthName(month);
+
+    // Indian grouping (1,23,456.00)
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 },
+        NumberGroupSeparator = ",",
+        NumberDecimalSeparator = "."
+    };
+
+    private static string Money(decimal value) => value.ToString("N2", RupeeFormat);
+}

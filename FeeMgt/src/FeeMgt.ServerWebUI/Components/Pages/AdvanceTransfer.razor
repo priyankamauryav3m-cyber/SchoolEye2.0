@@ -1,0 +1,43 @@
+@page "/advance/transfer"
+
+<PageHeading Title="Transfer advance" Subtitle="Moves advance between two students of the same branch and session (for example siblings). Needs approval." />
+
+<div class="card mb-3"><div class="card-header"><i class="bi bi-arrow-left-right"></i>Transfer details</div><div class="card-body row g-3">
+    <div class="col-md-6"><StudentPicker @bind-StudentNo="_m.FromStudentNo" Label="From student" OnSelected="FromChosen" />
+        <div class="small text-secondary mt-1">Available: @Fmt.Money(_available)</div></div>
+    <div class="col-md-6"><StudentPicker @bind-StudentNo="_m.ToStudentNo" Label="To student" /></div>
+    <div class="col-md-3"><div class="form-floating"><input id="a" type="number" min="0" step="0.01" class="form-control text-end" @bind="_m.Amount" /><label for="a">Amount</label></div></div>
+    <div class="col-md-3"><div class="form-floating"><select id="r" class="form-select" @bind="_m.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="r">Reason</label></div></div>
+    <div class="col-md-6"><div class="form-floating"><input id="rm" class="form-control" placeholder="r" @bind="_m.Remarks" /><label for="rm">Remarks</label></div></div>
+</div></div>
+<ActionButtonGroup Class="form-actions">
+    <a class="btn btn-outline-secondary" href="advance">Cancel</a>
+    <SaveUpdateButton Text="Send for approval" Icon="bi-send" ButtonType="button" IsBusy="_busy" OnClick="Submit" />
+</ActionButtonGroup>
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+    private readonly TransferAdvanceRequest _m = new();
+    private decimal _available; private bool _busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !string.IsNullOrEmpty(From)) { _m.FromStudentNo = From; await LoadAvailable(From); StateHasChanged(); }
+    }
+    private Task FromChosen(StudentDto s) => LoadAvailable(s.StudentNo);
+    private async Task LoadAvailable(string no)
+    {
+        var r = await Api.GetAsync<List<AdvanceLotDto>>($"api/advance/lots?studentNo={Fmt.Q(no)}&onlyOpen=true");
+        _available = r.Data?.Sum(l => l.RemainingAmount) ?? 0; _m.Amount = _available;
+    }
+    private async Task Submit()
+    {
+        if (string.IsNullOrEmpty(_m.FromStudentNo) || string.IsNullOrEmpty(_m.ToStudentNo) || _m.Amount <= 0 || string.IsNullOrEmpty(_m.ReasonCode))
+        { await Ui.Error("Choose both students, an amount and a reason."); return; }
+        if (_m.Amount > _available) { await Ui.Error($"Only {Fmt.Money(_available)} is available."); return; }
+        _busy = true;
+        var r = await Api.PostAsync("api/advance/transfer", _m);
+        _busy = false;
+        if (await Ui.Result(r)) Nav.NavigateTo("advance");
+    }
+}

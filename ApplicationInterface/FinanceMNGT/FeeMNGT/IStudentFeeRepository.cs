@@ -23,5 +23,14 @@ namespace ApplicationInterface.FinanceMNGT.FeeMNGT
         public Task<AdjustAdvanceAmountResponse> AdjustAdvanceAmount(AdjustAdvanceAmountRequest request);
         public Task<AdjustAdvanceAmountResponse> AdjustWaiveOffAmount(AdjustAdvanceAmountRequest request);
 
+        // advance transfer / refund / reversal of an adjustment, returns the voucher no.
+        // InvalidOperationException = why it was not saved (for the user)
+        Task<string> PostAdvanceTransaction(AdvanceTransactionRequest request);
+        // reversal: sets Amount and InvoiceId from the ledger row (SourceLedgerId); false = not an adjustment of this student
+        Task<bool> FillAdvanceAdjustment(AdvanceTransactionRequest request);
+        Task<StudentAdvanceAccount?> GetStudentAdvanceAccount(StudentAdvanceAccountRequest request);
+        public Task<IEnumerable<StudentFeeHeadRemovePaidAmountResponse>> GetStudentFeeHeadRemovePaidAmount(StudentFeeHeadRemovePaidAmountRequest request);
+
+
     }
 }

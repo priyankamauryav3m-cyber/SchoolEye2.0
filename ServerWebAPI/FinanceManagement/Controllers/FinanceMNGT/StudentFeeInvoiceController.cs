@@ -2,16 +2,17 @@
 using ApplicationInterface.FinanceMNGT.FeeMNGT;
 using ApplicationInterface.GenerateFile;
 using DomainModel.FinanceMNGT;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using MyApp.Common;
+using ServerWebAPI.Authorization;
 
 namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
 {
     [ApiExplorerSettings(GroupName = "FinanceManagement")]
-    [Authorize]
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [ServerWebAPI.Authorization.TokenUser] // group / branch / user name from the login token
     [Route("api/[controller]")]
     [ApiController]
     [ServerWebAPI.Authorization.ReportHeader] // PDF / Excel header from V3M_MstReportHeader
@@ -19,9 +20,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
     {
         private readonly IStudentInvoiceRepository _service;
         private readonly IPrintStudentRec _generateFile;
+        private readonly IFeeApprovalService _approval;
 
-        public StudentFeeInvoiceController(IStudentInvoiceRepository service, IPrintStudentRec printStudentRec)
+        public StudentFeeInvoiceController(IStudentInvoiceRepository service, IPrintStudentRec printStudentRec, IFeeApprovalService approval)
         {
+            _approval = approval;
             _service = service;
             _generateFile = printStudentRec;
         }
@@ -73,7 +76,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     return Ok(new ApiResponse<string>
                     {
                         Success = true,
-                        Message = "Challan Generated Successfully",
+                        Message = result == 1 ? "1 invoice generated successfully." : $"{result} invoices generated successfully.",
                         Code = 1
                     });
                 }
@@ -82,7 +85,7 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                     return Ok(new ApiResponse<string>
                     {
                         Success = false,
-                        Message = "Challan Generation Failed"
+                        Message = "No invoice was generated. It may already be generated, or the period type does not match the student's period type (Monthly / Quarterly)."
                     });
                 }
             }
@@ -242,6 +245,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                         Success = false,
                         Message = "Data not found."
                     });
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanEdit, FeeApproval.DueDate, request.InvoiceId,
+                    $"Change due date to {request.DueDate:dd-MM-yyyy}", null, request);
+                if (approval != null)
+                    return Ok(approval);
+
                 var result = await _service.StudentUpdateChallanDueDate(request);
                 if (result == 1)
                 {
@@ -366,6 +374,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
             try
             {
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanEdit, FeeApproval.AddHead, request.InvoiceId,
+                    $"Add fee head {{HEAD}}, amount {request.HeadAmount:N2}, month(s) {string.Join(", ", request.MonthNo)}", request.Narration1, request, request.HeadId.ToString());
+                if (approval != null)
+                    return Ok(approval);
+
                 var result = await _service.AddFeeHeadToStudentChallanData(request);
                 if (result == -3)
                 {
@@ -425,6 +438,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
             try
             {
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanEdit, FeeApproval.RemoveHead, request.InvoiceId,
+                    $"Remove fee head {{HEAD}}, month {request.SelectMonthNo}{(request.AllowPaidHead ? " (paid: the paid amount is kept as advance)" : "")}", request.Narration1, request, request.HeadId.ToString());
+                if (approval != null)
+                    return Ok(approval);
+
                 var result = await _service.RemoveFeeHeadToStudentChallanData(request);
                 if (result == 1)
                 {
@@ -517,6 +535,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
         {
             try
             {
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanEdit, FeeApproval.ApplyConcession, request.InvoiceId,
+                    "Apply concession {CONCESSION}", request.Narration, request, request.ConcessionId);
+                if (approval != null)
+                    return approval;
+
                 var result = await _service.ApplyStudentConcessionOnChallanData(request);
 
                 var isSuccess = result.ResultValue == 10;
@@ -548,6 +571,11 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
 
             try
             {
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanEdit, FeeApproval.RemoveConcession, request.InvoiceId,
+                    "Remove concession from the invoice", request.Narration, request);
+                if (approval != null)
+                    return Ok(approval);
+
                 int result = await _service.RemoveStudentConcessionFromInvoice(request);
 
                 return result switch
@@ -793,9 +821,15 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
 
             try
             {
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanCancel, FeeApproval.Cancel, request.InvoiceId,
+                    "Cancel invoice (received amount, if any, goes to student advance)", request.Narration1, request);
+                if (approval != null)
+                    return Ok(approval);
+
                 int result = await _service.CancelGeneratedStudentChallan(request);
 
-                if (result  >0)
+                // Usp_CancelGeneratedStudentChallan return value: 0 = cancelled
+                if (result == 0)
                 {
                     return Ok(new ApiResponse<int>
                     {
@@ -808,7 +842,14 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
                 return BadRequest(new ApiResponse<int>
                 {
                     Success = false,
-                    Message = "Challan could not be cancelled.",
+                    Message = result switch
+                    {
+                        -2 => "This challan is for a bounced cheque and cannot be cancelled.",
+                        -3 => "Challan was not found.",
+                        -4 => "Challan is already cancelled.",
+                        -5 => "Another fee entry is being saved for this student. Please try again.",
+                        _ => "Challan could not be cancelled."
+                    },
                     Code = 0,
                     Data = result
                 });
@@ -830,5 +871,179 @@ namespace ServerWebAPI.FinanceManagement.Controllers.FinanceMNGT
             }
         }
 
+        [global::ServerWebAPI.Authorization.ActivityLog("INVOICE_REOPENED", "Invoice Reopened", ActivityLogEntity.Invoice)]
+        [HttpPost("ReopenStudentChallan")]
+        public async Task<IActionResult> ReopenStudentChallan([FromBody] ReopenStudentChallanRequest request)
+        {
+            request.Reason = request.Reason?.Trim();
+            if (request.InvoiceId <= 0)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Please select an invoice.", Code = 0 });
+            if (string.IsNullOrEmpty(request.Reason))
+                return BadRequest(new ApiResponse<object> { Success = false, Message = "Reason is required.", Code = 0 });
+            try
+            {
+                var approval = await _approval.CheckAsync(HttpContext, FeeApproval.ChallanReopen, FeeApproval.Reopen, request.InvoiceId,
+                    "Reopen cancelled invoice as due (amount received on it stays in student advance)", request.Reason, request);
+                if (approval != null)
+                    return Ok(approval);
+
+                await _service.ReopenStudentChallan(request);
+                return Ok(new ApiResponse<object> { Success = true, Message = "Invoice reopened successfully.", Code = 1 });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Ok(new ApiResponse<object> { Success = false, Message = ex.Message, Code = 0 });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while reopening the invoice.", Code = -1 });
+            }
+        }
+
+        [HttpPost("GetFeePositionReport")]
+        public async Task<IActionResult> GetFeePositionReport([FromBody] FeePositionReportRequest request)
+        {
+            var error = ValidatePositionReport(request);
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var data = await _service.GetFeePositionReport(request);
+                return Ok(new ApiResponse<FeePositionReportData> { Success = true, Message = "Report fetched successfully.", Code = 1, Data = data });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while fetching the fee position report.", Code = -1 });
+            }
+        }
+
+        [HttpPost("ExportFeeHeadLedger")]
+        public async Task<IActionResult> ExportFeeHeadLedger([FromBody] FeeHeadLedgerRequest request)
+        {
+            var error = ValidatePeriod(request.SessionId, request.DateFrom, request.DateTo);
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var bytes = await _service.ExportFeeHeadLedger(request);
+                return Ok(ApiResponse<string>.Ok(Convert.ToBase64String(bytes), "Excel generated successfully."));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while exporting the fee head ledger.", Code = -1 });
+            }
+        }
+
+        [HttpPost("ExportFeePositionReport")]
+        public async Task<IActionResult> ExportFeePositionReport([FromBody] FeePositionReportRequest request)
+        {
+            var error = ValidatePositionReport(request);
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var bytes = await _service.ExportFeePositionReport(request);
+                return Ok(ApiResponse<string>.Ok(Convert.ToBase64String(bytes), "Excel generated successfully."));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while exporting the fee position report.", Code = -1 });
+            }
+        }
+
+        // ledger rows of one student (period), or of one audit trail entry (FromTransId - ToTransId)
+        [HttpPost("GetFeeTransactions")]
+        public async Task<IActionResult> GetFeeTransactions([FromBody] FeeTransactionRequest request)
+        {
+            var error = request.StudentId <= 0 ? "Please select a student."
+                : request.FromTransId > 0 && request.ToTransId >= request.FromTransId ? (request.SessionId <= 0 ? "Please select a session." : null)
+                : ValidatePeriod(request.SessionId, request.FromDate, request.ToDate);
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var data = await _service.GetFeeTransactions(request);
+                return Ok(new ApiResponse<List<FeeTransactionRow>> { Success = true, Message = "Transactions fetched successfully.", Code = 1, Data = data });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while fetching the fee transactions.", Code = -1 });
+            }
+        }
+
+        // fee head ledger = invoices = receipts = student advance = student ledger
+        [HttpPost("GetFeeReconciliation")]
+        public async Task<IActionResult> GetFeeReconciliation([FromBody] FeeReconciliationRequest request)
+        {
+            var error = request.SessionId <= 0 ? "Please select a session." : null;
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var data = await _service.GetFeeReconciliation(request);
+                return Ok(new ApiResponse<FeeReconciliationData> { Success = true, Message = "Reconciliation completed.", Code = 1, Data = data });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while checking the fee accounts.", Code = -1 });
+            }
+        }
+
+        [HttpPost("GetFeeAuditTrail")]
+        public async Task<IActionResult> GetFeeAuditTrail([FromBody] FeeAuditTrailRequest request)
+        {
+            var error = ValidatePeriod(request.SessionId, request.FromDate, request.ToDate);
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var data = await _service.GetFeeAuditTrail(request);
+                return Ok(new ApiResponse<List<FeeAuditTrailRow>> { Success = true, Message = "Audit trail fetched successfully.", Code = 1, Data = data });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while fetching the fee audit trail.", Code = -1 });
+            }
+        }
+
+        // one audit trail entry, table by table
+        [HttpPost("GetFeeEventDetail")]
+        public async Task<IActionResult> GetFeeEventDetail([FromBody] FeeEventDetailRequest request)
+        {
+            var error = request.SessionId <= 0 ? "Please select a session."
+                : request.StudentId <= 0 ? "Please select a student."
+                : request.FromTransId <= 0 || request.ToTransId < request.FromTransId ? "Please select an entry." : null;
+            if (error != null)
+                return BadRequest(new ApiResponse<object> { Success = false, Message = error, Code = 0 });
+            try
+            {
+                var data = await _service.GetFeeEventDetail(request);
+                return Ok(new ApiResponse<List<FeeEventTableRow>> { Success = true, Message = "Entry detail fetched successfully.", Code = 1, Data = data });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                return StatusCode(StatusCodes.Status500InternalServerError, new ApiResponse<object> { Success = false, Message = "An error occurred while fetching the entry detail.", Code = -1 });
+            }
+        }
+
+        private static string? ValidatePositionReport(FeePositionReportRequest request) =>
+            ValidatePeriod(request.SessionId, request.FromDate, request.ToDate);
+
+        private static string? ValidatePeriod(long sessionId, DateTime? fromDate, DateTime? toDate)
+        {
+            if (sessionId <= 0)
+                return "Please select a session.";
+            if (fromDate == null || toDate == null)
+                return "Please select from date and to date.";
+            return fromDate > toDate ? "From date cannot be greater than to date." : null;
+        }
     }
 }
