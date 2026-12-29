@@ -9,7 +9,27 @@
 @inject Shared.IHttpService httpService
 @inject SweetAlertService Alert
 @inject ICommonMethod _commonmethod
+@inject IJSRuntime JS
 @rendermode InteractiveServer
+
+<style>
+    /* total of the ledger rows, on the paging line */
+    .fhl-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+    .fhl-total { --fhl: #c2410c; --fhl-soft: #fff4ea; --fhl-line: #fbd7b8; display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 5px 16px 5px 6px; border: 1px solid var(--fhl-line); border-radius: 30px; background: var(--fhl-soft); font-family: 'Poppins'; white-space: nowrap; }
+    .fhl-total.advance { --fhl: #0a7a3c; --fhl-soft: #e9f9f0; --fhl-line: #bfe8d0; }
+    .fhl-total-icon { width: 30px; height: 30px; border-radius: 50%; background: var(--fhl); color: #fff; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; }
+    .fhl-total-icon i { color: inherit !important; }
+    .fhl-total-label { color: #475569; font-size: 13px; font-weight: 500; }
+    .fhl-total-amt { color: var(--fhl); font-size: 17px; font-weight: 700; line-height: 1.2; }
+    html.dark-mode .fhl-total { --fhl: #fdba74; --fhl-soft: rgba(251,146,60,.14); --fhl-line: rgba(251,146,60,.35); }
+    html.dark-mode .fhl-total.advance { --fhl: #34d399; --fhl-soft: rgba(52,211,153,.14); --fhl-line: rgba(52,211,153,.35); }
+    html.dark-mode .fhl-total-icon { color: #0f172a; }
+    html.dark-mode .fhl-total-label { color: var(--text-secondary); }
+    @@media (max-width: 767px) {
+        .fhl-total { width: 100%; border-radius: 12px; padding-right: 12px; }
+        .fhl-total-amt { margin-left: auto; }
+    }
+</style>
 
 <div class="main-container">
     <div class="row m-0 main-row">
@@ -51,6 +71,8 @@
                         </div>
                     </button>
                 </div>
+                @* shown only when the role has Export permission on this page *@
+                <AdmitChildButton ButtonText="Export" CurrentUrl="@currentUrl" Export="ExportExcel" />
             </PageHeading>
         </div>
 
@@ -98,9 +120,17 @@
                             </QuickGrid>
                         </div>
                         <div class="footer-pagination">
-                            <div class="d-flex align-items-center justify-content-between">
-                                  <Paginator State="@pagination" />
-                                <div class="welcome-text">Total Amount: @Money(totalAmount)</div>
+                            <div class="fhl-footer">
+                                <Paginator State="@pagination" />
+                                @if (ledgerList.Count > 0)
+                                {
+                                    var total = totalAmount;
+                                    <div class="fhl-total @(total < 0 ? "advance" : "")" title="Dues less received and advance, of all entries in this list">
+                                        <span class="fhl-total-icon" aria-hidden="true"><i class="bi @(total < 0 ? "bi-wallet2" : "bi-currency-rupee")"></i></span>
+                                        <span class="fhl-total-label">@(total < 0 ? "Total Advance" : "Total Due")</span>
+                                        <span class="fhl-total-amt">@Money(Math.Abs(total))</span>
+                                    </div>
+                                }
                             </div>
                         </div>
                     </div>
@@ -136,6 +166,8 @@
     private FeeHeadLedgerRequest searchRequest = new() { FeeHeadId = 0, ChkDateRangeFlag = false, DateFrom = DateTime.Today, DateTo = DateTime.Today };
     private List<FeeHeadLedgerResponse> ledgerList = new();
     private string? nameFilter;
+    private string? currentUrl;
+    private FeeHeadLedgerRequest? shown; // filters of the list on the screen (for the export)
     PaginationState pagination = new() { ItemsPerPage = 20 };
 
     private decimal totalAmount => ledgerQuery.Sum(x => x.Amount);
@@ -148,16 +180,16 @@
 
             if (!string.IsNullOrEmpty(nameFilter))
             {
-                result = result.Where(x =>
-                    x.TransId.ToString().Contains(nameFilter) ||
-                    (x.FeeHeadName != null && x.FeeHeadName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
-                    (x.StudentNo != null && x.StudentNo.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
-                    (x.ControlNo != null && x.ControlNo.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)) ||
-                    (x.StudentName != null && x.StudentName.Contains(nameFilter, StringComparison.CurrentCultureIgnoreCase)));
+                result = result.Where(x => x.Matches(nameFilter));
             }
 
             return result;
         }
+    }
+
+    protected override void OnInitialized()
+    {
+        currentUrl = Nav.Uri;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -269,6 +301,7 @@
         };
 
         ledgerList = new();
+        shown = request;
         nameFilter = null;
         IsLoading = true;
         StateHasChanged();
@@ -294,6 +327,39 @@
         {
             ledgerList = new();
             await Alert.ShowWarning("Unable to load fee head ledger.");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // Excel of the list on the screen (same filters, all pages)
+    private async Task ExportExcel()
+    {
+        if (IsLoading)
+            return;
+        if (shown == null || !ledgerQuery.Any())
+        {
+            await Alert.ShowWarning("No records to export. Please search first.");
+            return;
+        }
+
+        shown.SearchText = nameFilter;
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            var response = await httpService.Post<ApiResponse<string>>("StudentFeeInvoice/ExportFeeHeadLedger", shown);
+            if (response != null && response.Success && !string.IsNullOrEmpty(response.Data))
+                await JS.InvokeVoidAsync("downloadExcel", response.Data, $"FeeHeadLedger_{shown.DateFrom:ddMMyyyy}_{shown.DateTo:ddMMyyyy}.xlsx");
+            else
+                await Alert.ShowWarning(response?.Message ?? "Unable to export the fee head ledger.");
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to export the fee head ledger.");
         }
         finally
         {

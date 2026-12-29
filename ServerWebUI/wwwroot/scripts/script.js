@@ -415,3 +415,14 @@ window.closeDropdown = (toggleId) => {
         }
     });
 })();
+
+// input with class "select-on-click": the whole value is selected on click / focus, so typing replaces it
+(function () {
+    function selectAll(e) {
+        if (e.target instanceof HTMLInputElement && e.target.classList.contains("select-on-click")) {
+            e.target.select();
+        }
+    }
+    document.addEventListener("focusin", selectAll);
+    document.addEventListener("click", selectAll);
+})();

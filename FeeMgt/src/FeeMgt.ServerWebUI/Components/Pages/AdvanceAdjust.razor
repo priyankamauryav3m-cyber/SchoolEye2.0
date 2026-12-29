@@ -1,0 +1,76 @@
+@page "/advance/adjust"
+
+<PageHeading Title="Apply advance to dues" Subtitle="Settles challan lines from the student's advance lots (oldest lot first). No receipt is created." />
+
+<div class="card mb-3"><div class="card-header"><i class="bi bi-person-vcard"></i>Student</div><div class="card-body row g-3">
+    <div class="col-md-6"><StudentPicker @bind-StudentNo="_m.StudentNo" OnSelected="Chosen" /></div>
+    <div class="col-md-6 d-flex align-items-center gap-4">
+        <div class="stat-inline green"><div class="l">Advance available</div><div class="v">@Fmt.Money(_available)</div></div>
+        <div class="stat-inline orange"><div class="l">Open dues</div><div class="v">@Fmt.Money(_lines.Sum(l => l.Outstanding))</div></div>
+    </div>
+</div></div>
+
+<div class="card mb-3"><div class="card-header d-flex align-items-center"><i class="bi bi-list-check"></i>Lines to settle <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="FillOldest">Fill oldest first</button></div>
+    <div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Challan</th><th>Head</th><th>Month</th><th class="num">Outstanding</th><th class="num" style="width:150px">Apply</th></tr></thead>
+            <tbody>@foreach (var l in _lines)
+            {
+                var line = l;
+                <tr><td>@l.ChallanNo</td><td>@l.HeadName</td><td>@Fmt.Month(l.MonthNoFor)</td><td class="num">@Fmt.Money(l.Outstanding)</td>
+                    <td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end" value="@(_apply.GetValueOrDefault(line.ChallanLineId))" @onchange="e => Set(line, e)" /></td></tr>
+            }
+            @if (_lines.Count == 0) { <tr><td colspan="5" class="text-center text-secondary py-3">Choose a student with open dues.</td></tr> }</tbody>
+            <tfoot><tr><th colspan="4">Total to apply</th><th class="num @(_apply.Values.Sum() > _available ? "text-danger" : "")">@Fmt.Money(_apply.Values.Sum())</th></tr></tfoot>
+        </table>
+    </div>
+</div>
+<div class="card mb-3"><div class="card-header"><i class="bi bi-chat-left-text"></i>Reason</div><div class="card-body row g-2">
+    <div class="col-md-4"><div class="form-floating"><select id="r" class="form-select" @bind="_m.ReasonCode">@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="r">Reason</label></div></div>
+    <div class="col-md-8"><div class="form-floating"><input id="rm" class="form-control" placeholder="r" @bind="_m.Remarks" /><label for="rm">Remarks</label></div></div>
+</div></div>
+<ActionButtonGroup Class="form-actions">
+    <a class="btn btn-outline-secondary" href="advance">Cancel</a>
+    <SaveUpdateButton Text="Send for approval" Icon="bi-send" ButtonType="button" IsBusy="_busy" OnClick="Submit" Disabled="@(_apply.Values.Sum() <= 0 || _apply.Values.Sum() > _available)" />
+</ActionButtonGroup>
+
+@code {
+    [SupplyParameterFromQuery(Name = "student")] public string? Student { get; set; }
+    private readonly AdjustAdvanceRequest _m = new();
+    private List<OpenLineDto> _lines = new();
+    private readonly Dictionary<long, decimal> _apply = new();
+    private decimal _available; private bool _busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !string.IsNullOrEmpty(Student)) { _m.StudentNo = Student; await LoadStudent(Student); StateHasChanged(); }
+    }
+
+    private Task Chosen(StudentDto s) => LoadStudent(s.StudentNo);
+
+    private async Task LoadStudent(string studentNo)
+    {
+        _apply.Clear();
+        var lines = await Api.GetAsync<List<OpenLineDto>>($"api/students/{Fmt.Q(studentNo)}/open-lines");
+        var lots = await Api.GetAsync<List<AdvanceLotDto>>($"api/advance/lots?studentNo={Fmt.Q(studentNo)}&onlyOpen=true");
+        _lines = lines.Data ?? new(); _available = lots.Data?.Sum(l => l.RemainingAmount) ?? 0;
+        FillOldest();
+    }
+
+    private void FillOldest()
+    {
+        _apply.Clear(); var left = _available;
+        foreach (var l in _lines) { if (left <= 0) break; var t = Math.Min(left, l.Outstanding); _apply[l.ChallanLineId] = t; left -= t; }
+    }
+
+    private void Set(OpenLineDto l, ChangeEventArgs e) => _apply[l.ChallanLineId] = decimal.TryParse(e.Value?.ToString(), out var d) ? Math.Clamp(d, 0, l.Outstanding) : 0;
+
+    private async Task Submit()
+    {
+        _m.Items = _apply.Where(a => a.Value > 0).Select(a => new AllocationInput { ChallanLineId = a.Key, Amount = a.Value }).ToList();
+        _busy = true;
+        var r = await Api.PostAsync("api/advance/adjust", _m);
+        _busy = false;
+        if (await Ui.Result(r)) Nav.NavigateTo($"students/{_m.StudentNo}");
+    }
+}

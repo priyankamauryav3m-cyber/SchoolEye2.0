@@ -82,8 +82,6 @@ public class SweetAlertService
                 text = message,
                 icon = "question",
                 showCancelButton = true,
-                timer = 10000,
-                timerProgressBar = true,
                 confirmButtonText = "Yes",
                 cancelButtonText = "No"
             });

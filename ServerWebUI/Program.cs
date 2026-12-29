@@ -38,6 +38,8 @@ try
         {
             options.DisconnectedCircuitRetentionPeriod = TimeSpan.FromMinutes(3);
             options.DetailedErrors = true;
+            // Yes / No alerts wait for the user (no timer); the default 1 minute limit would throw while they are open
+            options.JSInteropDefaultCallTimeout = Timeout.InfiniteTimeSpan;
         });
 
     builder.Services.AddScoped<ILocalStorageService, LocalStorageService>();

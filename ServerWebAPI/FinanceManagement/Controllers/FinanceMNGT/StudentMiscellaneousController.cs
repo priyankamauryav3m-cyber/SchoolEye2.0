@@ -15,6 +15,7 @@ namespace SchoolEye.ServerWebAPI.Addmission.Controllers.Admin
 {
     [ApiExplorerSettings(GroupName = "FinanceManagement")]
     [Authorize]
+    [global::ServerWebAPI.Authorization.TokenUser] // group / branch / user name from the login token
     [Route("api/[controller]")]
     [ApiController]
     public class StudentMiscellaneousController : ControllerBase

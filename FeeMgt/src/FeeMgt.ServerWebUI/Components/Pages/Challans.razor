@@ -1,0 +1,49 @@
+@page "/challans"
+
+<PageHeading Title="Challans" Subtitle="Demand documents for the session">
+    <a class="btn btn-sm btn-primary" href="challans/new"><i class="bi bi-file-earmark-plus"></i> New challan</a>
+</PageHeading>
+
+<FilterBar OnApply="Load" OnReset="Reset" Busy="_loading">
+    <div class="col-xl-3 col-md-4"><label class="form-label">Search</label><input class="form-control form-control-sm" placeholder="Challan no, student no or name" @bind="_search" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">Status</label>
+        <select class="form-select form-select-sm" @bind="_status"><option value="">All</option><option>OPEN</option><option>PARTLY_PAID</option><option>PAID</option><option>CANCELLED</option></select></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">From</label><input type="date" class="form-control form-control-sm" @bind="_from" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">To</label><input type="date" class="form-control form-control-sm" @bind="_to" /></div>
+</FilterBar>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <div class="tbl-wrap">
+        <QuickGrid Items="_rows" Pagination="_page" Class="quickgrid">
+            <TemplateColumn Title="Challan" SortBy="GridSort<ChallanListItem>.ByDescending(c => c.ChallanId)"><a href="challans/@context.ChallanId">@context.ChallanNo</a></TemplateColumn>
+            <TemplateColumn Title="Student"><a href="students/@context.StudentNo">@(context.StudentName ?? context.StudentNo)</a> <span class="small text-secondary">@context.ClassCode</span></TemplateColumn>
+            <TemplateColumn Title="Type">@Fmt.Pretty(context.ChallanType)</TemplateColumn>
+            <PropertyColumn Title="Date" Property="c => c.ChallanDate" Format="dd-MMM-yyyy" Sortable="true" />
+            <PropertyColumn Title="Due" Property="c => c.DueDate" Format="dd-MMM-yyyy" Sortable="true" />
+            <TemplateColumn Title="Status"><StatusBadge Status="@context.Status" /></TemplateColumn>
+            <TemplateColumn Title="Demand" Align="Align.End">@Fmt.Money(context.Demand)</TemplateColumn>
+            <TemplateColumn Title="Paid" Align="Align.End">@Fmt.Money(context.Paid)</TemplateColumn>
+            <TemplateColumn Title="Outstanding" Align="Align.End" SortBy="GridSort<ChallanListItem>.ByDescending(c => c.Outstanding)">@Fmt.Money(context.Outstanding)</TemplateColumn>
+        </QuickGrid>
+        </div>
+        @if (!_rows.Any()) { <EmptyState Text="No challans match this filter." /> }
+        <Paginator State="_page" />
+    </div></div>
+</LoadingBlock>
+
+@code {
+    private IQueryable<ChallanListItem> _rows = Enumerable.Empty<ChallanListItem>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 25 };
+    private string? _search, _status; private DateTime? _from, _to; private bool _loading = true; private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Reset() { _search = _status = null; _from = _to = null; await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var url = $"api/challans?search={Fmt.Q(_search)}&status={Fmt.Q(_status)}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&pageSize=1000";
+        var r = await Api.GetAsync<List<ChallanListItem>>(url);
+        _rows = (r.Data ?? new()).AsQueryable(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

@@ -1,0 +1,297 @@
+@page "/reports/fee-details"
+@inject IJSRuntime JS
+
+<div class="rpt-hero">
+    <div class="rpt-hero-text">
+        <div class="rpt-eyebrow"><i class="bi bi-file-earmark-spreadsheet"></i> Reports</div>
+        <h1>Fee details report</h1>
+        <div class="rpt-range">
+            <i class="bi bi-calendar3"></i>
+            @if (_from is not null && _to is not null) { <span>@Fmt.Date(_from) &nbsp;→&nbsp; @Fmt.Date(_to)</span> }
+            <span class="rpt-dot">·</span><span>Session @Auth.User?.SessionFor</span>
+            @if (ActiveFilterCount > 0) { <span class="rpt-dot">·</span><span>@ActiveFilterCount filter@(ActiveFilterCount > 1 ? "s" : "") on</span> }
+        </div>
+    </div>
+    <div class="rpt-hero-actions">
+        <button class="btn btn-light btn-sm" @onclick="Load" disabled="@_loading"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+        <button class="btn btn-success btn-sm rpt-export" @onclick="Export" disabled="@(_exporting || _loading)">
+            @if (_exporting) { <span class="spinner-border spinner-border-sm me-1"></span><span>Preparing…</span> }
+            else { <i class="bi bi-file-earmark-excel-fill"></i><span> Export to Excel</span> }
+        </button>
+    </div>
+</div>
+
+<div class="card rpt-filter mb-3">
+    <div class="card-body">
+        <div class="rpt-filter-row">
+            <div class="rpt-filter-label"><i class="bi bi-calendar-range"></i> Period</div>
+            <div class="rpt-quick">
+                @foreach (var q in QuickRanges())
+                {
+                    <button class="rpt-chip @(_from == q.From && _to == q.To ? "active" : "")" @onclick="() => SetRange(q.From, q.To)">@q.Label</button>
+                }
+            </div>
+            <div class="rpt-dates">
+                <div class="input-group input-group-sm"><span class="input-group-text">From</span><input type="date" class="form-control" @bind="_from" @bind:after="OnDateChanged" /></div>
+                <div class="input-group input-group-sm"><span class="input-group-text">To</span><input type="date" class="form-control" @bind="_to" @bind:after="OnDateChanged" /></div>
+            </div>
+        </div>
+        <hr class="my-3" />
+        <div class="rpt-filter-row">
+            <div class="rpt-filter-label"><i class="bi bi-funnel"></i> Filters</div>
+            <div class="row g-2 flex-grow-1 align-items-end">
+                <div class="col-lg-3 col-md-4">
+                    <label class="form-label">Student no or name</label>
+                    <div class="input-group input-group-sm"><span class="input-group-text"><i class="bi bi-person"></i></span>
+                        <input class="form-control" placeholder="All students" @bind="_student" @onkeyup="OnStudentKey" /></div>
+                </div>
+                <div class="col-lg-2 col-md-4"><label class="form-label">Class</label>
+                    <select class="form-select form-select-sm" @bind="_class"><option value="">All classes</option>@foreach (var c in _classes.Select(x => x.ClassCode).Distinct()) { <option>@c</option> }</select></div>
+                <div class="col-lg-1 col-md-4"><label class="form-label">Section</label>
+                    <select class="form-select form-select-sm" @bind="_section"><option value="">All</option>
+                        @foreach (var s in _classes.Where(x => string.IsNullOrEmpty(_class) || x.ClassCode == _class).Select(x => x.Section).Where(s => s != "").Distinct()) { <option>@s</option> }</select></div>
+                <div class="col-lg-2 col-md-4"><label class="form-label">Student status</label>
+                    <select class="form-select form-select-sm" @bind="_status"><option value="">All</option><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></div>
+                <div class="col-lg-2 col-md-4"><label class="form-label">Fee head</label>
+                    <select class="form-select form-select-sm" @bind="_headId"><option value="0">All fee heads</option>@foreach (var h in _heads) { <option value="@h.HeadId">@h.HeadName</option> }</select></div>
+                <div class="col-lg-2 col-md-4 d-flex gap-2">
+                    <button class="btn btn-primary btn-sm flex-grow-1" @onclick="Load" disabled="@_loading"><i class="bi bi-search"></i> Show report</button>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="Reset" title="Clear filters"><i class="bi bi-x-lg"></i></button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_report is not null && _sheets.Count > 0)
+{
+    var sm = _report.Summaries;
+    var opening = sm.Sum(s => s.OpeningDue); var dues = sm.Sum(s => s.NetDues); var closing = sm.Sum(s => s.ClosingDue);
+    var received = opening + dues - closing;
+
+    <div class="rpt-flow mb-3">
+        <div class="rpt-flow-card">
+            <div class="rpt-flow-label">Opening due</div>
+            <div class="rpt-flow-value">@Fmt.Money(opening)</div>
+            <div class="rpt-flow-hint">as on @Fmt.Date(_report.Filter.From.AddDays(-1))</div>
+        </div>
+        <div class="rpt-op">+</div>
+        <div class="rpt-flow-card due">
+            <div class="rpt-flow-label">Dues in duration</div>
+            <div class="rpt-flow-value">@Fmt.Money(dues)</div>
+            <div class="rpt-flow-hint">raised @Fmt.Money(sm.Sum(s => s.DuesRaised)) · reduced @Fmt.Money(sm.Sum(s => s.DuesReduced))</div>
+        </div>
+        <div class="rpt-op">−</div>
+        <div class="rpt-flow-card recv">
+            <div class="rpt-flow-label">Received on fees</div>
+            <div class="rpt-flow-value">@Fmt.Money(received)</div>
+            <div class="rpt-flow-hint">receipts @Fmt.Money(sm.Sum(s => s.PaidFromReceipts)) · advance @Fmt.Money(sm.Sum(s => s.PaidFromAdvance))</div>
+        </div>
+        <div class="rpt-op">=</div>
+        <div class="rpt-flow-card closing">
+            <div class="rpt-flow-label">Closing due</div>
+            <div class="rpt-flow-value">@Fmt.Money(closing)</div>
+            <div class="rpt-flow-hint">as on @Fmt.Date(_report.Filter.To)</div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-xl col-md-4 col-6"><div class="rpt-kpi"><div class="rpt-kpi-icon green"><i class="bi bi-cash-stack"></i></div>
+            <div><div class="rpt-kpi-label">Collection (net)</div><div class="rpt-kpi-value">@Fmt.Money(sm.Sum(s => s.Collection))</div></div></div></div>
+        <div class="col-xl col-md-4 col-6"><div class="rpt-kpi"><div class="rpt-kpi-icon blue"><i class="bi bi-arrow-left-right"></i></div>
+            <div><div class="rpt-kpi-label">Advance adjusted</div><div class="rpt-kpi-value">@Fmt.Money(sm.Sum(s => s.AdvanceAdjusted))</div></div></div></div>
+        <div class="col-xl col-md-4 col-6"><div class="rpt-kpi"><div class="rpt-kpi-icon orange"><i class="bi bi-pencil-square"></i></div>
+            <div><div class="rpt-kpi-label">Receipt edit / cancel</div><div class="rpt-kpi-value">@Fmt.Money(sm.Sum(s => s.ReceiptReductions))</div></div></div></div>
+        <div class="col-xl col-md-4 col-6"><div class="rpt-kpi"><div class="rpt-kpi-icon purple"><i class="bi bi-piggy-bank"></i></div>
+            <div><div class="rpt-kpi-label">Advance held</div><div class="rpt-kpi-value">@Fmt.Money(sm.Sum(s => s.ClosingAdvance))</div>
+                <div class="rpt-kpi-sub">opening @Fmt.Money(sm.Sum(s => s.OpeningAdvance))</div></div></div></div>
+        <div class="col-xl col-md-4 col-6"><div class="rpt-kpi"><div class="rpt-kpi-icon gray"><i class="bi bi-people"></i></div>
+            <div><div class="rpt-kpi-label">Students</div><div class="rpt-kpi-value">@_report.Students.Count</div>
+                <div class="rpt-kpi-sub">@sm.Count(s => s.ClosingDue > 0) with dues</div></div></div></div>
+    </div>
+
+    <div class="card rpt-sheet">
+        <div class="rpt-tabs">
+            @foreach (var sh in _sheets)
+            {
+                var s = sh;
+                <button class="rpt-tab @(s == _active ? "active" : "")" @onclick="() => SelectSheet(s)">
+                    <i class="bi @Icon(s.Name)"></i> @s.Name <span class="rpt-count">@s.Rows.Count</span>
+                </button>
+            }
+        </div>
+        @if (_active is not null)
+        {
+            var rows = VisibleRows();
+            <div class="rpt-sheet-bar">
+                <div class="rpt-desc"><i class="bi bi-info-circle"></i> @_active.Description</div>
+                <div class="input-group input-group-sm rpt-search">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input class="form-control" placeholder="Search in this sheet…" @bind="_search" @bind:event="oninput" />
+                    @if (!string.IsNullOrEmpty(_search)) { <button class="btn btn-outline-secondary" @onclick="() => _search = null"><i class="bi bi-x"></i></button> }
+                </div>
+            </div>
+            <div class="rpt-table-wrap">
+                <table class="rpt-table">
+                    <thead><tr>@for (var i = 0; i < _active.Columns.Count; i++) { var c = _active.Columns[i]; <th class="@Cls(c, i)">@c.Header</th> }</tr></thead>
+                    <tbody>
+                        @if (rows.Count == 0)
+                        {
+                            <tr><td colspan="@_active.Columns.Count" class="rpt-empty"><i class="bi bi-inbox"></i><div>@(string.IsNullOrEmpty(_search) ? "No rows for this period and filter." : "Nothing matches your search.")</div></td></tr>
+                        }
+                        @foreach (var row in rows)
+                        {
+                            <tr>@for (var i = 0; i < _active.Columns.Count; i++) { var c = _active.Columns[i]; <td class="@Cls(c, i) @ValueCls(row[i])">@Show(c, row[i])</td> }</tr>
+                        }
+                    </tbody>
+                    @if (_active.HasTotals && rows.Count > 0)
+                    {
+                        <tfoot><tr>@for (var i = 0; i < _active.Columns.Count; i++)
+                        {
+                            var c = _active.Columns[i]; var t = c.Total ? rows.Sum(r => r[i] is decimal d ? d : 0m) : 0m;
+                            <td class="@Cls(c, i) @(c.Total && t < 0 ? "neg" : "")">@(i == 0 ? "Total" : c.Total ? Fmt.Money(t) : "")</td>
+                        }</tr></tfoot>
+                    }
+                </table>
+            </div>
+            <div class="rpt-foot">
+                <span>@rows.Count of @_active.Rows.Count rows</span>
+                <span><span class="rpt-legend neg"></span> negative = advance / reduction &nbsp; <span class="rpt-legend zero"></span> – = zero</span>
+            </div>
+        }
+    </div>
+}
+</LoadingBlock>
+
+@code {
+    private DateTime? _from, _to;
+    private string? _student, _class, _section, _status, _search;
+    private int _headId;
+    private bool _loading = true, _exporting;
+    private string? _error;
+    private FeePositionReportDto? _report;
+    private List<ReportSheet> _sheets = new();
+    private ReportSheet? _active;
+    private List<ClassSectionItem> _classes = new();
+    private List<FeeHeadDto> _heads = new();
+
+    private int ActiveFilterCount => new[] { _student, _class, _section, _status }.Count(v => !string.IsNullOrWhiteSpace(v)) + (_headId > 0 ? 1 : 0);
+
+    private int SessionStartYear => int.TryParse(Auth.User?.SessionFor?.Split('-')[0], out var y) ? y : DateTime.Today.Month >= 4 ? DateTime.Today.Year : DateTime.Today.Year - 1;
+
+    private IEnumerable<(string Label, DateTime From, DateTime To)> QuickRanges()
+    {
+        var y = SessionStartYear;
+        yield return ("Q1 · Apr–Jun", new DateTime(y, 4, 1), new DateTime(y, 6, 30));
+        yield return ("Q2 · Jul–Sep", new DateTime(y, 7, 1), new DateTime(y, 9, 30));
+        yield return ("Q3 · Oct–Dec", new DateTime(y, 10, 1), new DateTime(y, 12, 31));
+        yield return ("Q4 · Jan–Mar", new DateTime(y + 1, 1, 1), new DateTime(y + 1, 3, 31));
+        var t = DateTime.Today;
+        yield return ("This month", new DateTime(t.Year, t.Month, 1), new DateTime(t.Year, t.Month, 1).AddMonths(1).AddDays(-1));
+        yield return ("Session to date", new DateTime(y, 4, 1), t < new DateTime(y + 1, 3, 31) ? t : new DateTime(y + 1, 3, 31));
+        yield return ("Full session", new DateTime(y, 4, 1), new DateTime(y + 1, 3, 31));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var q = QuickRanges().First(x => x.Label == "Session to date");
+        _from = q.From; _to = q.To;
+        await Load();
+    }
+
+    private async Task SetRange(DateTime from, DateTime to) { _from = from; _to = to; await Load(); }
+
+    private async Task Reset() { _student = _class = _section = _status = null; _headId = 0; await Load(); }
+
+    // reload once both dates are complete (a half-typed year such as 0002 is ignored)
+    private async Task OnDateChanged() { if (_from?.Year >= 2000 && _to?.Year >= 2000 && _to >= _from) await Load(); }
+
+    private async Task OnStudentKey(KeyboardEventArgs e) { if (e.Key == "Enter") await Load(); }
+
+    private void SelectSheet(ReportSheet s) { _active = s; _search = null; }
+
+    private FeePositionFilter? BuildFilter()
+    {
+        if (_from is null || _to is null) { _error = "Select both From and To dates."; return null; }
+        if (_to < _from) { _error = "To date must be on or after From date."; return null; }
+        return new FeePositionFilter { From = _from.Value, To = _to.Value, StudentNo = _student, ClassCode = _class, Section = _section, StudentStatus = _status, HeadId = _headId > 0 ? _headId : null };
+    }
+
+    private async Task Load()
+    {
+        var f = BuildFilter();
+        if (f is null) { _loading = false; StateHasChanged(); return; }
+        _loading = true; _error = null; StateHasChanged();
+        var r = await Api.GetAsync<FeePositionReportDto>($"api/reports/fee-position?{f.ToQuery()}");
+        if (r.Success && r.Data is not null)
+        {
+            var activeName = _active?.Name;
+            _report = r.Data; _classes = r.Data.Classes; _heads = r.Data.Heads;
+            _sheets = FeePositionSheets.Build(r.Data);
+            _active = _sheets.FirstOrDefault(s => s.Name == activeName) ?? _sheets.FirstOrDefault();
+        }
+        else _error = r.Message;
+        _loading = false; StateHasChanged();
+    }
+
+    private async Task Export()
+    {
+        var f = BuildFilter();
+        if (f is null) { await Ui.Error(_error!); return; }
+        _exporting = true; StateHasChanged();
+        try
+        {
+            var (content, fileName, error) = await Api.GetFileAsync($"api/reports/fee-position/export?{f.ToQuery()}");
+            if (content is null) { await Ui.Error(error ?? "Export failed."); return; }
+            using var stream = new MemoryStream(content);
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("feeUi.downloadFile", fileName ?? $"Fee Details {f.From:ddMMMyy} to {f.To:ddMMMyy}.xlsx", streamRef);
+            await Ui.Success("Excel downloaded.");
+        }
+        finally { _exporting = false; StateHasChanged(); }
+    }
+
+    private List<object?[]> VisibleRows()
+    {
+        if (_active is null) return new();
+        if (string.IsNullOrWhiteSpace(_search)) return _active.Rows;
+        var q = _search.Trim();
+        return _active.Rows.Where(r => r.Any(v => v is string s && s.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
+    private static string Icon(string sheet) => sheet switch
+    {
+        "Opening Dues" => "bi-hourglass-top",
+        "Dues in duration" => "bi-receipt",
+        "Received in duration" => "bi-cash-coin",
+        "Closing Balance" => "bi-hourglass-bottom",
+        "Advance Adjustment" => "bi-piggy-bank",
+        "Summary" => "bi-clipboard-data",
+        "Transactions" => "bi-list-ul",
+        _ => "bi-table"
+    };
+
+    private static bool IsNum(ReportColumn c) => c.Kind is ReportCellKind.Money or ReportCellKind.Number;
+
+    private static string Cls(ReportColumn c, int i) =>
+        (IsNum(c) ? "num" : "") + (i == 0 ? " sticky-1" : i == 1 ? " sticky-2" : "") +
+        (c.Header is FeePositionSheets.TotalAmount or "Net Balance" or "Closing Due" ? " col-total" : "");
+
+    private static string ValueCls(object? v) => v switch
+    {
+        decimal d when d < 0 => "neg",
+        decimal d when d == 0 => "zero",
+        "Inactive" => "inactive",
+        _ => ""
+    };
+
+    private static string Show(ReportColumn c, object? v) => v switch
+    {
+        null => "",
+        decimal d => d == 0 ? "–" : Fmt.Money(d),
+        DateTime dt => Fmt.Date(dt),
+        _ => v.ToString() ?? ""
+    };
+}

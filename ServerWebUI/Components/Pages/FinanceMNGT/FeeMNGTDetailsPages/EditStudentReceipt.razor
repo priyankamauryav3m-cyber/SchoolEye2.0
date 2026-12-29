@@ -1,12 +1,14 @@
 @using DomainModel.Common
 @using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
 @inject Shared.IHttpService httpService
 @inject SweetAlertService Alert
 
 @* View Student Receipt -> Edit popup.
    Left : the receipt as it was (read only).  Right : the revised receipt.
-   Save -> StudentFeeReceipt/EditStudentReceipt (V3M_FIN_EditStudentReceipt): the old receipt is cancelled as "Edited"
-   and a revised receipt with a new number is generated, so the fee head ledger keeps both (reversal + new entries).
+   Save -> StudentFeeReceipt/EditStudentReceipt (V3M_FIN_EditStudentReceipt): the SAME receipt is corrected, its number does not change.
+   The fee head ledger keeps the old entries, their reversal and the new entries; the old lines stay in V3M_FIN_StudentReceiptEdit.
+   Code -10: the reduced amount is nowhere to take back from -> message, then the paid invoice popup (CommonPages/RemovePaidAmount).
    Amount tiles use the .invoice-amount-tile classes of the parent page (View Student Receipt). *@
 
 <style>
@@ -69,13 +71,6 @@
 
     .invoice-amount-tile.tile-red { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
 
-    .er-option {
-        border: 2px solid #e5e7eb; border-radius: 10px; padding: 8px 12px; cursor: pointer;
-        display: flex; gap: 8px; align-items: flex-start; height: 100%; background: #fff;
-    }
-    .er-option.active { border-color: #f97316; background: #fff7ed; }
-    .er-option strong { display: block; font-size: 13px; }
-    .er-option span { font-size: 12px; color: #6b7280; }
 
     .er-banner { border-radius: 10px; padding: 8px 12px; font-size: 13px; display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
     .er-banner.er-warn { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
@@ -155,7 +150,7 @@
                     {
                         <div class="er-banner er-info">
                             <i class="bi bi-info-circle-fill"></i>
-                            Changing fee heads, amount, payment mode or date cancels this receipt as <b>&nbsp;Edited&nbsp;</b> and generates a revised receipt with a new number. Cheque details / remarks only are updated in the same receipt.
+                            Changes are saved in this same receipt. The receipt number stays the same and the dues are updated as per the new amounts.
                         </div>
                     }
 
@@ -167,7 +162,7 @@
                                 <div class="p-2">
                                     <div class="row g-2">
                                         <div class="col-6">
-                                            <div class="invoice-amount-tile tile-blue"><span>Prev. Balance</span><strong>₹ @((header.PreviousBalance ?? 0).ToString("N2"))</strong></div>
+                                            <div class="invoice-amount-tile tile-blue"><span>@BalanceDisplay.Label(header.PreviousBalance, "Prev. Balance", "Prev. Advance")</span><strong>₹ @BalanceDisplay.Amount(header.PreviousBalance).ToString("N2")</strong></div>
                                         </div>
                                         <div class="col-6">
                                             <div class="invoice-amount-tile tile-blue"><span>Total Fee</span><strong>₹ @((header.TotalAmount ?? 0).ToString("N2"))</strong></div>
@@ -182,7 +177,7 @@
                                             <div class="invoice-amount-tile tile-green"><span>Total Paid</span><strong>₹ @OldPaid.ToString("N2")</strong></div>
                                         </div>
                                         <div class="col-6">
-                                            <div class="invoice-amount-tile tile-navy"><span>Balance</span><strong>₹ @((header.Balance ?? 0).ToString("N2"))</strong></div>
+                                            <div class="invoice-amount-tile tile-navy"><span>@BalanceDisplay.Label(header.Balance)</span><strong>₹ @BalanceDisplay.Amount(header.Balance).ToString("N2")</strong></div>
                                         </div>
                                     </div>
 
@@ -228,7 +223,7 @@
                         @* ---------- revised receipt ---------- *@
                         <div class="col-12 col-xl-8">
                             <div class="er-card h-100">
-                                <div class="er-card-head er-head-revised"><i class="bi bi-pencil-square"></i> Revised Receipt <small>new receipt no. on save</small></div>
+                                <div class="er-card-head er-head-revised"><i class="bi bi-pencil-square"></i> Corrected Receipt <small>same receipt no.</small></div>
                                 <div class="p-2">
                                     <div class="row g-2 form-row m-0">
                                         <div class="col-md-3 col-6 mb-2">
@@ -244,10 +239,10 @@
                                         </div>
                                         <div class="col-md-3 col-6 mb-2">
                                             <div class="form-box-group static-label">
-                                                <input type="date" class="floating-input" title="Date of the revised receipt (used only when fee heads / amount / mode change)"
+                                                <input type="date" class="floating-input" title="Receipt date"
                                                        min="@OriginalReceiptDate.ToString("yyyy-MM-dd")" max="@DateTime.Today.ToString("yyyy-MM-dd")"
                                                        @bind="receiptDate" @bind:format="yyyy-MM-dd" disabled="@(!CanEdit)" />
-                                                <label class="floating-label">Revised Receipt Date <span class="required">*</span></label>
+                                                <label class="floating-label">Receipt Date <span class="required">*</span></label>
                                             </div>
                                         </div>
                                         <div class="col-md-6 col-12 mb-2">
@@ -347,7 +342,11 @@
                                                         <td>
                                                             <span class="er-head-name">@line.FeeHeadName</span>
                                                             <span class="er-inv">@line.InvoiceNo</span>
-                                                            @if (line.IsRemoved)
+                                                            @if (line.LineState != "A")
+                                                            {
+                                                                <span class="badge rounded-pill bg-warning text-dark" title="The paid amount can be reduced, not increased">@(line.LineState == "C" ? "Invoice cancelled" : "Removed from invoice")</span>
+                                                            }
+                                                            @if (line.IsRemoved && line.LineState == "A")
                                                             {
                                                                 <label class="er-also" title="@(line.PaidElsewhere > 0 ? "Also paid in another receipt" : "Fee head is removed from the invoice as well")">
                                                                     <input type="checkbox" checked="@line.RemoveFromInvoice" disabled="@(line.PaidElsewhere > 0)"
@@ -403,25 +402,15 @@
                                             </div>
                                         </div>
                                         <div class="col-6 col-md-3">
-                                            <div class="invoice-amount-tile tile-navy"><span>Revised Receipt</span><strong>₹ @NewReceiptAmount.ToString("N2")</strong></div>
+                                            <div class="invoice-amount-tile tile-navy"><span>Receipt Now</span><strong>₹ @NewReceiptAmount.ToString("N2")</strong></div>
                                         </div>
                                     </div>
 
                                     @if (Reduced > 0 && CanEdit)
                                     {
-                                        <div class="row g-2 mt-1">
-                                            <div class="col-md-6">
-                                                <div class="er-option @(differenceMode == 1 ? "active" : "")" @onclick="() => differenceMode = 1">
-                                                    <input type="radio" name="erDiff" checked="@(differenceMode == 1)" />
-                                                    <div><strong>Keep as Advance</strong><span>₹ @Reduced.ToString("N2") stays with the school as student advance and is adjusted in the next fee.</span></div>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <div class="er-option @(differenceMode == 2 ? "active" : "")" @onclick="() => differenceMode = 2">
-                                                    <input type="radio" name="erDiff" checked="@(differenceMode == 2)" />
-                                                    <div><strong>Refund to Parent</strong><span>₹ @Reduced.ToString("N2") is returned; the revised receipt shows ₹ @((OldPaid - Reduced).ToString("N2")).</span></div>
-                                                </div>
-                                            </div>
+                                        <div class="text-muted small mt-2">
+                                            <i class="bi bi-info-circle"></i> ₹ @Reduced.ToString("N2") is taken out of this receipt. It does not go to the student's advance.
+                                            If the invoice is cancelled, it is taken back from the same fee head of the active invoice, then from the advance.
                                         </div>
                                     }
                                 </div>
@@ -433,7 +422,7 @@
 
             <div class="modal-footer er-footer">
                 <div class="er-reason">
-                    <div class="form-box-group mb-0">
+                    <div class="form-box-group mb-2">
                         <input class="floating-input @(reasonError ? "is-required-empty" : "")" placeholder=" " maxlength="250" autocomplete="off"
                                @bind="editReason" @bind:event="oninput" disabled="@(!CanEdit)" />
                         <label class="floating-label">Edit Reason <span class="required">*</span></label>
@@ -448,7 +437,7 @@
                     @if (CanEdit)
                     {
                         <button type="button" class="table-btn er-save" @onclick="Save" disabled="@IsLoading">
-                            <i class="bi bi-check2-circle"></i> Save Revised Receipt
+                            <i class="bi bi-check2-circle"></i> Save Receipt
                         </button>
                     }
                 </div>
@@ -456,6 +445,12 @@
         </div>
     </div>
 </div>
+
+@* edit: the money was not found anywhere -> the user selects the paid fee heads it is reduced from *@
+@if (paidSelection != null)
+{
+    <RemovePaidAmount Selection="paidSelection" GroupCode="@GroupCode" BranchCode="@BranchCode" OnSelected="OnPaidSelected" OnClose="() => paidSelection = null" />
+}
 
 @if (IsLoading)
 {
@@ -482,7 +477,7 @@
     [Parameter] public List<BankModel> Banks { get; set; } = new();
     [Parameter] public List<ChequeTypeModel> ChequeTypes { get; set; } = new();
     [Parameter] public EventCallback OnClose { get; set; }
-    // the API response of a successful save (message + revised receipt id / no)
+    // the API response of a successful save (message + receipt id / no)
     [Parameter] public EventCallback<ApiResponse<EditStudentReceiptResponse>> OnSaved { get; set; }
 
     private bool IsLoading;
@@ -500,7 +495,6 @@
     private string? chequeBank;
     private string? bankBranch;
     private string? chequeType;
-    private byte differenceMode = 1;
     private string editReason = string.Empty;
     private bool reasonSubmitted;
     private bool reasonError => reasonSubmitted && string.IsNullOrWhiteSpace(editReason);
@@ -509,8 +503,6 @@
     private string EditBlockedMessage => header?.EditStatus switch
     {
         -1 => "This receipt is cancelled and cannot be edited.",
-        -2 => "A later receipt exists for this student. Only the latest receipt can be edited (cancel / edit the later receipt first).",
-        -3 => "A fee head of this receipt was already removed through View Student Dues and Receipt -> Edit Invoice (its paid amount is kept as student advance). This receipt cannot be edited.",
         _ => "This receipt cannot be edited."
     };
 
@@ -524,7 +516,8 @@
     private decimal NewLinesTotal => editLines.Where(x => !x.IsRemoved).Sum(x => x.NewPaid);
     // > 0 fee heads reduced, < 0 fee heads increased
     private decimal Reduced => OldLinesTotal - NewLinesTotal;
-    private decimal NewReceiptAmount => Reduced > 0 && differenceMode == 2 ? OldPaid - Reduced : OldPaid + Math.Max(0, -Reduced);
+    // a reduced fee head never becomes advance: the receipt amount gets less
+    private decimal NewReceiptAmount => OldPaid - Reduced;
     private string DifferenceTileClass => Reduced > 0 ? "tile-red" : Reduced < 0 ? "tile-amber" : "tile-green";
 
     // dropdowns keep the receipt's own value even when it is not in the master any more
@@ -564,13 +557,12 @@
             header = response.Data.Header;
             originalLines = response.Data.Lines;
             pendingDues = response.Data.PendingDues;
-            // the revised receipt starts as a copy of the actual receipt
+            // starts as a copy of the actual receipt
             editLines = response.Data.Lines.Select(CopyLine).ToList();
 
             paymentMode = header.PaymentMode ?? string.Empty;
-            // today by default: the cancel posts its reversal today, so the revised entries land on the same day
-            // and the original day's collection stays as counted
-            receiptDate = DateTime.Today;
+            // the same receipt is corrected, so it stays on its own date unless the user changes it
+            receiptDate = OriginalReceiptDate;
             remark = header.Remark;
             chequeNo = header.ChequeNo;
             chequeDate = header.ChequeDate?.Date;
@@ -605,6 +597,8 @@
         PaidInReceipt = x.PaidInReceipt,
         PaidElsewhere = x.PaidElsewhere,
         IsInReceipt = x.IsInReceipt,
+        LineState = x.LineState,
+        MaxPaid = x.MaxPaid,
         DisplayOrder = x.DisplayOrder,
         NewPaid = x.IsInReceipt ? x.PaidInReceipt : x.MaxPayable
     };
@@ -675,7 +669,7 @@
             return;
         if (receiptDate == null || receiptDate.Value.Date > DateTime.Today || receiptDate.Value.Date < OriginalReceiptDate)
         {
-            await Alert.ShowWarning("Revised receipt date must be between the original receipt date and today.");
+            await Alert.ShowWarning("Receipt date must be between the original receipt date and today.");
             return;
         }
         if (string.IsNullOrWhiteSpace(paymentMode))
@@ -694,8 +688,7 @@
             })
             .ToList();
 
-        // the revised receipt date is used only for a re-issue; a details-only edit keeps the original date
-        var moneyChanged = Reduced != 0 || lines.Any(x => x.RemoveFromInvoice)
+        var moneyChanged = Reduced != 0 || receiptDate.Value.Date != OriginalReceiptDate || lines.Any(x => x.RemoveFromInvoice)
                            || editLines.Any(x => !x.IsRemoved && x.NewPaid != x.PaidInReceipt)
                            || !string.Equals(paymentMode, header.PaymentMode, StringComparison.OrdinalIgnoreCase);
 
@@ -706,14 +699,14 @@
         }
         else if (NewLinesTotal <= 0 && NewReceiptAmount <= 0)
         {
-            confirmMessage = $"All fee heads are removed. Receipt {header.ReceiptNo} will be cancelled and ₹ {Reduced:N2} refunded. Continue?";
+            confirmMessage = $"All fee heads are removed. Receipt {header.ReceiptNo} will be cancelled. Continue?";
         }
         else
         {
             var difference = Reduced > 0
-                ? (differenceMode == 2 ? $" ₹ {Reduced:N2} will be refunded." : $" ₹ {Reduced:N2} will be kept as student advance.")
+                ? $" ₹ {Reduced:N2} will be taken out of it."
                 : Reduced < 0 ? $" Extra ₹ {-Reduced:N2} will be collected." : string.Empty;
-            confirmMessage = $"Receipt {header.ReceiptNo} will be cancelled as Edited and a revised receipt of ₹ {NewReceiptAmount:N2} will be generated.{difference} Continue?";
+            confirmMessage = $"Receipt {header.ReceiptNo} will be updated to ₹ {NewReceiptAmount:N2}. The receipt number stays the same.{difference} Continue?";
         }
 
         if (!await Alert.ShowConfirm(confirmMessage))
@@ -732,24 +725,64 @@
             BankBranch = IsCash ? string.Empty : bankBranch,
             // the school bank account is not changed by an edit (same journal ledger as the receipt)
             BankAccountId = header.BankAccountId ?? 0,
-            ReceiptDate = moneyChanged ? receiptDate : OriginalReceiptDate,
+            ReceiptDate = receiptDate,
             Remark = remark?.Trim(),
             EditReason = editReason.Trim(),
-            DifferenceMode = Reduced > 0 ? differenceMode : (byte)1,
             EditedBy = UserName,
             Lines = lines
         };
+        await Post(request);
+    }
 
+    // paid invoice popup: opened by the API (Code -10), nothing is saved yet
+    private PaidAmountSelection? paidSelection;
+    private EditStudentReceiptRequest? pendingRequest;
+
+    private async Task OnPaidSelected(List<ReceiptReversePick> picks)
+    {
+        paidSelection = null;
+        if (pendingRequest == null)
+            return;
+        pendingRequest.Picks = picks;
+        await Post(pendingRequest);
+    }
+
+    private async Task Post(EditStudentReceiptRequest request)
+    {
         IsLoading = true;
         StateHasChanged();
         try
         {
-            var response = await httpService.Post<ApiResponse<EditStudentReceiptResponse>>("StudentFeeReceipt/EditStudentReceipt", request);
+            var response = await httpService.Post<ApiResponse<ReceiptEditResult>>("StudentFeeReceipt/EditStudentReceipt", request);
             IsLoading = false;
             StateHasChanged();
 
             if (response != null && response.Success)
-                await OnSaved.InvokeAsync(response);
+                await OnSaved.InvokeAsync(new() { Success = true, Code = response.Code, Message = response.Message, Data = response.Data });
+            else if (response?.Code == CancelStudentReceiptResponse.SelectDues && response.Data != null)
+            {
+                if (!await Alert.ShowConfirm($"{response.Message} Open the paid invoice screen?"))
+                    return;
+                pendingRequest = request;
+                paidSelection = new PaidAmountSelection
+                {
+                    SessionId = header?.SessionId ?? 0,
+                    StudentId = header?.StudentId ?? 0,
+                    ReceiptNo = header?.ReceiptNo,
+                    StudentNo = header?.ControlNo ?? header?.StudentNo,
+                    StudentName = header?.StudentName,
+                    ClassSection = header?.ClassSection ?? header?.ClassName,
+                    FatherName = header?.FatherName,
+                    SessionName = SessionName,
+                    Amount = response.Data.ShortAmount,
+                    PaidLines = response.Data.PaidLines
+                };
+            }
+            else if (response?.Code == FeeApproval.SentCode)
+            {
+                await Alert.ShowWarning(response.Message ?? "Sent for approval.");
+                await OnClose.InvokeAsync();
+            }
             else
                 await Alert.ShowWarning(response?.Message ?? "Unable to edit the receipt.");
         }

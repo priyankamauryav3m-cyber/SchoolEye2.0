@@ -1,0 +1,54 @@
+@page "/login"
+@layout EmptyLayout
+
+<div class="login-card">
+    <div class="login-side">
+        <div class="logo"><i class="bi bi-mortarboard-fill"></i></div>
+        <h2>SchoolEye FeeMgt</h2>
+        <ul>
+            <li><i class="bi bi-cash-coin"></i>Challans, receipts and advance</li>
+            <li><i class="bi bi-journal-text"></i>Four ledgers, always reconciled</li>
+            <li><i class="bi bi-check2-square"></i>Maker-checker approvals</li>
+            <li><i class="bi bi-file-earmark-spreadsheet"></i>Fee reports with Excel export</li>
+        </ul>
+    </div>
+    <div class="login-form">
+        <h1 class="h4 mb-1">Sign in</h1>
+        <p class="text-secondary small mb-4">Use your SchoolEye FeeMgt user id.</p>
+        <EditForm Model="_model" OnValidSubmit="SignIn" FormName="login">
+            <DataAnnotationsValidator />
+            <div class="form-floating mb-2">
+                <InputText id="uid" class="form-control" @bind-Value="_model.UserId" placeholder="User id" autocomplete="username" />
+                <label for="uid">User id</label>
+                <ValidationMessage For="() => _model.UserId" />
+            </div>
+            <div class="form-floating mb-3">
+                <InputText id="pwd" type="password" class="form-control" @bind-Value="_model.Password" placeholder="Password" autocomplete="current-password" />
+                <label for="pwd">Password</label>
+                <ValidationMessage For="() => _model.Password" />
+            </div>
+            @if (_error is not null) { <div class="alert alert-danger py-2 small">@_error</div> }
+            <SaveUpdateButton Text="Sign in" BusyText="Signing in…" Icon="bi-box-arrow-in-right" IsBusy="_busy" CssClass="btn-primary w-100" />
+        </EditForm>
+    </div>
+</div>
+
+@code {
+    private readonly LoginRequest _model = new();
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && await Auth.EnsureLoadedAsync()) Nav.NavigateTo("/");
+    }
+
+    private async Task SignIn()
+    {
+        _busy = true; _error = null;
+        var r = await Api.PostAsync<LoginResponse>("api/auth/login", _model);
+        _busy = false;
+        if (r.Success && r.Data is not null) { await Auth.SignInAsync(r.Data); Nav.NavigateTo("/"); }
+        else _error = r.Message;
+    }
+}

@@ -1,0 +1,416 @@
+@page "/receipts/{Id:long}"
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_d?.Header is { } h)
+{
+    <PageHeading Title="@($"Receipt {h.ReceiptNo}")" Subtitle="@($"{h.StudentName} ({h.StudentNo}) · {Fmt.Date(h.ReceiptDate)} · {h.PaymentMode} via {Fmt.Pretty(h.Channel)} · revision {h.RevisionNo}")">
+        <StatusBadge Status="@h.Status" />
+        @if (h.ClearanceStatus != "NA") { <StatusBadge Status="@h.ClearanceStatus" /> }
+        @if (Auth.CanPost)
+        {
+            @if (h.Status == "POSTED")
+            {
+                <button class="btn btn-sm btn-primary" @onclick="() => Open(Mode.Edit)"><i class="bi bi-pencil-square"></i> Edit amount / fee heads</button>
+            }
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => Open(Mode.Revise)"><i class="bi bi-card-text"></i> Correct details</button>
+            @if (h.Status == "POSTED" && _d.Allocations.Any(a => a.FundingType == "RECEIPT" && a.ActiveAmount > 0))
+            {
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => Open(Mode.Reallocate)"><i class="bi bi-shuffle"></i> Move allocation</button>
+            }
+            @if (h.Status == "POSTED")
+            {
+                <button class="btn btn-sm btn-outline-danger" @onclick="() => Open(Mode.Cancel)"><i class="bi bi-x-circle"></i> Cancel receipt</button>
+            }
+        }
+        <a class="btn btn-sm btn-outline-secondary" href="events/@h.FinancialEventId"><i class="bi bi-diagram-3"></i> Postings</a>
+    </PageHeading>
+
+    <div class="row g-3 mb-3">
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Current amount" Icon="bi-cash-stack" Tone="green" Value="@Fmt.Money(h.CurrentAmount)" Hint="@($"Original {Fmt.Money(h.OriginalAmount)}")" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Paid challans directly" Icon="bi-receipt" Tone="blue" Value="@Fmt.Money(_d.Conservation?.DirectAllocated ?? 0)" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Via advance / still advance" Icon="bi-piggy-bank" Tone="purple" Value="@($"{Fmt.Money(_d.Conservation?.AllocatedFromAdvance ?? 0)} / {Fmt.Money(_d.Conservation?.AdvanceRemaining ?? 0)}")" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Receipt conservation" Icon="@((_d.Conservation?.Difference ?? 0) == 0 ? "bi-shield-check" : "bi-exclamation-octagon")" Tone="@((_d.Conservation?.Difference ?? 0) == 0 ? "green" : "red")" Value="@((_d.Conservation?.Difference ?? 0) == 0 ? "Balanced" : $"Off by {Fmt.Money(_d.Conservation!.Difference)}")"
+                                       ValueClass="@((_d.Conservation?.Difference ?? 0) == 0 ? "text-success" : "text-danger")" Hint="@($"Refunded {Fmt.Money(_d.Conservation?.Refunded ?? 0)} · held in {h.CashAccountCode} {h.CashAccountName}")" /></div>
+    </div>
+
+    @if (_d.Revisions.LastOrDefault(v => v.RevisionType == "CANCEL") is { } cv)
+    {
+        <div class="alert alert-danger">@cv.NewValue (@Fmt.Pretty(cv.ReasonCode)) · @Fmt.Money(-cv.AmountDelta) returned to the payer, evidence @cv.EvidenceRef · maker @cv.MakerId · checker @cv.CheckerId ·
+            <a href="events/@cv.FinancialEventId">event @cv.FinancialEventId</a></div>
+    }
+
+    @if (_mode == Mode.Edit)
+    {
+        <div class="card mb-3 border-primary"><div class="card-header"><i class="bi bi-pencil-square"></i>Edit receipt: change the amount, and add, remove or change fee heads</div>
+            <div class="card-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-3"><div class="form-floating"><input id="ea" type="number" min="0.01" step="0.01" class="form-control text-end" @bind="_edit.NewAmount" @bind:event="oninput" /><label for="ea">Receipt amount</label></div></div>
+                    <div class="col-md-9 d-flex flex-wrap gap-3 align-items-center small">
+                        <span>Now: <strong>@Fmt.Money(h.CurrentAmount)</strong></span>
+                        <span>Change: <strong>@Fmt.Money(_edit.NewAmount - h.CurrentAmount)</strong></span>
+                        <span>On fee heads: <strong>@Fmt.Money(_edit.Lines.Sum(l => l.NewAmount))</strong></span>
+                        @if (EditLeft >= 0) { <span>Left as advance: <strong>@Fmt.Money(EditLeft)</strong></span> }
+                        else
+                        {
+                            <span class="text-danger">Fee heads are @Fmt.Money(-EditLeft) more than the receipt has.</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _edit.NewAmount -= EditLeft">Raise receipt to @Fmt.Money(_edit.NewAmount - EditLeft)</button>
+                        }
+                    </div>
+                </div>
+                <div class="table-responsive"><table class="table table-sm mb-2">
+                    <thead><tr><th>Challan</th><th>Head</th><th>Month</th><th class="num">Demand</th><th class="num">Most this receipt can pay</th><th class="num">Pays now</th><th style="width:160px" class="num">New amount</th><th style="width:170px"></th></tr></thead>
+                    <tbody>
+                    @foreach (var el in _editLines)
+                    {
+                        var info = el; var line = _edit.Lines.First(x => x.ChallanLineId == info.ChallanLineId);
+                        <tr @key="info.ChallanLineId" class="@(line.NewAmount != line.OldAmount ? "table-warning" : "")">
+                            <td><a href="challans/@info.ChallanId">@info.ChallanNo</a></td><td>@(info.HeadName ?? info.HeadId.ToString())</td><td>@Fmt.Month(info.MonthNoFor)</td>
+                            <td class="num">@Fmt.Money(info.Demand)</td><td class="num">@Fmt.Money(Most(info))</td><td class="num">@Fmt.Money(line.OldAmount)</td>
+                            <td><input type="number" min="0" max="@Most(info)" step="0.01" aria-label="New amount" class="form-control form-control-sm text-end @(line.NewAmount < 0 || line.NewAmount > Most(info) ? "is-invalid" : "")" @bind="line.NewAmount" @bind:event="oninput" /></td>
+                            <td>@if (line.NewAmount > 0) { <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => line.NewAmount = 0">Remove</button> }
+                                else { <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => line.NewAmount = Most(info)">Add</button> }
+                                @if (line.NewAmount < line.OldAmount)
+                                {
+                                    <label class="d-block small mt-1"><input type="checkbox" class="form-check-input" @bind="line.RemoveDemand" /> Remove fee also</label>
+                                }</td>
+                        </tr>
+                    }
+                    @foreach (var nl in NewLines)
+                    {
+                        var line = nl;
+                        <tr @key="line" class="table-success">
+                            <td><span class="st st-info">New challan</span></td><td>@(_heads.FirstOrDefault(x => x.HeadId == line.HeadId)?.HeadName)</td><td>@Fmt.Month(line.MonthNoFor ?? 0)</td>
+                            <td class="num">@Fmt.Money(line.NewAmount)</td><td></td><td class="num">@Fmt.Money(0)</td>
+                            <td><input type="number" min="0.01" step="0.01" aria-label="New fee amount" class="form-control form-control-sm text-end @(line.NewAmount <= 0 ? "is-invalid" : "")" @bind="line.NewAmount" @bind:event="oninput" /></td>
+                            <td><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _edit.Lines.Remove(line)">Remove</button></td>
+                        </tr>
+                    }
+                    @if (_editLines.Count == 0 && !NewLines.Any()) { <tr><td colspan="8" class="text-center text-secondary py-2">No open fee lines; the whole amount is advance.</td></tr> }
+                    </tbody>
+                </table></div>
+                <div class="row g-2 align-items-end mb-2">
+                    <div class="col-md-4"><label class="form-label small" for="nh">Add any other fee head</label>
+                        <select id="nh" class="form-select form-select-sm" @bind="_newHead"><option value="0">Select…</option>@foreach (var x in _heads) { <option value="@x.HeadId">@x.HeadName</option> }</select></div>
+                    <div class="col-md-2"><label class="form-label small" for="nmo">Month</label>
+                        <select id="nmo" class="form-select form-select-sm" @bind="_newMonth">@foreach (var mo in FeeLookups.SessionMonths) { <option value="@mo">@Fmt.Month(mo)</option> }</select></div>
+                    <div class="col-md-2"><label class="form-label small" for="nha">Amount</label>
+                        <input id="nha" type="number" min="0.01" step="0.01" class="form-control form-control-sm text-end" @bind="_newHeadAmount" /></div>
+                    <div class="col-md-3"><button type="button" class="btn btn-sm btn-outline-success" @onclick="AddNewHead"><i class="bi bi-plus"></i> Add fee head</button></div>
+                </div>
+                <div class="small text-secondary mb-3">A fee head that is on no challan gets its own challan when the edit is approved, already paid by this receipt. A removed head is due again unless you tick "Remove fee also".</div>
+                <div class="row g-2">
+                    <div class="col-md-3"><div class="form-floating"><select id="er" class="form-select" @bind="_edit.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="er">Reason</label></div></div>
+                    @if (_edit.NewAmount != h.CurrentAmount)
+                    {
+                        <div class="col-md-4"><div class="form-floating"><input id="ee" class="form-control" placeholder="e" maxlength="200" @bind="_edit.EvidenceRef" /><label for="ee">Evidence (cash count, voucher, bank line)</label></div></div>
+                    }
+                    <div class="col-md-5"><div class="form-floating"><input id="em" class="form-control" placeholder="r" maxlength="500" @bind="_edit.Remarks" /><label for="em">Remarks</label></div></div>
+                </div>
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="Send edit for approval" Icon="bi-send" ButtonType="button" IsBusy="_busy" Disabled="!EditValid" OnClick="SubmitEdit" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    @if (_mode == Mode.Cancel)
+    {
+        var paid = _d.Allocations.Where(a => a.ActiveAmount > 0).ToList();
+        <div class="card mb-3 border-danger"><div class="card-header text-danger"><i class="bi bi-x-circle"></i>Cancel receipt</div>
+            <div class="card-body">
+                @if ((_d.Conservation?.Refunded ?? 0) > 0)
+                {
+                    <div class="alert alert-warning mb-0">@Fmt.Money(_d.Conservation!.Refunded) of this receipt was already refunded, so it cannot be cancelled. Edit the amount down to @Fmt.Money(_d.Conservation.Refunded) instead.</div>
+                }
+                else
+                {
+                    <p>The full <strong>@Fmt.Money(h.CurrentAmount)</strong> is returned to the payer from @h.CashAccountName. This happens when an approver posts it:</p>
+                    <table class="table table-sm">
+                        <thead><tr><th>Effect</th><th>Student</th><th>Where the money is now</th><th class="num">Amount</th></tr></thead>
+                        <tbody>
+                        @foreach (var a in paid)
+                        { <tr><td>Due again</td><td>@a.StudentNo</td><td>@a.ChallanNo · @a.HeadName @Fmt.Month(a.MonthNoFor) @if (a.FundingType == "ADVANCE") { <span class="text-secondary">(advance adjustment @a.AdjustmentNo is reversed)</span> }</td><td class="num">@Fmt.Money(a.ActiveAmount)</td></tr> }
+                        @foreach (var l in _d.Lots.Where(l => l.RemainingAmount > 0))
+                        { <tr><td>Removed from advance</td><td>@l.StudentNo</td><td>Unused advance, lot @l.LotId</td><td class="num">@Fmt.Money(l.RemainingAmount)</td></tr> }
+                        </tbody>
+                        <tfoot><tr><th colspan="3">Total returned</th><th class="num">@Fmt.Money(paid.Sum(a => a.ActiveAmount) + _d.Lots.Sum(l => l.RemainingAmount))</th></tr></tfoot>
+                    </table>
+                    @if (_d.ReopenableChallans.Count > 0)
+                    {
+                        <p class="mb-1">This receipt had also paid these challans, which were cancelled later. Ticked challans are reopened and their full demand is due again:</p>
+                        <table class="table table-sm">
+                            <thead><tr><th style="width:80px">Reopen</th><th>Challan</th><th>Student</th><th class="num">Paid by this receipt</th><th class="num">Due again</th></tr></thead>
+                            <tbody>
+                            @foreach (var item in _d.ReopenableChallans)
+                            {
+                                var ch = item;
+                                <tr @key="ch.ChallanId">
+                                    <td><input type="checkbox" class="form-check-input" aria-label="@($"Reopen {ch.ChallanNo}")" checked="@_cancel.ReopenChallanIds!.Contains(ch.ChallanId)" @onchange="e => ToggleReopen(ch.ChallanId, e.Value is true)" /></td>
+                                    <td><a href="challans/@ch.ChallanId">@ch.ChallanNo</a> @if (ch.DuplicateOf is not null) { <span class="text-danger small">@ch.DuplicateOf already charges the same head and month</span> }</td>
+                                    <td>@ch.StudentNo</td><td class="num">@Fmt.Money(ch.PaidByThisReceipt)</td><td class="num">@Fmt.Money(ch.Demand)</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    }
+                    <p>Total due again after this cancellation: <strong>@Fmt.Money(CancelDue)</strong></p>
+                    <div class="row g-2">
+                        <div class="col-md-3"><div class="form-floating"><select id="xr" class="form-select" @bind="_cancel.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="xr">Reason</label></div></div>
+                        <div class="col-md-4"><div class="form-floating"><input id="xe" class="form-control" placeholder="e" maxlength="200" @bind="_cancel.EvidenceRef" /><label for="xe">Return proof (voucher no., UTR, cheque)</label></div></div>
+                        <div class="col-md-5"><div class="form-floating"><input id="xm" class="form-control" placeholder="r" maxlength="500" @bind="_cancel.Remarks" /><label for="xm">Remarks</label></div></div>
+                    </div>
+                }
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="Send cancellation for approval" Icon="bi-send" CssClass="btn-danger" ButtonType="button" IsBusy="_busy" Disabled="(_d.Conservation?.Refunded ?? 0) > 0" OnClick="SubmitCancel" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    @if (_mode == Mode.Revise)
+    {
+        <div class="card mb-3 border-primary"><div class="card-header"><i class="bi bi-card-text"></i>Correct receipt (metadata posts now; anything that changes money goes to an approver)</div>
+            <div class="card-body row g-2">
+                <div class="col-md-3"><div class="form-floating"><select id="rt" class="form-select" @bind="_rev.RevisionType">
+                    @foreach (var t in FeeLookups.RevisionTypes.Where(t => h.Status == "POSTED" || t == "METADATA")) { <option value="@t">@Describe(t)</option> }</select><label for="rt">Correction</label></div></div>
+                @switch (_rev.RevisionType)
+                {
+                    case "METADATA":
+                        <div class="col-md-3"><div class="form-floating"><select id="fn" class="form-select" @bind="_rev.FieldName"><option value="Remark">Remark</option><option value="InstrumentRef">Instrument ref</option><option value="UTRNo">UTR no</option></select><label for="fn">Field</label></div></div>
+                        <div class="col-md-6"><div class="form-floating"><input id="nv" class="form-control" placeholder="v" @bind="_rev.NewValue" /><label for="nv">New value</label></div></div>
+                        break;
+                    case "MODE":
+                        <div class="col-md-3"><div class="form-floating"><select id="nm" class="form-select" @bind="_rev.NewValue"><option value="">Select…</option>@foreach (var m in FeeLookups.PaymentModes.Where(m => m != h.PaymentMode)) { <option value="@m">@m</option> }</select><label for="nm">Correct mode</label></div></div>
+                        break;
+                    case "DATE":
+                        <div class="col-md-3"><div class="form-floating"><input id="nd" type="date" class="form-control" @bind="_newDate" /><label for="nd">Correct date</label></div></div>
+                        break;
+                    case "PARTY":
+                        <div class="col-md-6"><StudentPicker @bind-StudentNo="_rev.NewValue" Label="Correct student" /></div>
+                        break;
+                    case "AMOUNT_UP": case "AMOUNT_DOWN":
+                        <div class="col-md-3"><div class="form-floating"><input id="ad" type="number" min="0" step="0.01" class="form-control text-end" @bind="_rev.Amount" /><label for="ad">Difference amount</label></div></div>
+                        break;
+                }
+                @if (_rev.RevisionType is "AMOUNT_UP" or "AMOUNT_DOWN" or "DISHONOUR")
+                {
+                    <div class="col-md-6"><div class="form-floating"><input id="ev" class="form-control" placeholder="e" @bind="_rev.EvidenceRef" /><label for="ev">Evidence (bank statement line, cash count, return memo)</label></div></div>
+                }
+                <div class="col-md-3"><div class="form-floating"><select id="rr" class="form-select" @bind="_rev.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="rr">Reason</label></div></div>
+                <div class="col-md-9"><div class="form-floating"><input id="rm" class="form-control" placeholder="r" @bind="_rev.Remarks" /><label for="rm">Remarks</label></div></div>
+                <div class="col-12 small text-secondary">@Explain(_rev.RevisionType)</div>
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="@(_rev.RevisionType == "METADATA" ? "Save correction" : "Send for approval")" Icon="bi-send" ButtonType="button" IsBusy="_busy" OnClick="SubmitRevision" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    @if (_mode == Mode.Reallocate)
+    {
+        <div class="card mb-3 border-primary"><div class="card-header"><i class="bi bi-shuffle"></i>Move part of this receipt to another line of the same student (no new receipt, no cash movement)</div>
+            <div class="card-body row g-2">
+                <div class="col-md-5"><div class="form-floating"><select id="fa" class="form-select" @bind="_re.FromAllocationId"><option value="0">Select…</option>
+                    @foreach (var a in _d.Allocations.Where(a => a.FundingType == "RECEIPT" && a.ActiveAmount > 0)) { <option value="@a.AllocationId">@a.ChallanNo · @a.HeadName @Fmt.Month(a.MonthNoFor) · @Fmt.Money(a.ActiveAmount)</option> }
+                    </select><label for="fa">From allocation</label></div></div>
+                <div class="col-md-5"><div class="form-floating"><select id="tl" class="form-select" @bind="_re.ToChallanLineId"><option value="0">Select…</option>
+                    @foreach (var l in _open) { <option value="@l.ChallanLineId">@l.ChallanNo · @l.HeadName @Fmt.Month(l.MonthNoFor) · due @Fmt.Money(l.Outstanding)</option> }
+                    </select><label for="tl">To open line</label></div></div>
+                <div class="col-md-2"><div class="form-floating"><input id="ra" type="number" step="0.01" min="0" class="form-control text-end" @bind="_re.Amount" /><label for="ra">Amount</label></div></div>
+                <div class="col-md-4"><div class="form-floating"><select id="rr2" class="form-select" @bind="_re.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="rr2">Reason</label></div></div>
+                <div class="col-md-8"><div class="form-floating"><input id="rm2" class="form-control" placeholder="r" @bind="_re.Remarks" /><label for="rm2">Remarks</label></div></div>
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="Send for approval" Icon="bi-send" ButtonType="button" IsBusy="_busy" OnClick="SubmitReallocation" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-diagram-3"></i>Where this money went</div><div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>#</th><th>Challan</th><th>Head</th><th>Month</th><th>How</th><th class="num">Allocated</th><th class="num">Released</th><th class="num">Active</th></tr></thead>
+            <tbody>@foreach (var a in _d.Allocations)
+            { <tr class="@(a.ActiveAmount == 0 ? "text-secondary" : "")"><td>@a.AllocationId</td><td><a href="challans/@a.ChallanId">@a.ChallanNo</a></td><td>@a.HeadName</td><td>@Fmt.Month(a.MonthNoFor)</td>
+                  <td>@(a.FundingType == "ADVANCE" ? $"via advance lot {a.SourceLotId}" : a.AllocationKind == "REALLOC" ? "moved here" : "direct")</td>
+                  <td class="num">@Fmt.Money(a.AllocatedAmount)</td><td class="num">@Fmt.Money(a.ReleasedAmount)</td><td class="num">@Fmt.Money(a.ActiveAmount)</td></tr> }
+            @if (_d.Allocations.Count == 0) { <tr><td colspan="8" class="text-secondary text-center py-3">Nothing allocated; the amount is held as advance.</td></tr> }</tbody>
+        </table>
+    </div></div>
+
+    @if (_d.Lots.Count > 0)
+    {
+        <div class="card mb-3"><div class="card-header"><i class="bi bi-piggy-bank"></i>Advance lots created from this receipt</div><div class="card-body p-0">
+            <table class="table table-sm mb-0"><thead><tr><th>Lot</th><th>Student</th><th>Origin</th><th>Came from</th><th class="num">Original</th><th class="num">Remaining</th></tr></thead>
+                <tbody>@foreach (var l in _d.Lots)
+                { <tr><td>@l.LotId</td><td>@l.StudentNo</td><td>@Fmt.Pretty(l.OriginType)</td><td>@(l.ProvenanceChallanNo ?? "-")</td><td class="num">@Fmt.Money(l.OriginalAmount)</td><td class="num">@Fmt.Money(l.RemainingAmount)</td></tr> }</tbody></table>
+        </div></div>
+    }
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-clock-history"></i>Revision history</div><div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Rev</th><th>Type</th><th>Field</th><th>Old</th><th>New</th><th class="num">Amount change</th><th>Evidence</th><th>Reason</th><th>Maker / checker</th><th>When</th></tr></thead>
+            <tbody><tr class="text-secondary"><td>1</td><td colspan="9">Original receipt @Fmt.Money(h.OriginalAmount) by @h.CreatedBy</td></tr>
+            @foreach (var v in _d.Revisions)
+            { <tr><td>@v.RevisionNo</td><td>@Fmt.Pretty(v.RevisionType)</td><td>@v.FieldName</td><td>@v.OldValue</td><td>@v.NewValue</td><td class="num">@(v.AmountDelta == 0 ? "" : Fmt.Money(v.AmountDelta))</td>
+                  <td class="small">@(v.EvidenceRef?.StartsWith("IDEM:") == true ? "" : v.EvidenceRef)</td><td>@Fmt.Pretty(v.ReasonCode)</td><td>@v.MakerId / @v.CheckerId</td><td>@Fmt.DateTime(v.CreatedAtUtc)</td></tr> }</tbody>
+        </table>
+    </div></div>
+}
+</LoadingBlock>
+
+@code {
+    [Parameter] public long Id { get; set; }
+    private enum Mode { None, Revise, Reallocate, Edit, Cancel }
+    private Mode _mode;
+    private ReceiptDetailDto? _d; private bool _loading = true; private string? _error; private bool _busy;
+    private ReviseReceiptRequest _rev = new() { FieldName = "Remark" };
+    private ReallocateRequest _re = new();
+    private List<OpenLineDto> _open = new();
+    private DateTime? _newDate;
+    private EditReceiptRequest _edit = new();
+    private CancelReceiptRequest _cancel = new();
+    private List<ReceiptEditLineDto> _editLines = new();
+    private List<FeeHeadDto> _heads = new();
+    private int _newHead, _newMonth = DateTime.Today.Month;
+    private decimal _newHeadAmount;
+    private IEnumerable<ReceiptEditLineInput> NewLines => _edit.Lines.Where(l => l.ChallanLineId == 0);
+
+    private async Task AddNewHead()
+    {
+        if (_newHead == 0 || _newHeadAmount <= 0) { await Ui.Error("Choose a fee head and enter its amount."); return; }
+        if (NewLines.Any(l => l.HeadId == _newHead && l.MonthNoFor == _newMonth)) { await Ui.Error("This fee head and month is already added. Change its amount in the table."); return; }
+        var due = _editLines.FirstOrDefault(i => i.HeadId == _newHead && i.MonthNoFor == _newMonth
+            && _edit.Lines.First(l => l.ChallanLineId == i.ChallanLineId) is var l && !(l.RemoveDemand && l.NewAmount < l.OldAmount) && l.NewAmount < Most(i));
+        if (due is not null) { await Ui.Error($"This fee head and month is already due on {due.ChallanNo}. Enter the amount on that line."); return; }
+        _edit.Lines.Add(new ReceiptEditLineInput { HeadId = _newHead, MonthNoFor = _newMonth, NewAmount = _newHeadAmount });
+        _newHead = 0; _newHeadAmount = 0;
+    }
+
+    private decimal CancelDue => _d!.Allocations.Sum(a => a.ActiveAmount)
+        + _d.ReopenableChallans.Where(c => _cancel.ReopenChallanIds!.Contains(c.ChallanId)).Sum(c => c.Demand);
+
+    private void ToggleReopen(long challanId, bool on)
+    {
+        _cancel.ReopenChallanIds!.Remove(challanId);
+        if (on) _cancel.ReopenChallanIds.Add(challanId);
+    }
+
+    private static decimal Most(ReceiptEditLineDto l) => l.PaidByThisReceipt + l.Outstanding;
+    private decimal OwnAdvance => _d!.Lots.Where(l => l.StudentNo == _d.Header!.StudentNo).Sum(l => l.RemainingAmount);
+    /// <summary>Advance this receipt would still hold after the edit; negative when the heads need more than it has.</summary>
+    private decimal EditLeft => OwnAdvance + _edit.NewAmount - _d!.Header!.CurrentAmount - _edit.Lines.Sum(l => l.NewAmount - l.OldAmount);
+    private bool EditValid => _edit.NewAmount > 0 && EditLeft >= 0
+        && (_edit.NewAmount != _d!.Header!.CurrentAmount || _edit.Lines.Any(l => l.NewAmount != l.OldAmount))
+        && NewLines.All(l => l.NewAmount > 0)
+        && _editLines.All(i => _edit.Lines.First(l => l.ChallanLineId == i.ChallanLineId).NewAmount is var n && n >= 0 && n <= Most(i));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<ReceiptDetailDto>($"api/receipts/{Id}");
+        _d = r.Data; _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+
+    private async Task Open(Mode m)
+    {
+        if (m == Mode.Edit)
+        {
+            // header and lines must be from the same moment, so reload both
+            await Load();
+            var r = await Api.GetAsync<List<ReceiptEditLineDto>>($"api/receipts/{Id}/edit-lines");
+            if (!r.Success || _d?.Header is null) { await Ui.Error(r.Message); return; }
+            _editLines = r.Data ?? new();
+            if (_heads.Count == 0)
+            {
+                var masters = await Api.GetAsync<MastersDto>("api/masters");
+                _heads = masters.Data?.Heads.Where(x => x.IsActive).OrderBy(x => x.DisplayOrder).ToList() ?? new();
+            }
+            (_newHead, _newHeadAmount) = (0, 0);
+            _edit = new EditReceiptRequest
+            {
+                ReceiptId = Id, NewAmount = _d.Header.CurrentAmount, ExpectedRevisionNo = _d.Header.RevisionNo,
+                Lines = _editLines.Select(l => new ReceiptEditLineInput { ChallanLineId = l.ChallanLineId, OldAmount = l.PaidByThisReceipt, NewAmount = l.PaidByThisReceipt, RemoveDemand = l.AddedByReceiptEdit }).ToList()
+            };
+        }
+        if (m == Mode.Cancel) { await Load(); _cancel = new CancelReceiptRequest { ReceiptId = Id, ReopenChallanIds = _d!.ReopenableChallans.Where(c => c.DuplicateOf is null).Select(c => c.ChallanId).ToList() }; }
+        _mode = m;
+        if (m == Mode.Revise) _rev = new ReviseReceiptRequest { ReceiptId = Id, FieldName = "Remark" };
+        if (m == Mode.Reallocate)
+        {
+            _re = new ReallocateRequest { ReceiptId = Id };
+            var r = await Api.GetAsync<List<OpenLineDto>>($"api/students/{Fmt.Q(_d!.Header!.StudentNo)}/open-lines");
+            _open = r.Data ?? new();
+        }
+    }
+
+    private static string Describe(string t) => t switch
+    {
+        "METADATA" => "Remark / reference", "MODE" => "Payment mode", "DATE" => "Receipt date", "PARTY" => "Wrong student",
+        "AMOUNT_UP" => "Amount was higher", "AMOUNT_DOWN" => "Amount was lower", "DISHONOUR" => "Cheque / DD returned", _ => t
+    };
+
+    private static string Explain(string t) => t switch
+    {
+        "METADATA" => "No ledger effect. Posts immediately.",
+        "MODE" => "Moves the money between cash, bank, gateway or cheque-clearing accounts in the GL. Allocations do not change.",
+        "DATE" => "Reverses the postings on the old date and reposts them on the new date. Both dates must be in open periods.",
+        "PARTY" => "Releases this receipt's allocations to advance and transfers the whole receipt to the correct student. Blocked if part was already refunded or applied from advance.",
+        "AMOUNT_UP" => "The extra money becomes advance (receipt-correction lot) for the same student.",
+        "AMOUNT_DOWN" => "Unused advance from this receipt is reduced first, then the latest challans it pays, directly or through advance, are due again. To choose the fee heads yourself use Edit amount / fee heads.",
+        "DISHONOUR" => "Reverses the whole receipt, including any part used through advance, and the dues reopen. Only for an uncleared cheque or DD.",
+        _ => ""
+    };
+
+    private async Task SubmitRevision()
+    {
+        if (string.IsNullOrEmpty(_rev.ReasonCode)) { await Ui.Error("Choose a reason."); return; }
+        if (_rev.RevisionType != "METADATA" && !await Ui.Confirm("Send correction?", $"{Describe(_rev.RevisionType)}: an approver must post it.", "Send for approval")) return;
+        _busy = true; _rev.ReceiptId = Id;
+        if (_rev.RevisionType != "METADATA") _rev.FieldName = null;
+        if (_rev.RevisionType == "DATE") _rev.NewValue = _newDate?.ToString("yyyy-MM-dd");
+        var r = await Api.PostAsync($"api/receipts/{Id}/revise", _rev);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; await Load(); }
+    }
+
+    private async Task SubmitEdit()
+    {
+        if (string.IsNullOrEmpty(_edit.ReasonCode)) { await Ui.Error("Choose a reason."); return; }
+        var delta = _edit.NewAmount - _d!.Header!.CurrentAmount;
+        if (delta != 0 && string.IsNullOrWhiteSpace(_edit.EvidenceRef)) { await Ui.Error("Enter the evidence for the amount change."); return; }
+        var changed = _edit.Lines.Where(l => l.NewAmount != l.OldAmount).ToList();
+        if (!await Ui.Confirm("Send receipt edit?", $"Amount {Fmt.Money(_d.Header.CurrentAmount)} to {Fmt.Money(_edit.NewAmount)}, {changed.Count} fee head(s) change. An approver must post it.", "Send for approval")) return;
+        _busy = true;
+        var body = new EditReceiptRequest { IdempotencyKey = _edit.IdempotencyKey, ReceiptId = Id, NewAmount = _edit.NewAmount, ExpectedRevisionNo = _edit.ExpectedRevisionNo, Lines = changed,
+            EvidenceRef = delta == 0 ? null : _edit.EvidenceRef, ReasonCode = _edit.ReasonCode, Remarks = _edit.Remarks };
+        var r = await Api.PostAsync($"api/receipts/{Id}/edit", body);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; await Load(); }
+    }
+
+    private async Task SubmitCancel()
+    {
+        if (string.IsNullOrEmpty(_cancel.ReasonCode) || string.IsNullOrWhiteSpace(_cancel.EvidenceRef)) { await Ui.Error("Choose a reason and enter the return proof."); return; }
+        if (!await Ui.Confirm("Cancel this receipt?", $"{Fmt.Money(_d!.Header!.CurrentAmount)} is returned and {Fmt.Money(CancelDue)} is due again. An approver must post it. A cancelled receipt cannot be reopened.", "Send for approval")) return;
+        _busy = true;
+        var r = await Api.PostAsync($"api/receipts/{Id}/cancel", _cancel);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; await Load(); }
+    }
+
+    private async Task SubmitReallocation()
+    {
+        if (_re.FromAllocationId == 0 || _re.ToChallanLineId == 0 || _re.Amount <= 0 || string.IsNullOrEmpty(_re.ReasonCode))
+        { await Ui.Error("Choose the allocation, the target line, an amount and a reason."); return; }
+        _busy = true;
+        var r = await Api.PostAsync($"api/receipts/{Id}/reallocate", _re);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; await Load(); }
+    }
+}

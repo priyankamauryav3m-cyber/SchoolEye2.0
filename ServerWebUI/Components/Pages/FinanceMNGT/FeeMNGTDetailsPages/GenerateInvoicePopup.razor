@@ -99,7 +99,7 @@
 {
     @* project popup frame: custom-modal > main-popup > head-btn / modal-body / modal-footer *@
     <div class="custom-modal row m-0 gip">
-        <div class="@(ShowStudentPanel ? "col-12 col-md-11 col-xl-12" : "col-12 col-md-9 col-xl-6")">
+        <div class="@(ShowStudentPanel ? "col-12 col-md-11 col-xl-12" : "col-12 col-md-9 col-xl-7")">
             <div class="modal-content clearfix main-popup overflow-visible">
                 <div class="head-btn">
                     <h5 class="modal-title">@Title</h5>
@@ -217,7 +217,7 @@
                                     @foreach (var pt in PeriodTypeList)
                                     {
                                         var name = pt.PeriodTypeName;
-                                        <button type="button" class="gip-chip @(studentInvoice.PeriodType == name ? "on" : "")" @onclick="() => SelectPeriodType(name)">@name</button>
+                                        <button type="button" class="gip-chip @(studentInvoice.PeriodType == name ? "on" : "")" @onclick="() => ChoosePeriodType(name)">@name</button>
                                     }
                                 </div>
 
@@ -259,6 +259,10 @@
                                         }
                                     </div>
                                 }
+                                @if (AllPeriodsInvoiced)
+                                {
+                                    <div class="small text-success mt-1">No period is left to generate for this student and invoice type.</div>
+                                }
                                 @if (ShowErrors && string.IsNullOrEmpty(studentInvoice.PeriodType))
                                 {
                                     <div class="gip-error">Select a period type.</div>
@@ -284,7 +288,7 @@
                                     @foreach (var it in InvoiceTypelist)
                                     {
                                         var id = it.InvoiceTypeId;
-                                        <button type="button" class="gip-chip @(studentInvoice.InvoiceTypeId == id ? "on" : "")" @onclick="() => studentInvoice.InvoiceTypeId = id">@it.InvoiceTypeName</button>
+                                        <button type="button" class="gip-chip @(studentInvoice.InvoiceTypeId == id ? "on" : "")" @onclick="() => ChooseInvoiceType(id)">@it.InvoiceTypeName</button>
                                     }
                                 </div>
                                 @if (ShowErrors && studentInvoice.InvoiceTypeId == 0)
@@ -510,6 +514,7 @@
     {
         PickStudents = IsSingleStudentMode;
         await Task.WhenAll(LoadClasses(), LoadPeriodTypes(), LoadInvoiceTypes());
+        await SelectMappedPeriodType();
     }
 
     private async Task LoadClasses()
@@ -671,6 +676,7 @@
             if (request != studentRequestNo)
                 return;
             Students = result;
+            await SelectMappedPeriodType();
             await ShowFirstPage();
         }
         catch (Exception ex)
@@ -701,10 +707,11 @@
         await ShowFirstPage();
     }
 
-    private void SelectShownStudents()
+    private async Task SelectShownStudents()
     {
         foreach (var student in FilteredStudents)
             student.IsSelected = true;
+        await SelectMappedPeriodType();
     }
 
     private async Task ClearStudents()
@@ -722,6 +729,7 @@
 
     private async Task AfterStudentTicked()
     {
+        await SelectMappedPeriodType();
         if (!OnlySelected)
             return;
         if (SelectedStudentCount == 0)
@@ -731,6 +739,134 @@
     }
 
     // ---------------- period ----------------
+
+    private bool periodTypeChosen;       // user clicked a period type -> it is not changed automatically any more
+    private bool periodsTouched;         // user ticked the periods himself -> they are not changed automatically
+    private bool AllPeriodsInvoiced;
+    private int mappedRequestNo;
+    private int mappedStudentId;         // the single selected student the two values below belong to
+    private string? mappedPeriodType;
+    private List<SearchStudentBalanceDto>? mappedInvoices;   // null = could not be loaded, then no period is ticked
+
+    private async Task ChoosePeriodType(string? periodType)
+    {
+        if (studentInvoice.PeriodType == periodType)
+            return;
+        periodTypeChosen = true;
+        periodsTouched = false;
+        await SelectPeriodType(periodType);
+        SelectNextPeriod();
+    }
+
+    private void ChooseInvoiceType(int invoiceTypeId)
+    {
+        studentInvoice.InvoiceTypeId = invoiceTypeId;
+        SelectNextPeriod();
+    }
+
+    // exactly one student selected -> his own (mapped) period type and his next period without an invoice are selected
+    private async Task SelectMappedPeriodType()
+    {
+        if (IsPeriodTypeLoading || IsInvoiceTypeLoading)
+            return;
+        var student = SelectedStudentCount == 1 ? Students.First(x => x.IsSelected) : null;
+        if (student != null && student.StudentId == mappedStudentId)
+            return;
+
+        var request = ++mappedRequestNo;
+        // the ticked period belonged to the previous student only
+        if (mappedStudentId != 0 && !periodsTouched)
+            ClearPeriods();
+        mappedStudentId = 0;
+        mappedPeriodType = null;
+        mappedInvoices = null;
+        AllPeriodsInvoiced = false;
+        if (student == null || string.IsNullOrWhiteSpace(student.ControlNo))
+            return;
+
+        mappedStudentId = student.StudentId;
+        var typeTask = LoadStudentPeriodType(student);
+        var invoiceTask = LoadStudentInvoices(student);
+        await Task.WhenAll(typeTask, invoiceTask);
+        // selection changed while loading
+        if (request != mappedRequestNo)
+            return;
+        mappedPeriodType = typeTask.Result;
+        mappedInvoices = invoiceTask.Result;
+        if (mappedPeriodType != null && !periodTypeChosen)
+            await SelectPeriodType(mappedPeriodType);
+        if (request == mappedRequestNo)
+            SelectNextPeriod();
+        StateHasChanged();
+    }
+
+    // StudentFee/GetStudentDetailsForFee, same API as Fee Collection
+    private async Task<string?> LoadStudentPeriodType(StudentClassModal student)
+    {
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<StudentDetailsForFee>>>("StudentFee/GetStudentDetailsForFee",
+                new StudentDetailsForFeeRequest
+                {
+                    GroupCode = GroupCode ?? "",
+                    BranchCode = BranchCode ?? "",
+                    SessionId = SessionId,
+                    ControlNo = student.ControlNo!.Trim()
+                });
+            var mapped = response?.Data?.FirstOrDefault(x => x.StudentId == student.StudentId)?.PeriodType?.Trim();
+            return PeriodTypeList.FirstOrDefault(x => string.Equals(x.PeriodTypeName?.Trim(), mapped, StringComparison.OrdinalIgnoreCase))?.PeriodTypeName;
+        }
+        catch (Exception ex)
+        {
+            // not blocking: the period type can still be chosen by hand
+            Console.WriteLine($"Error loading student period type: {ex.Message}");
+            return null;
+        }
+    }
+
+    // same API as Invoice Generation
+    private async Task<List<SearchStudentBalanceDto>?> LoadStudentInvoices(StudentClassModal student)
+    {
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<SearchStudentBalanceDto>>>("StudentFeeInvoice/GetStudentGenerateInvoiceFee",
+                new SearchStudentBalanceDto
+                {
+                    GroupCode = GroupCode,
+                    BranchCode = BranchCode,
+                    SessionId = SessionId,
+                    StudentNo = student.ControlNo!.Trim()
+                });
+            return response?.Success == true && response.Data != null
+                ? response.Data.Where(x => x.StudentId == 0 || x.StudentId == student.StudentId).ToList()
+                : null;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading student invoices: {ex.Message}");
+            return null;
+        }
+    }
+
+    private void SelectNextPeriod()
+    {
+        AllPeriodsInvoiced = false;
+        if (periodsTouched || mappedInvoices == null || mappedPeriodType == null || studentInvoice.InvoiceTypeId == 0
+            || feeCollectionPeriodlist.Count == 0 || studentInvoice.PeriodType != mappedPeriodType)
+            return;
+        var next = NextInvoicePeriod.Find(feeCollectionPeriodlist, mappedInvoices, studentInvoice.InvoiceTypeId);
+        foreach (var item in feeCollectionPeriodlist)
+            item.IsSelected = item == next;
+        AllPeriodsInvoiced = next == null;
+        SelectAllPeriod = feeCollectionPeriodlist.All(x => x.IsSelected);
+    }
+
+    private void ClearPeriods()
+    {
+        foreach (var item in feeCollectionPeriodlist)
+            item.IsSelected = false;
+        SelectAllPeriod = false;
+    }
 
     private async Task SelectPeriodType(string? periodType)
     {
@@ -775,12 +911,14 @@
 
     private void TogglePeriod(FeeCollectionPeriodConfig period)
     {
+        periodsTouched = true;
         period.IsSelected = !period.IsSelected;
         SelectAllPeriod = feeCollectionPeriodlist.Any() && feeCollectionPeriodlist.All(x => x.IsSelected);
     }
 
     private void ToggleAllPeriods()
     {
+        periodsTouched = true;
         SelectAllPeriod = !SelectAllPeriod;
         foreach (var item in feeCollectionPeriodlist)
             item.IsSelected = SelectAllPeriod;
@@ -843,10 +981,12 @@
         IsLoading = true;
         StateHasChanged();
         bool generated = false;
+        string? message = null;
         try
         {
             var apiResponse = await httpService.Post<ApiResponse<string>>("StudentFeeInvoice/StudentChallanGenerate", studentInvoice);
             generated = apiResponse != null && apiResponse.Success && apiResponse.Code == 1;
+            message = apiResponse?.Message;
         }
         catch (Exception ex)
         {
@@ -858,7 +998,9 @@
         }
 
         if (generated)
-            await Alert.ShowSuccess("Invoice Generated Successfully");
+            await Alert.ShowSuccess(message ?? "Invoice Generated Successfully");
+        else if (!string.IsNullOrWhiteSpace(message))
+            await Alert.ShowWarning(message);
         else
             await Alert.ShowCustomAlert(Localizer["Admin"]);
 

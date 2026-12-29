@@ -83,25 +83,27 @@
                             }
                             else
                             {
+                                <div class="student-suggest-head">
+                                    <span>Student Name</span>
+                                    <span>Admission No.</span>
+                                    <span>Class</span>
+                                    <span>Father Name</span>
+                                </div>
                                 @for (int i = 0; i < filteredSuggestions.Count; i++)
                                 {
                                     var item = filteredSuggestions[i];
                                     var index = i;
                                     <div class="student-suggest-item @(index == activeSuggestion ? "active" : "")" @onclick="() => SelectStudent(item)">
                                         <div class="student-suggest-column">
-                                            <span class="student-suggest-label">Student Name</span>
                                             <span class="student-suggest-value">@item.StudentName</span>
                                         </div>
                                         <div class="student-suggest-column">
-                                            <span class="student-suggest-label">Admission No.</span>
                                             <span class="student-suggest-value">@item.ControlNo</span>
                                         </div>
                                         <div class="student-suggest-column">
-                                            <span class="student-suggest-label">Class</span>
                                             <span class="student-suggest-value">@item.ClassSection</span>
                                         </div>
                                         <div class="student-suggest-column">
-                                            <span class="student-suggest-label">Father</span>
                                             <span class="student-suggest-value">@item.FatherName</span>
                                         </div>
                                     </div>
@@ -148,7 +150,7 @@
                         </div>
                     </div>
 
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2 student-card-actions">
 
                         <div class="form-box">
                             <label class="form-label">RECEIPT DATE</label>
@@ -170,7 +172,7 @@
 
         <div class="col-12 p-1 ">
 
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2 fee-actions">
                 <div class="form-box">
                     <button type="button" class="table-btn active">Collect fee</button>
 
@@ -217,7 +219,7 @@
                                 <div class="fee-head-title" style="font-size:15px;">Fee particulars</div>
                                 <div class="fee-head-sub">Review dues and enter the amount being paid.</div>
                             </div>
-                            <div class="d-flex gap-2 mt-2">
+                            <div class="d-flex gap-2 mt-2 fee-grid-filters">
                                 <div class="form-box-group static-label mb-0" style="min-width:140px;">
                                     <select class="floating-input w-100" @bind="SelectedTillMonth" @bind:after="OnTillMonthChanged">
                                         @foreach (var month in distinctMonths)
@@ -335,7 +337,7 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center justify-content-between mt-4">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-4">
                             <div class="fee-head-sub">
                                 <i class="bi bi-info-circle"></i>
                                 You can collect a partial amount by editing "Paying now".
@@ -374,8 +376,7 @@
                     </div>
                     <div class="col-6">
                         <div class="amount-stat-label">PREVIOUS ADVANCE</div>
-                        @* advance is money the school owes the student, shown as minus (-₹1,00,000.00) *@
-                        <div class="amount-stat-value">@(IsStudentSelected ? Money(AsMinus(AdvanceAvailable)) : "-")</div>
+                        <div class="amount-stat-value">@(IsStudentSelected ? Money(AdvanceAvailable) : "-")</div>
                     </div>
                     <div class="col-6">
                         <div class="amount-stat-label">CONCESSION</div>
@@ -391,8 +392,8 @@
                         }
                     </div>
                     <div class="col-6">
-                        <div class="amount-stat-label">BALANCE</div>
-                        <div class="amount-stat-value">@Money(DisplayBalance)</div>
+                        <div class="amount-stat-label">@BalanceDisplay.Label(DisplayBalance, "BALANCE", "ADVANCE")</div>
+                        <div class="amount-stat-value">@Money(BalanceDisplay.Amount(DisplayBalance))</div>
                     </div>
                 </div>
                 <div class="amount-divider"></div>
@@ -412,7 +413,7 @@
                     </div>
                 </div>
                 <div class="d-flex align-items-center justify-content-between">
-                    <span>Remaining balance @Money(DisplayBalance)</span>
+                    <span>@BalanceDisplay.Label(DisplayBalance, "Remaining balance") @Money(BalanceDisplay.Amount(DisplayBalance))</span>
                     @if (RemainingBalance > 0)
                     {
                         <span class="balance-badge">Partial payment</span>
@@ -453,12 +454,14 @@
                     {
                         <div class="row g-2 mb-2">
                             <div class="col-12">
-                                <div class="form-box-group mb-0">
+                                <div class="form-box-group static-label mb-0">
+                                    @* click = whole amount selected (select-on-click: script.js), so typing replaces it; whole rupees only *@
                                     <input type="number"
-                                           class="floating-input"
-                                           min="0.01"
-                                           step="0.01"
-                                           @bind="@CashPaymentAmount"
+                                           class="floating-input select-on-click"
+                                           min="0"
+                                           step="any"
+                                           inputmode="numeric"
+                                           @bind="@CashPaymentText"
                                            @bind:event="oninput"
                                            @onchange="ValidateCashPaymentAmount"
                                            placeholder="Optional for cash payment" />
@@ -544,9 +547,15 @@
                         </div>
                     }
 
-                    <InputTextArea class="fee-remark" @bind-Value="adjustStudentFeeHeadWise.Remark" rows="1" placeholder="Remark * (internal note)"></InputTextArea>
+                    <label class="fee-head-sub d-block mb-1" for="fee-remark">Remarks <span class="text-danger">*</span></label>
+                    <textarea id="fee-remark" @ref="remarkBox" class="fee-remark @(IsRemarkMissing ? "remark-missing" : "")" rows="1" maxlength="250" placeholder="Enter remarks (internal note)"
+                              @bind="adjustStudentFeeHeadWise.Remark" @bind:event="oninput"></textarea>
+                    @if (IsRemarkMissing)
+                    {
+                        <small class="text-danger d-block">Please enter remarks.</small>
+                    }
 
-                    <div class="row g-2 mt-2">
+                    <div class="row g-2 mt-2 pay-actions">
                         <div class="col-4">
                             <div class="form-box">
                                 <button class="ui fade op-1 animated button form-btn w-100" tabindex="0" @onclick="OpenReceiptPreview">
@@ -610,7 +619,7 @@
                         {
                             <div class="receipt-preview-row justify-content-between">
                                 <span class="student-suggest-label">Previous advance</span>
-                                <span class="student-suggest-value">@Money(AsMinus(AdvanceAvailable))</span>
+                                <span class="student-suggest-value">@Money(AdvanceAvailable)</span>
                             </div>
                             <div class="receipt-preview-row justify-content-between">
                                 <span class="student-suggest-label">Less: advance adjusted</span>
@@ -641,7 +650,7 @@
                         }
                         <div class="receipt-preview-row justify-content-between">
                             <span class="student-suggest-label">Advance after this receipt</span>
-                            <span class="student-suggest-value text-success">@Money(AsMinus(AdvanceAfterReceipt))</span>
+                            <span class="student-suggest-value text-success">@Money(AdvanceAfterReceipt)</span>
                         </div>
                         <div class="receipt-preview-divider"></div>
                         <div class="receipt-preview-row justify-content-between">
@@ -1124,10 +1133,14 @@
                                                 }
                                             </div>
                                         </div>
+                                        @if (AllChallanPeriodsInvoiced)
+                                        {
+                                            <small class="text-success">No period is left to generate for this student and invoice type.</small>
+                                        }
                                     </div>
                                     <div class="field">
                                         <label>Invoice type</label>
-                                        <select @bind="challanInvoice.InvoiceTypeId">
+                                        <select @bind="challanInvoice.InvoiceTypeId" @bind:after="SelectNextChallanPeriod">
                                             <option value="0">--Select--</option>
                                             @foreach (var data in InvoiceTypelist)
                                             {
@@ -1265,7 +1278,33 @@ else
         ("Online", "bi-phone"),
         ("Cheque", "bi-bank")
     };
-    private decimal CashPaymentAmount { get; set; }
+    private decimal cashPaymentAmount;
+    private decimal CashPaymentAmount
+    {
+        get => cashPaymentAmount;
+        set
+        {
+            cashPaymentAmount = value;
+            cashPaymentTyped = null;
+        }
+    }
+
+    // text of the Paying box: 4000.00 shows as 4000 (paise only when the dues themselves have paise).
+    // Typed paise are not taken: 4000.50 = 4000. The typed text stays as it is until the box is left, because
+    // removing the "." while typing would turn 4000.50 into 400050.
+    private string? cashPaymentTyped;
+    private string CashPaymentText
+    {
+        get => cashPaymentTyped
+               ?? (CashPaymentAmount == 0 ? "" : CashPaymentAmount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        set
+        {
+            var isNumber = decimal.TryParse(value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var amount);
+            CashPaymentAmount = isNumber ? Math.Max(0, Math.Truncate(amount)) : 0;
+            cashPaymentTyped = value ?? "";
+        }
+    }
     private CustomAlert customAlert;
     private void SelectPaymentMode(string mode)
     {
@@ -1310,6 +1349,9 @@ else
     private StudentDetailsForFeeRequest studentDetailsForFeeRequest = new();
     private GetStudentFeeHeadDuesForAdjustmentRequest getStudentFeeHeadDuesForAdjustment = new();
     private AdjustStudentFeeHeadWiseRequest adjustStudentFeeHeadWise = new();
+    // same student + same amount submitted again before a success = same key, so the API does not make a second receipt
+    private string? feeRequestKey;
+    private string? feeRequestKeyFor;
     private List<FeeCollectionDuesNew> feeCollectionDuelist = new();
     private List<FeeCollectionDuesNew> allFeeCollectionDues = new();
     private List<FeeCollectionDuesNew> distinctMonths = new();
@@ -1359,6 +1401,9 @@ else
     // e.g. dues Apr-Mar = 124000, paying 4000, April = 5000 -> Collect up to = April, balance 1000
     private async Task ValidateCashPaymentAmount(ChangeEventArgs e)
     {
+        // typing finished -> the box shows the amount that is really collected
+        cashPaymentTyped = null;
+
         if (!IsStudentSelected || allFeeCollectionDues.Count == 0 || distinctMonths.Count == 0)
             return;
 
@@ -1984,6 +2029,11 @@ else
                 InvoiceTypelist = await httpService.Get<List<InvoiceTypeModel>>("StudentFeeInvoice/GetInvoiceTypeList") ?? new();
 
             ResetChallan();
+            // the student's own (mapped) period type comes selected with its periods loaded
+            challanInvoice.PeriodType = PeriodTypeList.FirstOrDefault(x =>
+                string.Equals(x.PeriodTypeName?.Trim(), selectedStudent.PeriodType?.Trim(), StringComparison.OrdinalIgnoreCase))?.PeriodTypeName ?? "";
+            await Task.WhenAll(LoadChallanInvoices(), LoadChallanPeriods());
+            SelectNextChallanPeriod();
             ShowChallanPopup = true;
         }
         catch (Exception ex)
@@ -2016,9 +2066,59 @@ else
         };
         challanPeriodList = new();
         SelectAllChallanPeriod = false;
+        challanPeriodTouched = false;
+        AllChallanPeriodsInvoiced = false;
+    }
+
+    // invoices the student already has (null = could not be loaded, then no period is ticked automatically)
+    private List<SearchStudentBalanceDto>? challanInvoices;
+    private bool challanPeriodTouched;   // user ticked the periods himself -> they are not changed automatically
+    private bool AllChallanPeriodsInvoiced;
+
+    private async Task LoadChallanInvoices()
+    {
+        challanInvoices = null;
+        try
+        {
+            var response = await httpService.Post<ApiResponse<List<SearchStudentBalanceDto>>>("StudentFeeInvoice/GetStudentGenerateInvoiceFee", new SearchStudentBalanceDto
+            {
+                GroupCode = groupcode,
+                BranchCode = branchcode,
+                SessionId = CurrentSession,
+                ClassCode = selectedStudent.ClassCode,
+                StudentNo = selectedStudent.ControlNo
+            });
+            if (response?.Success == true && response.Data != null)
+                challanInvoices = response.Data.Where(x => x.StudentId == 0 || x.StudentId == selectedStudent.StudentId).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading student invoices: {ex.Message}");
+        }
+    }
+
+    // ticks the student's next period whose invoice is not generated yet
+    private void SelectNextChallanPeriod()
+    {
+        AllChallanPeriodsInvoiced = false;
+        if (challanPeriodTouched || challanInvoices == null || challanInvoice.InvoiceTypeId == 0 || challanPeriodList.Count == 0
+            || !string.Equals(challanInvoice.PeriodType?.Trim(), selectedStudent.PeriodType?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return;
+        var next = NextInvoicePeriod.Find(challanPeriodList, challanInvoices, challanInvoice.InvoiceTypeId);
+        foreach (var item in challanPeriodList)
+            item.IsSelected = item == next;
+        AllChallanPeriodsInvoiced = next == null;
+        SelectAllChallanPeriod = challanPeriodList.All(x => x.IsSelected);
     }
 
     private async Task OnChallanPeriodTypeChanged()
+    {
+        challanPeriodTouched = false;
+        await LoadChallanPeriods();
+        SelectNextChallanPeriod();
+    }
+
+    private async Task LoadChallanPeriods()
     {
         challanPeriodList = new();
         SelectAllChallanPeriod = false;
@@ -2046,12 +2146,14 @@ else
 
     private void ToggleSelectAllChallanPeriod()
     {
+        challanPeriodTouched = true;
         foreach (var item in challanPeriodList)
             item.IsSelected = SelectAllChallanPeriod;
     }
 
     private void UpdateSelectAllChallanPeriod()
     {
+        challanPeriodTouched = true;
         SelectAllChallanPeriod = challanPeriodList.Any() && challanPeriodList.All(x => x.IsSelected);
     }
 
@@ -2104,14 +2206,14 @@ else
                 ShowChallanPopup = false;
                 ResetChallan();
                 StateHasChanged();
-                await Alert.ShowSuccess("Invoice Generated Successfully");
+                await Alert.ShowSuccess(apiResponse.Message ?? "Invoice Generated Successfully");
                 // new challan -> its dues show in the grid
                 await GetStudentFeeDetails(resetWhenEmpty: false);
             }
             else
             {
                 StateHasChanged();
-                await Alert.ShowCustomAlert(@Localizer["Admin"]);
+                await Alert.ShowWarning(apiResponse?.Message ?? "Unable to generate the challan. Please try again.");
             }
         }
         catch (Exception ex)
@@ -2419,23 +2521,78 @@ else
         return new DateTime(year, monthNo, lastDay);
     }
 
-    private void OnSearchTermChanged()
+    // students of the last search: typing / Backspace filters the open list instead of closing it
+    private readonly StudentSearchList<StudentDetailsForFee> searchList = new(x => x.StudentName, x => x.ControlNo);
+    private CancellationTokenSource? typingCts;
+
+    private async Task ShowTypedMatches()
+    {
+        typingCts?.Cancel();
+        // search running -> it calls this again when the text was changed meanwhile
+        if (IsSearchingStudents)
+            return;
+
+        var term = searchTerm?.Trim() ?? "";
+        activeSuggestion = -1;   // Enter searches the typed text; a student is taken only by click or arrow keys
+        if (term.Length == 0)
+            searchList.Clear();
+        if (!searchList.IsLoaded(CurrentSession))
+        {
+            ShowSuggestions = false;
+            filteredSuggestions = new();
+            return;
+        }
+        filteredSuggestions = searchList.Filter(term);
+        ShowSuggestions = true;
+        if (term.Any(char.IsDigit) || !searchList.NeedsLoad(term, CurrentSession))
+            return;
+
+        // shorter name can match more students -> loaded in the background, the list stays open
+        var cts = typingCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(400, cts.Token);
+            var sessionId = CurrentSession;
+            var response = await httpService.Post<ApiResponse<List<StudentDetailsForFee>>>("StudentFee/GetStudentDetailsForFee", new StudentDetailsForFeeRequest
+            {
+                GroupCode = groupcode ?? "",
+                BranchCode = branchcode ?? "",
+                SessionId = sessionId,
+                StudentName = term,
+                ReceiptDate = studentDetailsForFeeRequest.ReceiptDate,
+                UpToDate = studentDetailsForFeeRequest.UpToDate
+            });
+            if (cts.IsCancellationRequested || response?.Success != true || response.Data == null || response.Data.Count == 0)
+                return;
+            searchList.Set(term, sessionId, response.Data);
+            filteredSuggestions = response.Data;
+            activeSuggestion = -1;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            // the filtered list stays
+            Console.WriteLine($"Error loading students: {ex.Message}");
+        }
+    }
+
+    private async Task OnSearchTermChanged()
     {
         feeCollectionDuelist.Clear();
-        ShowSuggestions = false;
-        filteredSuggestions = new();
-        activeSuggestion = -1;
         selectedStudent = new();
         SelectedStudentId = 0;
         IsStudentSelected = false;
         pendingConcession = null;
-        StateHasChanged();
+        await ShowTypedMatches();
     }
 
     // clears the student, dues, amounts (late fee comes from the selected student) and remark
     private void ResetFeeCollection()
     {
         searchTerm = "";
+        typingCts?.Cancel();
+        searchList.Clear();
         searchInputKey = Guid.NewGuid().ToString();
         ShowSuggestions = false;
         filteredSuggestions = new();
@@ -2450,6 +2607,7 @@ else
         SelectedTillMonth = 4;
         CashPaymentAmount = 0;
         adjustStudentFeeHeadWise = new();
+        ShowRemarkError = false;
         ClearChequeDetails();
         pendingConcession = null;
         studentMappedConcessions = new();
@@ -2488,6 +2646,8 @@ else
 
     private async Task SelectStudent(StudentDetailsForFee item)
     {
+        typingCts?.Cancel();
+        searchList.Clear();
         selectedStudent = item;
         SelectedStudentId = item.StudentId;
         searchTerm = item.StudentName;
@@ -2530,6 +2690,22 @@ else
         return true;
     }
 
+    // Collect clicked without remarks -> the box is highlighted until something is typed
+    private bool ShowRemarkError;
+    private ElementReference remarkBox;
+    private bool IsRemarkMissing => ShowRemarkError && string.IsNullOrWhiteSpace(adjustStudentFeeHeadWise.Remark);
+
+    // dues printed on the receipt: every open head up to the last month this payment reaches
+    // (June 37000 + July 6000, paying 38000 -> 43000). Same rule as V3M_FIN_InsertCounterReceiptDetails.
+    private List<FeeCollectionDuesNew> GetReceiptDues(Dictionary<FeeCollectionDuesNew, decimal> allocation)
+    {
+        var lastMonth = allocation.Where(x => x.Value > 0).Select(x => GetSessionMonthOrder(x.Key.MonthNo)).DefaultIfEmpty(-2).Max();
+        return allFeeCollectionDues
+            .Where(x => GetSessionMonthOrder(x.MonthNo) <= lastMonth)
+            .OrderBy(x => GetSessionMonthOrder(x.MonthNo))
+            .ToList();
+    }
+
     private async Task OnSaveFeeCollection()
     {
         try
@@ -2552,10 +2728,12 @@ else
                 StateHasChanged();
                 return;
             }
-            if (string.IsNullOrEmpty(adjustStudentFeeHeadWise.Remark))
+            if (string.IsNullOrWhiteSpace(adjustStudentFeeHeadWise.Remark))
             {
-                await customAlert.ShowCustomAlert("Please enter remarks", false);
+                // red box + message under it; it clears as soon as remarks are typed
+                ShowRemarkError = true;
                 StateHasChanged();
+                await remarkBox.FocusAsync();
                 return;
             }
             if (feeCollectionDuelist.Count == 0)
@@ -2620,9 +2798,9 @@ else
             var advanceLeft = AdvanceAvailable - AdvanceAdjusted + extraToAdvance;
             var duesBefore = Math.Max(0, selectedStudent.StudentBalance);
             adjustStudentFeeHeadWise.Balance = advanceLeft > 0 ? -advanceLeft : Math.Max(0, duesBefore - DuesCashAmount);
-            // receipt master Total = total dues before this receipt + late fee charged now; the late fee SP adds the
-            // late fee to the receipt's PaidAmount, so Total - Paid = Balance stays true on the receipt
-            adjustStudentFeeHeadWise.ReceiptTotalAmount = duesBefore + lateFee;
+            // receipt master Total = dues up to the last month this payment reaches + late fee charged now
+            // (the SP works out the same total from the invoices)
+            adjustStudentFeeHeadWise.ReceiptTotalAmount = GetReceiptDues(allocation).Sum(x => x.Payable) + lateFee;
             adjustStudentFeeHeadWise.PaymentMode = SelectedPaymentMode;
             adjustStudentFeeHeadWise.ChequeNo = IsChequeDetailsEnabled ? ChequeNo.Trim() : "";
             adjustStudentFeeHeadWise.ChequeDate = IsChequeDetailsEnabled ? ChequeDate : null;
@@ -2653,10 +2831,19 @@ else
               .ToList();
 
 
+            var requestFor = $"{adjustStudentFeeHeadWise.StudentId}|{adjustStudentFeeHeadWise.PaidAmount}";
+            if (feeRequestKey == null || feeRequestKeyFor != requestFor)
+            {
+                feeRequestKey = Guid.NewGuid().ToString("N");
+                feeRequestKeyFor = requestFor;
+            }
+            adjustStudentFeeHeadWise.RequestKey = feeRequestKey;
+
             var response = await httpService.Post<ApiResponse<AdjustStudentFeeHeadWiseResponse>>("StudentFee/AdjustStudentFeeCollection", adjustStudentFeeHeadWise);
 
             if (response != null && response.Success && response.Data != null)
             {
+                feeRequestKey = null;
                 IsLoading = false;
                 StateHasChanged();
 
@@ -2677,6 +2864,7 @@ else
                     await Alert.ShowSuccess($"Fee collected successfully. Receipt No: {response.Data.StudentReceiptNo}");
                 }
                 adjustStudentFeeHeadWise = new();
+                ShowRemarkError = false;
                 ClearChequeDetails();
                 // student's balance / advance changed with this receipt: reload them so the next receipt
                 // for the same student does not use the old values
@@ -2716,10 +2904,10 @@ else
 
     // receipt print data, same layout as the admission receipt (Export/GenerateAdmitChildReceiptPdf):
     // one row per fee head with its months, e.g. "Tuition fee (May,Jun,Jul)", plus the late fee when charged
-    // receipt shows the full payable of all due months (e.g. Apr-Mar 124000) and, separately, only what is paid now (e.g. 4000)
+    // receipt shows the dues up to the last month this payment reaches (e.g. 43000) and, separately, what is paid now (e.g. 38000)
     private AdmitChildReceiptPrintModel BuildFeeReceipt(decimal lateFee, Dictionary<FeeCollectionDuesNew, decimal> allocation)
     {
-        var dues = allFeeCollectionDues.OrderBy(x => GetSessionMonthOrder(x.MonthNo)).ToList();
+        var dues = GetReceiptDues(allocation);
         var months = dues.Select(x => x.MonthDisplay).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList();
 
         var feeHeads = dues
@@ -2730,11 +2918,9 @@ else
                 Amount = g.Sum(x => x.Payable)
             })
             .ToList();
-        // payable = the full amount shown when collecting all months (dues + student's late fee), e.g. 119540 + 460 = 120000,
-        // even on a partial payment where the late fee is not charged yet
-        var fullLateFee = Math.Max(lateFee, selectedStudent.LateFee);
-        if (fullLateFee > 0)
-            feeHeads.Add(new AdmitChildReceiptPrintFeeHead { FeeHeadName = "Late Fee", Amount = fullLateFee });
+        // late fee only when this receipt charges it (all dues cleared)
+        if (lateFee > 0)
+            feeHeads.Add(new AdmitChildReceiptPrintFeeHead { FeeHeadName = "Late Fee", Amount = lateFee });
 
         // student advance adjusted in this receipt is shown as its own line and taken off payable / paid
         if (AdvanceAdjusted > 0)
@@ -2743,7 +2929,7 @@ else
         // extra paid over the due is the student's new advance: payable stays the real due, paid is the full cash,
         // balance goes negative = advance (payable 1,25,220, paid 2,25,220 -> balance -1,00,000)
         var extraToAdvance = ExtraToAdvance;
-        var payable = dues.Sum(x => x.Payable) + fullLateFee - AdvanceAdjusted;
+        var payable = dues.Sum(x => x.Payable) + lateFee - AdvanceAdjusted;
         var paid = allocation.Values.Sum() + lateFee - AdvanceAdjusted + extraToAdvance;
         return new AdmitChildReceiptPrintModel
         {
@@ -2761,7 +2947,7 @@ else
             TotalAmount = payable,
             Concession = 0,
             PaidAmount = paid,
-            // all dues still left after this receipt (incl. the unpaid part of a partly paid month)
+            // left on the months of this receipt (later months are not on it); negative = advance
             Balance = payable - paid,
             FeeHeads = feeHeads,
             AmountHeader = "Payable"
@@ -2913,6 +3099,8 @@ else
                 return;
             }
 
+            typingCts?.Cancel();
+            var searchedTerm = searchTerm.Trim();
             // loader shows inside the student list under the search box (not the full page loader)
             filteredSuggestions = new();
             activeSuggestion = -1;
@@ -2939,6 +3127,14 @@ else
             var response = await httpService.Post<ApiResponse<List<StudentDetailsForFee>>>("StudentFee/GetStudentDetailsForFee", studentDetailsForFeeRequest);
             await loaderDelay;
             IsSearchingStudents = false;
+            // text was changed while the search was running -> list for the new text
+            if (searchedTerm != (searchTerm?.Trim() ?? ""))
+            {
+                if (response?.Success == true && response.Data != null)
+                    searchList.Set(searchedTerm, CurrentSession, response.Data);
+                await ShowTypedMatches();
+                return;
+            }
 
             if (response != null && response.Success && response.Data != null && response.Data.Any())
             {
@@ -2951,6 +3147,7 @@ else
                 }
                 else
                 {
+                    searchList.Set(searchedTerm, CurrentSession, studentDetailsForFeeList);
                     filteredSuggestions = studentDetailsForFeeList;
                     activeSuggestion = 0;
                     selectedStudent = new();

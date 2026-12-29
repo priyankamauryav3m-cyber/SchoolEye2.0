@@ -208,6 +208,12 @@
                                                         <i class="bi bi-x-circle"></i>
                                                     </button>
                                                 }
+                                                else
+                                                {
+                                                    <button type="button" class="btn-icon edit-btn custom-tooltip" data-tooltip="Reopen invoice" @onclick="() => OpenReopenInvoiceFor(context)" @onclick:stopPropagation="true">
+                                                        <i class="bi bi-arrow-counterclockwise"></i>
+                                                    </button>
+                                                }
                                             </div>
                                         </TemplateColumn>
 
@@ -441,7 +447,7 @@
         <div class="col-12 col-sm-8 col-md-6 col-lg-5 col-xl-5">
             <div class="modal-content clearfix main-popup">
                 <div class="head-btn">
-                    <h5 class="modal-title">Cancel Invoice</h5>
+                    <h5 class="modal-title">@(IsReopenInvoice ? "Reopen Invoice" : "Cancel Invoice")</h5>
                     <button data-access="Close" type="button" @onclick="CloseCancelInvoice" class="close"><span aria-hidden="true">×</span></button>
                 </div>
                 <div class="modal-body">
@@ -450,10 +456,18 @@
                             <span class="field-title">Student:</span>
                             <span class="field-value">@CancelInvoiceStudent.StudentName - @CancelInvoiceStudent.AdmissionNo</span>
                         </div>
+                        @if (IsReopenInvoice)
+                        {
+                            <div class="col-12">
+                                <span class="field-title">Invoice No:</span>
+                                <span class="field-value">@CancelInvoiceStudent.InvoiceNo</span>
+                                <div class="text-muted small">The invoice opens again as due. Amount received on it earlier stays in the student's advance, and late fee is calculated again when the fee is collected.</div>
+                            </div>
+                        }
                         <div class="col-12">
                             <div class="form-box">
                                 <label class="form-label">Reason <span class="text-danger">*</span></label>
-                                <textarea class=" sms-aria form-input" rows="4" maxlength="200" placeholder="Enter reason for cancellation" @bind="CancelReason" @bind:event="oninput"></textarea>
+                                <textarea class=" sms-aria form-input" rows="4" maxlength="@(IsReopenInvoice ? 120 : 200)" placeholder="@(IsReopenInvoice ? "Enter reason for reopening" : "Enter reason for cancellation")" @bind="CancelReason" @bind:event="oninput"></textarea>
                             </div>
                         </div>
                     </div>
@@ -507,7 +521,8 @@ else
     }
     private decimal TotalAmount => moduleQuery.Sum(x => x.TotalAmount);
     private decimal TotalConcession => moduleQuery.Sum(x => x.TotalConcession);
-    private decimal TotalReceivedAmount => moduleQuery.Sum(x => x.ReceivedAmount);
+    // active invoices only: a cancelled invoice (Ch_Status 0) keeps its received amount, but that money is student advance now
+    private decimal TotalReceivedAmount => moduleQuery.Where(x => !IsCancelled(x)).Sum(x => x.ReceivedAmount);
     private bool SelectAll = true;
     private bool ShowInvoicePreview;
     private SearchStudentBalanceDto PreviewInvoiceStudent = new();
@@ -869,6 +884,18 @@ else
             await Alert.ShowWarning("This invoice is already cancelled.");
             return;
         }
+        IsReopenInvoice = false;
+        CancelInvoiceStudent = row;
+        CancelReason = string.Empty;
+        ShowCancelInvoice = true;
+        StateHasChanged();
+    }
+
+    // same popup as Cancel Invoice, for a cancelled invoice
+    private bool IsReopenInvoice;
+    private void OpenReopenInvoiceFor(SearchStudentBalanceDto row)
+    {
+        IsReopenInvoice = true;
         CancelInvoiceStudent = row;
         CancelReason = string.Empty;
         ShowCancelInvoice = true;
@@ -888,7 +915,7 @@ else
          ShowCancelInvoice = false;
         if (string.IsNullOrWhiteSpace(CancelReason))
         {
-            await Alert.ShowWarning("Please enter reason for cancel invoice.");
+            await Alert.ShowWarning($"Please enter reason for {(IsReopenInvoice ? "reopen" : "cancel")} invoice.");
              ShowCancelInvoice = true;
             return;
         }
@@ -903,23 +930,31 @@ else
                 CreatedBy = UserName,
                 Narration1 = CancelReason.Trim()
             };
-            var response = await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/CancelGeneratedStudentChallan", request);
+            var response = IsReopenInvoice
+                ? await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/ReopenStudentChallan",
+                    new ReopenStudentChallanRequest { InvoiceId = CancelInvoiceStudent.InvoiceId, Reason = CancelReason.Trim() })
+                : await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/CancelGeneratedStudentChallan", request);
             if (response != null && response.Success)
             {
                 ShowCancelInvoice = false;
                 CancelInvoiceStudent = new();
                 CancelReason = string.Empty;
-                await Alert.ShowSuccess("Invoice cancelled successfully.");
+                await Alert.ShowSuccess(IsReopenInvoice ? "Invoice reopened successfully." : "Invoice cancelled successfully.");
                 await SearchStudentAdvamceData();
+            }
+            else if (response?.Code == FeeApproval.SentCode)
+            {
+                CloseCancelInvoice();
+                await Alert.ShowWarning(response.Message ?? "Sent for approval.");
             }
             else
             {
-                await Alert.ShowError(string.IsNullOrWhiteSpace(response?.Message) ? "Unable to cancel invoice." : response.Message);
+                await Alert.ShowError(string.IsNullOrWhiteSpace(response?.Message) ? $"Unable to {(IsReopenInvoice ? "reopen" : "cancel")} invoice." : response.Message);
             }
         }
         catch (Exception)
         {
-            await Alert.ShowError("Unable to cancel invoice.");
+            await Alert.ShowError($"Unable to {(IsReopenInvoice ? "reopen" : "cancel")} invoice.");
         }
         finally
         {

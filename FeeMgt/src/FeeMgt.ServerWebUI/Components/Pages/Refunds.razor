@@ -1,0 +1,86 @@
+@page "/refunds"
+
+<PageHeading Title="Refunds" Subtitle="Always paid out of the student's advance. Request → approve → pay.">
+    <select class="form-select form-select-sm" style="width:auto" @bind="_status" @bind:after="Load">
+        <option value="">All</option><option>REQUESTED</option><option>APPROVED</option><option>PAID</option><option>REJECTED</option>
+    </select>
+    <a class="btn btn-sm btn-primary" href="refunds/new"><i class="bi bi-plus"></i> Request refund</a>
+</PageHeading>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <table class="table table-sm table-hover mb-0">
+            <thead><tr><th>Request</th><th>Student</th><th class="num">Amount</th><th class="num">Advance now</th><th>Mode / beneficiary</th><th>Reason</th><th>Status</th><th>Requested</th><th>Approved</th><th>Paid ref</th><th></th></tr></thead>
+            <tbody>@foreach (var f in _rows)
+            {
+                var row = f;
+                <tr>
+                    <td>@f.RequestNo<div class="small text-secondary">@f.RefundNo</div></td>
+                    <td><a href="students/@f.StudentNo">@(f.StudentName ?? f.StudentNo)</a></td>
+                    <td class="num">@Fmt.Money(f.Amount)</td><td class="num">@Fmt.Money(f.AvailableAdvance)</td>
+                    <td>@f.PaymentMode<div class="small text-secondary">@f.BeneficiaryName @f.BeneficiaryAccountRef</div></td>
+                    <td>@Fmt.Pretty(f.ReasonCode)</td><td><StatusBadge Status="@f.Status" /></td>
+                    <td class="small">@f.RequestedBy<br />@Fmt.DateTime(f.RequestedAtUtc)</td>
+                    <td class="small">@f.ApprovedBy</td><td class="small">@f.PaymentRef</td>
+                    <td class="text-end text-nowrap">
+                        @if (Auth.CanApprove && f.Status == "REQUESTED")
+                        {
+                            <button class="btn btn-sm btn-success" disabled="@(f.RequestedBy == Auth.User?.UserId)" title="@(f.RequestedBy == Auth.User?.UserId ? "You cannot approve your own request" : "Approve")" @onclick="() => Decide(row, true)"><i class="bi bi-check2"></i></button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Decide(row, false)"><i class="bi bi-x"></i></button>
+                        }
+                        @if (Auth.CanApprove && f.Status == "APPROVED")
+                        {
+                            <button class="btn btn-sm btn-primary" @onclick="() => StartPay(row)"><i class="bi bi-send"></i> Pay</button>
+                        }
+                        @if (f.FinancialEventId is long ev) { <a class="btn btn-sm btn-link" href="events/@ev">Postings</a> }
+                    </td>
+                </tr>
+                @if (_paying?.RefundId == f.RefundId)
+                {
+                    <tr class="table-light"><td colspan="11">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-4"><label class="form-label small">Payment reference (UTR / cheque / gateway refund id)</label><input class="form-control form-control-sm" @bind="_pay.PaymentRef" /></div>
+                            <div class="col-md-3"><label class="form-label small">Paid date</label><input type="date" class="form-control form-control-sm" @bind="_pay.PaidDate" /></div>
+                            <div class="col-md-5"><ActionButtonGroup AlignEnd="false">
+                                <SaveUpdateButton Text="Confirm payment" ButtonType="button" IsBusy="_busy" OnClick="Pay" CssClass="btn-sm btn-primary" />
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => _paying = null">Close</button>
+                            </ActionButtonGroup></div>
+                        </div>
+                    </td></tr>
+                }
+            }
+            @if (_rows.Count == 0) { <tr><td colspan="11"><EmptyState Text="No refunds found." /></td></tr> }</tbody>
+        </table>
+    </div></div>
+</LoadingBlock>
+
+@code {
+    private List<RefundDto> _rows = new(); private string? _status; private bool _loading = true; private string? _error; private bool _busy;
+    private RefundDto? _paying; private PayRefundRequest _pay = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<RefundDto>>($"api/refunds?status={Fmt.Q(_status)}");
+        _rows = r.Data ?? new(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+
+    private async Task Decide(RefundDto f, bool approve)
+    {
+        if (!await Ui.Confirm(approve ? "Approve refund?" : "Reject refund?", $"{f.RequestNo}: {Fmt.Money(f.Amount)} to {f.BeneficiaryName}", approve ? "Approve" : "Reject")) return;
+        var r = await Api.PostAsync($"api/refunds/{f.RefundId}/decide", new DecisionRequest { Approve = approve });
+        if (await Ui.Result(r)) await Load();
+    }
+
+    private void StartPay(RefundDto f) { _paying = f; _pay = new PayRefundRequest { PaidDate = DateTime.Today }; }
+
+    private async Task Pay()
+    {
+        if (_paying is null || string.IsNullOrWhiteSpace(_pay.PaymentRef)) { await Ui.Error("Enter the payment reference."); return; }
+        _busy = true;
+        var r = await Api.PostAsync($"api/refunds/{_paying.RefundId}/pay", _pay);
+        _busy = false;
+        if (await Ui.Result(r)) { _paying = null; await Load(); }
+    }
+}

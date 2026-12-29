@@ -484,7 +484,9 @@ namespace Infrastructure.StudentDocument
             }
             SummaryLine("Less : Refunded in period", null, report.RefundedInPeriod, "all refunds made in the period", "#B91C1C");
             SummaryLine("Less : Cheque Bounce in period", null, report.BouncedInPeriod, "all cheque bounces in the period", "#B45309");
-            SummaryLine("Cash in Hand", null, report.CashInHand, "Collection - Refunded - Cheque Bounce", bold: true);
+            if (report.AdvanceRefunds.Count > 0)
+                SummaryLine("Less : Student advance refunded in period", report.AdvanceRefunds.Count, report.AdvanceRefunded, "advance paid back, no receipt cancelled (list below)", "#B91C1C");
+            SummaryLine("Cash in Hand", null, report.CashInHand, report.AdvanceRefunds.Count > 0 ? "Collection - Refunded - Cheque Bounce - Advance Refunded" : "Collection - Refunded - Cheque Bounce", bold: true);
             SummaryLine("Advance kept with the school in period", null, report.AdvanceInPeriod, "part of cash in hand, adjusted in the student's next fee", "#1D4ED8");
             if (report.Edited.Count > 0)
                 SummaryLine("Edited receipts (not counted)", report.Edited.Count, report.Edited.Amount, "replaced by revised receipts", "#475569");
@@ -555,6 +557,40 @@ namespace Infrastructure.StudentDocument
                 ReceiptTable("Earlier receipts cancelled / refunded / bounced in this period", report.EarlierRows);
             if (report.EditedRows.Count > 0)
                 ReceiptTable("Edited receipts (replaced, not counted in collection)", report.EditedRows);
+
+            // ===== ADVANCE REFUNDS =====
+            if (report.AdvanceRefunds.Count > 0)
+            {
+                row += 2;
+                SectionTitle(row++, $"Student advance refunded in this period ({report.AdvanceRefunds.Count})");
+                HeaderRow(row, new[] { "S.No", "Voucher No", "Refund Date", "Student No", "Student Name", "Class", "Mode", "Reference", "Amount", "Paid To", "By" });
+                int start = row++;
+                int sNo = 1;
+                foreach (var r in report.AdvanceRefunds)
+                {
+                    ws.Cell(row, 1).Value = sNo++;
+                    ws.Cell(row, 2).SetValue(r.VoucherNo ?? "");
+                    ws.Cell(row, 3).Value = r.RefundDate?.ToString("dd-MM-yyyy");
+                    ws.Cell(row, 4).SetValue(r.StudentNo ?? "");
+                    ws.Cell(row, 5).Value = r.StudentName;
+                    ws.Cell(row, 6).Value = r.ClassSection;
+                    ws.Cell(row, 7).Value = r.PaymentMode;
+                    ws.Cell(row, 8).SetValue(r.PaymentRef ?? "");
+                    ws.Cell(row, 9).Value = r.Amount;
+                    ws.Cell(row, 10).SetValue(r.PayeeName ?? "");
+                    ws.Cell(row, 11).Value = r.CreatedBy;
+                    row++;
+                }
+                ws.Range(row, 1, row, 8).Merge();
+                ws.Cell(row, 1).Value = "Total";
+                ws.Cell(row, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+                ws.Cell(row, 9).Value = report.AdvanceRefunded;
+                ws.Range(row, 1, row, lastCol).Style.Font.Bold = true;
+                ws.Range(row, 1, row, lastCol).Style.Fill.BackgroundColor = grey;
+                Box(start, row, lastCol);
+                ws.Range(start + 1, 9, row, 9).Style.NumberFormat.Format = money;
+                row++;
+            }
 
             ws.Columns(1, lastCol).AdjustToContents(5, row);
             ws.Column(1).Width = Math.Max(ws.Column(1).Width, 28);

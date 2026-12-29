@@ -2270,7 +2270,7 @@ namespace Infrastructure.FileGenerate
                     }
                     Pair("Payable :", payable.ToString("N2"));
                     Pair("Paid :", _receipt.PaidAmount.ToString("N2"));
-                    Pair("Balance :", _receipt.Balance.ToString("N2"));
+                    Pair($"{BalanceDisplay.Label(_receipt.Balance)} :", BalanceDisplay.Amount(_receipt.Balance).ToString("N2"));
                     Pair("Pay Mode :", _receipt.PaymentMode ?? "");
                 });
 
@@ -3857,6 +3857,8 @@ namespace Infrastructure.FileGenerate
                         col.Item().Element(x => ComposeReceiptTable(x, "Earlier receipts cancelled / refunded / bounced in this period", _report.EarlierRows, true));
                     if (_report.EditedRows.Count > 0)
                         col.Item().Element(x => ComposeReceiptTable(x, "Edited receipts (replaced by a revised receipt, not counted in collection)", _report.EditedRows, false));
+                    if (_report.AdvanceRefunds.Count > 0)
+                        col.Item().Element(ComposeAdvanceRefunds);
                 });
                 page.Footer().DefaultTextStyle(x => x.FontSize(8)).Element(StudentReceiptListPdfDocument.ComposeFooter);
             });
@@ -3910,7 +3912,7 @@ namespace Infrastructure.FileGenerate
                 Card(row, "CANCELLED - KEPT AS ADVANCE", "with school, next fee", _report.Advance, null, "#1D4ED8", "#EFF6FF");
                 Card(row, "CANCELLED - REFUNDED", "returned to parent", _report.Refund, null, "#B91C1C", "#FEF2F2");
                 Card(row, "CHEQUE BOUNCE", "money not received", _report.Bounced, null, "#B45309", "#FFFBEB");
-                Card(row, "CASH IN HAND", "collection - refund - bounce", null, _report.CashInHand, Colors.White, Navy, true);
+                Card(row, "CASH IN HAND", _report.AdvanceRefunds.Count > 0 ? "collection - refunds - bounce" : "collection - refund - bounce", null, _report.CashInHand, Colors.White, Navy, true);
             });
         }
 
@@ -3926,6 +3928,8 @@ namespace Infrastructure.FileGenerate
                     text.Span($"Collection {Rs(_report.Collected.Amount)}");
                     text.Span($"  -  Refunded {Rs(_report.RefundedInPeriod)}").FontColor("#B91C1C");
                     text.Span($"  -  Cheque bounce {Rs(_report.BouncedInPeriod)}").FontColor("#B45309");
+                    if (_report.AdvanceRefunds.Count > 0)
+                        text.Span($"  -  Student advance refunded {Rs(_report.AdvanceRefunded)}").FontColor("#B91C1C");
                     text.Span($"  =  {Rs(_report.CashInHand)}").Bold().FontColor(Navy);
                 });
                 c.Item().PaddingTop(3).Text(text =>
@@ -4006,8 +4010,61 @@ namespace Infrastructure.FileGenerate
                     table.Cell().Element(Total).AlignRight().Text(Cell(_report.Bounced)).Bold();
                     table.Cell().Element(Total).AlignRight().Text(Rs(_report.Collected.Amount - _report.Refund.Amount - _report.Bounced.Amount)).Bold();
                 });
-                col.Item().PaddingTop(2).Text("Mode wise cash in hand is for the receipts of this period by their current status; refunds / bounces of earlier receipts are in the section above.")
+                col.Item().PaddingTop(2).Text("Mode wise cash in hand is for the receipts of this period by their current status; refunds / bounces of earlier receipts and student advance refunds are not included here.")
                     .FontSize(7).Italic().FontColor(Muted);
+            });
+        }
+
+        // vouchers of the Student Advance page: no receipt is cancelled, but the money left the school
+        private void ComposeAdvanceRefunds(IContainer container)
+        {
+            container.Column(col =>
+            {
+                col.Item().PaddingBottom(3).Text($"Student advance refunded in this period  ({_report.AdvanceRefunds.Count})").FontSize(10).Bold().FontColor(Navy);
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.ConstantColumn(26);   // S.No
+                        c.RelativeColumn(1.4f); // voucher no
+                        c.RelativeColumn(1.4f); // date
+                        c.RelativeColumn(1.5f); // student no
+                        c.RelativeColumn(3);    // student
+                        c.RelativeColumn(1.3f); // class
+                        c.RelativeColumn(2.4f); // mode / reference
+                        c.RelativeColumn(1.6f); // amount
+                        c.RelativeColumn(2);    // paid to
+                        c.RelativeColumn(1.4f); // by
+                    });
+
+                    static IContainer Head(IContainer cell) => cell.Background("#334155").PaddingVertical(4).PaddingHorizontal(4);
+                    table.Header(header =>
+                    {
+                        foreach (var h in new[] { "S.No", "Voucher No", "Refund Date", "Student No", "Student Name", "Class", "Mode / Reference", "Amount", "Paid To", "By" })
+                            header.Cell().Element(Head).Text(h).FontSize(7.5f).FontColor(Colors.White).Bold();
+                    });
+
+                    static IContainer Body(IContainer cell) => cell.BorderBottom(1).BorderColor(Colors.Grey.Lighten3).PaddingVertical(3).PaddingHorizontal(4);
+                    var sNo = 1;
+                    foreach (var r in _report.AdvanceRefunds)
+                    {
+                        table.Cell().Element(Body).Text($"{sNo++}");
+                        table.Cell().Element(Body).Text(r.VoucherNo ?? "");
+                        table.Cell().Element(Body).Text(r.RefundDate?.ToString("dd/MM/yyyy") ?? "");
+                        table.Cell().Element(Body).Text(r.StudentNo ?? "");
+                        table.Cell().Element(Body).Text(r.StudentName ?? "");
+                        table.Cell().Element(Body).Text(r.ClassSection ?? "");
+                        table.Cell().Element(Body).Text(string.IsNullOrWhiteSpace(r.PaymentRef) ? r.PaymentMode ?? "" : $"{r.PaymentMode} ({r.PaymentRef})");
+                        table.Cell().Element(Body).AlignRight().Text(Rs(r.Amount)).SemiBold().FontColor("#B91C1C");
+                        table.Cell().Element(Body).Text(r.PayeeName ?? "");
+                        table.Cell().Element(Body).Text(r.CreatedBy ?? "");
+                    }
+
+                    static IContainer Total(IContainer cell) => cell.Background("#E2E8F0").PaddingVertical(4).PaddingHorizontal(4);
+                    table.Cell().ColumnSpan(7).Element(Total).AlignRight().Text("Total").Bold();
+                    table.Cell().Element(Total).AlignRight().Text(Rs(_report.AdvanceRefunded)).Bold();
+                    table.Cell().ColumnSpan(2).Element(Total).Text("");
+                });
             });
         }
 
@@ -4195,7 +4252,7 @@ namespace Infrastructure.FileGenerate
                 {
                     table.Cell().Element(BodyCell).Text(r.Narration ?? "");
                     table.Cell().Element(BodyCell).AlignCenter().Text(r.Amount.ToString("0.00", CultureInfo.InvariantCulture));
-                    table.Cell().Element(BodyCell).AlignCenter().Text(r.RunningBalance.ToString("0.00", CultureInfo.InvariantCulture));
+                    table.Cell().Element(BodyCell).AlignCenter().Text(BalanceDisplay.Text(r.RunningBalance, v => v.ToString("0.00", CultureInfo.InvariantCulture)));
                     table.Cell().Element(BodyCell).AlignCenter().Text(ShowDate(r.TransactionDate));
                     table.Cell().Element(BodyCell).AlignCenter().Text(r.TransactionBy ?? "");
                     table.Cell().Element(BodyCell).AlignCenter().Text(ShowDate(r.CreatedDate));

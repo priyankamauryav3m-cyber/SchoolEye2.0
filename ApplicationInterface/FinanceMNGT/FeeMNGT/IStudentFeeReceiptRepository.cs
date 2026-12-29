@@ -19,7 +19,9 @@ namespace ApplicationInterface.FinanceMNGT.FeeMNGT
 
         Task<int> GenerateReceiptChqBounceChallan(ReceiptChqBounceRequest request);
 
-        Task<int> CancelStudentReceipt(CancelStudentReceiptRequest request);
+        // InvalidOperationException = the receipt cannot be cancelled, its invoice is cancelled (for the user)
+        Task CheckReceiptCancel(long receiptId, string? groupCode, string? branchCode);
+        Task<CancelStudentReceiptResponse> CancelStudentReceipt(CancelStudentReceiptRequest request, bool previewOnly = false);
 
         Task<IEnumerable<ChqCombineReportResponse>> GetChqCombineReport(StudentChequeReportRequest request);
 
@@ -30,7 +32,7 @@ namespace ApplicationInterface.FinanceMNGT.FeeMNGT
 
         Task<StudentReceiptForEditResponse?> GetStudentReceiptForEdit(StudentReceiptByIdRequest request);
 
-        Task<EditStudentReceiptResponse> EditStudentReceipt(EditStudentReceiptRequest request);
+        Task<EditStudentReceiptResponse> EditStudentReceipt(EditStudentReceiptRequest request, bool previewOnly = false);
 
         Task<ReceiptRefundContactsResponse?> GetReceiptRefundContacts(StudentReceiptByIdRequest request);
 

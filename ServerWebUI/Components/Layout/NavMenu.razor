@@ -31,8 +31,32 @@
     }
 </style>
 <aside class="side-menu">
-    <div class="sidebar-menu">
-        <ul class="asidebar-nav" id="asidebar-nav">
+    <div class="sidebar-menu @(IsMenuSearch ? "menu-searching" : "")">
+        @* search in the menu of the logged-in role: page, feature or module name *@
+        <div class="menu-search">
+            <i class="bi bi-search"></i>
+            <input type="search" placeholder="Search menu..." aria-label="Search menu" autocomplete="off"
+                   @bind="menuSearch" @bind:event="oninput" @onkeydown="OnMenuSearchKey" />
+        </div>
+        @if (IsMenuSearch)
+        {
+            var results = MenuSearchResults;
+            <div class="menu-search-list">
+                @foreach (var result in results)
+                {
+                    <NavLink href="@SecureUrl.ToSecure(result.Url)" Match="NavLinkMatch.All" class="sub-menu menu-search-item"
+                             @onclick="() => OnMenuResultClick(result)">
+                        <span>@result.Name</span>
+                        <small>@result.Path</small>
+                    </NavLink>
+                }
+                @if (results.Count == 0)
+                {
+                    <div class="menu-search-empty">No menu found</div>
+                }
+            </div>
+        }
+        <ul class="asidebar-nav @(IsMenuSearch ? "d-none" : "")" id="asidebar-nav">
             <li class="menu-group d-flex align-items-center gap-2">
                 <p class="m-0 fts-12">Home</p>
                 <hr class="m-0 w-webkit">
@@ -63,54 +87,6 @@
                     <span class="text-white">Dashboard</span><i class="bi bi-chevron-right ms-auto"></i>
                 </a>
             </li>
-
-            @*   <li class="menu-group d-flex align-items-center gap-2">
-                <p class="m-0 fts-12">Fee Management Gaps</p>
-                <hr class="m-0 w-webkit">
-            </li>
-            <li class="nav-item">
-                <a class="nav-link collapsed" data-bs-target="#list_feemgtgaps" data-bs-toggle="collapse" href="#">
-                    <div class="menu-ico-box"><i class="bi bi-cash-stack"></i> </div>
-                    <span>Fee Mgt Gaps</span><i class="bi bi-chevron-down ms-auto"></i>
-                </a>
-                <ul id="list_feemgtgaps" class="nav-content collapse dw-ul right-shift" data-bs-parent="#asidebar-nav">
-                    <li class="left-menu">
-                        <div class="list-group list-none p-0">
-                            <NavLink href="/AdjustmentReceipt" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Adjustment Receipt</span>
-                            </NavLink>
-                            <NavLink href="/FeeHeadLedger" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Fee Head Ledger</span>
-                            </NavLink>
-                            <NavLink href="/JournalAccount" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Journal Account</span>
-                            </NavLink>
-                            <NavLink href="/JournalAccountGroup" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Journal Account Group</span>
-                            </NavLink>
-                            <NavLink href="/JournalVoucher" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Journal Voucher</span>
-                            </NavLink>
-                        </div>
-                    </li>
-                    <li class="right-menu">
-                        <div class="list-group list-none p-0">
-                            <NavLink href="/MiscellaneousChallan" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Miscellaneous Challan</span>
-                            </NavLink>
-                            <NavLink href="/MiscellaneousReceipt" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Miscellaneous Receipt</span>
-                            </NavLink>
-                            <NavLink href="/OptionalFeeGroup" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Optional Fee Group</span>
-                            </NavLink>
-                            <NavLink href="/StudentLedger" Match="NavLinkMatch.All" class="sub-menu d-flex align-items-center">
-                                <span class="flex-grow-1">Student Ledger</span>
-                            </NavLink>
-                        </div>
-                    </li>
-                </ul>
-            </li> *@
 
             @foreach (var item in feature)
             {
@@ -202,6 +178,51 @@
     public event Action? OnChange;
     private string DashboardUrl = "/";
     private string PageBreadcrumb = "";
+
+    // ---------------- menu search ----------------
+    private record MenuSearchResult(string Name, string Path, string Url, int ModuleId);
+    private string? menuSearch;
+    private bool IsMenuSearch => !string.IsNullOrWhiteSpace(menuSearch);
+
+    // every typed word has to be in the page, feature or module name. Page name matches come first
+    private List<MenuSearchResult> MenuSearchResults
+    {
+        get
+        {
+            var text = (menuSearch ?? "").Trim();
+            var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            bool Has(string value, string word) => value.Contains(word, StringComparison.OrdinalIgnoreCase);
+
+            return feature
+                .SelectMany(m => m.Features.SelectMany(f => f.Activites.Select(a =>
+                    new MenuSearchResult(a.DisplayName ?? "", $"{m.MName} › {f.FeaturesName}", a.URL ?? "", m.ModuleId))))
+                .Prepend(new MenuSearchResult("Dashboard", "Home", "/" + DashboardUrl.TrimStart('/'), 0))
+                .Where(x => x.Name != "" && x.Url != "" && words.All(w => Has(x.Name, w) || Has(x.Path, w)))
+                .OrderBy(x => x.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase) ? 0 : words.All(w => Has(x.Name, w)) ? 1 : 2)
+                .ToList();
+        }
+    }
+
+    // the page opens by the link itself; the full menu comes back
+    private async Task OnMenuResultClick(MenuSearchResult result)
+    {
+        menuSearch = null;
+        if (result.ModuleId > 0)
+            await SetActiveModuleAsync(result.ModuleId);
+    }
+
+    // Enter opens the first result, Escape clears the search
+    private async Task OnMenuSearchKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            menuSearch = null;
+        else if (e.Key == "Enter" && IsMenuSearch && MenuSearchResults.FirstOrDefault() is { } first)
+        {
+            await OnMenuResultClick(first);
+            Nav.NavigateTo(SecureUrl.ToSecure(first.Url));
+        }
+    }
+
     // module name for the collapsed menu: one word -> 3 letters (Admission -> Adm),
     // two or more words -> 2 letters of the first two (School Admin -> Sc Ad); "Management" is not counted
     private static string GetShortName(string? name)

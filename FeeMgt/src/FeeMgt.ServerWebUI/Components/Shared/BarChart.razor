@@ -1,0 +1,69 @@
+@* Vertical bar chart in plain SVG: one or two series against a zero baseline, native hover tooltips, legend for two series. *@
+<div>
+    @if (Series2 is not null)
+    {
+        <div class="small mb-1"><span class="legend-swatch" style="background:var(--series-1)"></span>@Name1 <span class="legend-swatch ms-3" style="background:var(--series-2)"></span>@Name2</div>
+    }
+    @if (Labels.Count == 0) { <div class="text-secondary small py-4 text-center">No data yet.</div> }
+    else
+    {
+        <svg class="chart" viewBox="0 0 @W @H" width="100%" role="img" aria-label="@AriaLabel">
+            @for (var t = 0; t <= 4; t++)
+            {
+                var v = Max * t / 4; var y = Y(v);
+                <g>
+                    <line x1="@L" x2="@(W - 6)" y1="@y" y2="@y" stroke="#e3e7ec" stroke-width="1" />
+                    <text x="@(L - 6)" y="@(y + 4)" text-anchor="end">@Fmt.Short(v)</text>
+                </g>
+            }
+            @for (var i = 0; i < Labels.Count; i++)
+            {
+                var idx = i; var x0 = L + idx * Slot; var bw = Series2 is null ? Slot * 0.62 : Slot * 0.36;
+                var gap = 2.0; var start = Series2 is null ? x0 + (Slot - bw) / 2 : x0 + Slot / 2 - bw - gap / 2;
+                <path class="bar1" d="@BarPath(start, bw, Series1[idx])"><title>@Labels[idx] · @Name1: @Fmt.Money(Series1[idx])</title></path>
+                @if (Series2 is not null)
+                {
+                    <path class="bar2" d="@BarPath(start + bw + gap, bw, Series2[idx])"><title>@Labels[idx] · @Name2: @Fmt.Money(Series2[idx])</title></path>
+                }
+                @if (idx % LabelStep == 0)
+                {
+                    <g><text x="@(x0 + Slot / 2)" y="@(H - 6)" text-anchor="middle">@Labels[idx]</text></g>
+                }
+            }
+            <line x1="@L" x2="@(W - 6)" y1="@Y(0)" y2="@Y(0)" stroke="#9aa4b0" stroke-width="1" />
+        </svg>
+    }
+</div>
+@code {
+    [Parameter] public List<string> Labels { get; set; } = new();
+    [Parameter] public List<decimal> Series1 { get; set; } = new();
+    [Parameter] public List<decimal>? Series2 { get; set; }
+    [Parameter] public string Name1 { get; set; } = "Value";
+    [Parameter] public string Name2 { get; set; } = "";
+    [Parameter] public string AriaLabel { get; set; } = "Bar chart";
+    [Parameter] public int H { get; set; } = 220;
+    /// <summary>Drawing width; match it to the card's width so labels stay readable.</summary>
+    [Parameter] public int W { get; set; } = 640;
+    private const int L = 58, B = 24, T = 8;
+    private int LabelStep => Math.Max(1, (int)Math.Ceiling((Labels.Any(l => l.Length > 4) ? 44 : 30) / Slot));
+    private double Slot => Labels.Count == 0 ? 1 : (W - 6 - L) / (double)Labels.Count;
+    private decimal Max
+    {
+        get
+        {
+            var m = Math.Max(Series1.DefaultIfEmpty(0).Max(), Series2?.DefaultIfEmpty(0).Max() ?? 0);
+            if (m <= 0) return 1;
+            var mag = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)m)));
+            foreach (var f in new[] { 1m, 2m, 2.5m, 5m, 10m }) if (f * mag >= m) return f * mag;
+            return 10 * mag;
+        }
+    }
+    private double Y(decimal v) => T + (H - B - T) * (1 - (double)(v / Max));
+    private string BarPath(double x, double w, decimal v)
+    {
+        var y0 = Y(0); var y1 = Y(Math.Max(0, v)); var h = y0 - y1; if (h < 0.5) return "";
+        var r = Math.Min(4, Math.Min(w / 2, h));
+        string F(double d) => d.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        return $"M{F(x)},{F(y0)} V{F(y1 + r)} Q{F(x)},{F(y1)} {F(x + r)},{F(y1)} H{F(x + w - r)} Q{F(x + w)},{F(y1)} {F(x + w)},{F(y1 + r)} V{F(y0)} Z";
+    }
+}

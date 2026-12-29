@@ -1,0 +1,50 @@
+@page "/events/{Id:long}"
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_d?.Event is { } e)
+{
+    <PageHeading Title="@($"Event {e.FinancialEventId}: {Fmt.Pretty(e.EventType)}")"
+                 Subtitle="@($"{Fmt.Pretty(e.SourceDocumentType)} #{e.SourceDocumentId} · student {e.StudentNo} · trans {Fmt.Date(e.TransDate)} · maker {e.MakerId}{(e.CheckerId is null ? "" : " · checker " + e.CheckerId)} · via {e.EnteredVia}")" />
+    @if (!string.IsNullOrEmpty(e.ReasonCode) || !string.IsNullOrEmpty(e.Remarks)) { <div class="alert alert-light border small">@Fmt.Pretty(e.ReasonCode) @e.Remarks</div> }
+
+    <div class="row g-3">
+        <div class="col-xl-6">
+            <div class="card mb-3"><div class="card-header"><i class="bi bi-list-columns"></i>1 · Fee-head ledger</div><div class="card-body p-0">
+                <table class="table table-sm mb-0"><thead><tr><th>Bucket</th><th>Head/month</th><th>Type</th><th class="num">Dr</th><th class="num">Cr</th><th>Doc</th></tr></thead>
+                    <tbody>@foreach (var f in _d.FeeHeadRows)
+                    { <tr><td>@f.Bucket</td><td>@(f.HeadId == 0 ? "-" : $"{f.HeadId} · {Fmt.Month(f.MonthNoFor)}")</td><td class="small">@f.TransType</td><td class="num">@(f.CrDr == "DR" ? Fmt.Money(f.Amount) : "")</td><td class="num">@(f.CrDr == "CR" ? Fmt.Money(f.Amount) : "")</td><td class="small">@f.ChallanNo @f.ReceiptNo</td></tr> }</tbody></table>
+            </div></div>
+            <div class="card mb-3"><div class="card-header"><i class="bi bi-person-lines-fill"></i>2 · Student ledger</div><div class="card-body p-0">
+                <table class="table table-sm mb-0"><thead><tr><th>Student</th><th>Account</th><th class="num">Dr</th><th class="num">Cr</th><th class="num">Balance</th><th>Narration</th></tr></thead>
+                    <tbody>@foreach (var s in _d.StudentRows)
+                    { <tr><td>@s.StudentNo</td><td>@s.SubAccount</td><td class="num">@(s.CrDr == "DR" ? Fmt.Money(s.Amount) : "")</td><td class="num">@(s.CrDr == "CR" ? Fmt.Money(s.Amount) : "")</td><td class="num">@Fmt.Money(s.BalanceAfter)</td><td class="small">@s.Narration</td></tr> }</tbody></table>
+            </div></div>
+        </div>
+        <div class="col-xl-6">
+            <div class="card mb-3"><div class="card-header"><i class="bi bi-wallet2"></i>3 · Advance ledger</div><div class="card-body p-0">
+                <table class="table table-sm mb-0"><thead><tr><th>Student</th><th>Lot</th><th>Type</th><th class="num">Cr</th><th class="num">Dr</th><th class="num">Available after</th></tr></thead>
+                    <tbody>@foreach (var a in _d.AdvanceRows)
+                    { <tr><td>@a.StudentNo</td><td>@a.LotId</td><td class="small">@a.TransType</td><td class="num">@(a.CrDr == "CR" ? Fmt.Money(a.Amount) : "")</td><td class="num">@(a.CrDr == "DR" ? Fmt.Money(a.Amount) : "")</td><td class="num">@Fmt.Money(a.AvailableAfter)</td></tr> }
+                    @if (_d.AdvanceRows.Count == 0) { <tr><td colspan="6" class="text-secondary small">No advance movement.</td></tr> }</tbody></table>
+            </div></div>
+            <div class="card mb-3"><div class="card-header"><i class="bi bi-bank"></i>4 · General ledger</div><div class="card-body p-0">
+                <table class="table table-sm mb-0"><thead><tr><th>Journal</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+                    <tbody>@foreach (var g in _d.GLLines)
+                    { <tr><td class="small">@g.JournalNo · @Fmt.Date(g.PostingDate)</td><td>@g.AccountCode @g.AccountName</td><td class="num">@(g.Debit == 0 ? "" : Fmt.Money(g.Debit))</td><td class="num">@(g.Credit == 0 ? "" : Fmt.Money(g.Credit))</td></tr> }</tbody>
+                    <tfoot><tr class="fw-semibold"><td colspan="2">Total</td><td class="num">@Fmt.Money(_d.GLLines.Sum(g => g.Debit))</td><td class="num">@Fmt.Money(_d.GLLines.Sum(g => g.Credit))</td></tr></tfoot></table>
+            </div></div>
+        </div>
+    </div>
+}
+</LoadingBlock>
+
+@code {
+    [Parameter] public long Id { get; set; }
+    private EventDetailDto? _d; private bool _loading = true; private string? _error;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var r = await Api.GetAsync<EventDetailDto>($"api/ledgers/events/{Id}");
+        _d = r.Data; _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

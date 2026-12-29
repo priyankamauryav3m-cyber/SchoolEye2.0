@@ -64,6 +64,7 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 param.Add("@ReceiptDate", request.ReceiptDate);
                 param.Add("@BankAccountId", request.BankAccountId);
                 param.Add("@BankBranch", request.BankBranch);
+                param.Add("@RequestKey", request.RequestKey);
                 param.Add("@FeeHeadDetails", table.AsTableValuedParameter("dbo.FeeHeadDetailType"));
                 param.Add("@StudentReceiptNo", dbType: DbType.String, size: 50, direction: ParameterDirection.Output);
                 param.Add("@ReceiptId", dbType: DbType.Int64, direction: ParameterDirection.Output);
@@ -85,11 +86,18 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                     AdjustedFromAdvanceOnly = receiptNo == "" && receiptId == 0 && request.PaidAmount <= 0
                 };
             }
+            catch (SqlException ex) when (IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex);
+            }
             catch (Exception ex)
             {
                 throw new Exception($"An error occurred while adjusting student fee head wise: {ex.Message}", ex);
             }
         }
+
+        // 50020 - 50039: checks raised by the fee SPs themselves (Database/FeePhase1, FeePhase3), safe to show to the user
+        internal static bool IsFeeRuleError(SqlException ex) => ex.Number is >= 50020 and <= 50039;
 
         public async Task<IEnumerable<StudentDetailsForFee>> GetStudentDetailsForFeeAsync(StudentDetailsForFeeRequest request)
         {
@@ -297,6 +305,93 @@ namespace Infrastructure.FinanceMNGT.FeeMNGT
                 {
                     AdvBalance = param.Get<decimal?>("@AdvBalance") ?? 0
                 };
+            }
+            catch (SqlException ex) when (IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Exception: {ex.Message}");
+                throw;
+            }
+        }
+
+        public async Task<string> PostAdvanceTransaction(AdvanceTransactionRequest request)
+        {
+            try
+            {
+                using var connection = new SqlConnection(_connectionString);
+                var param = new DynamicParameters();
+                param.Add("@GroupCode", request.GroupCode);
+                param.Add("@BranchCode", request.BranchCode);
+                param.Add("@SessionId", request.SessionId);
+                param.Add("@TransType", request.TransType);
+                param.Add("@StudentId", request.StudentId);
+                param.Add("@Amount", request.Amount);
+                param.Add("@ToStudentId", request.ToStudentId);
+                param.Add("@SourceLedgerId", request.SourceLedgerId);
+                param.Add("@PaymentMode", request.PaymentMode);
+                param.Add("@PaymentRef", request.PaymentRef);
+                param.Add("@PayeeName", request.PayeeName);
+                param.Add("@Reason", request.Reason);
+                param.Add("@RequestKey", request.RequestKey);
+                param.Add("@CreatedBy", request.CreatedBy);
+                param.Add("@VoucherNo", dbType: DbType.String, size: 30, direction: ParameterDirection.Output);
+
+                await connection.ExecuteAsync("V3M_FIN_UspPostAdvanceTransaction", param, commandType: CommandType.StoredProcedure);
+                return param.Get<string>("@VoucherNo");
+            }
+            catch (SqlException ex) when (IsFeeRuleError(ex))
+            {
+                throw new InvalidOperationException(ex.Message, ex);
+            }
+        }
+
+        public async Task<bool> FillAdvanceAdjustment(AdvanceTransactionRequest request)
+        {
+            using var connection = new SqlConnection(_connectionString);
+            var row = await connection.QueryFirstOrDefaultAsync<AdvanceAdjustmentLine>("V3M_FIN_UspGetAdvanceAdjustment",
+                new { request.GroupCode, request.BranchCode, request.SessionId, request.StudentId, TransId = request.SourceLedgerId },
+                commandType: CommandType.StoredProcedure);
+            if (row == null)
+                return false;
+
+            request.Amount = row.Amount;
+            request.InvoiceId = row.InvoiceId;
+            return true;
+        }
+
+        public async Task<StudentAdvanceAccount?> GetStudentAdvanceAccount(StudentAdvanceAccountRequest request)
+        {
+            using var connection = new SqlConnection(_connectionString);
+            using var result = await connection.QueryMultipleAsync("V3M_FIN_UspGetStudentAdvanceAccount",
+                new { request.GroupCode, request.BranchCode, request.SessionId, request.StudentNo },
+                commandType: CommandType.StoredProcedure);
+
+            var account = await result.ReadFirstOrDefaultAsync<StudentAdvanceAccount>();
+            if (account == null)
+                return null;
+
+            account.Adjustments = (await result.ReadAsync<AdvanceAdjustmentLine>()).ToList();
+            account.Vouchers = (await result.ReadAsync<AdvanceVoucher>()).ToList();
+            account.OpenRequests = (await result.ReadAsync<AdvanceOpenRequest>()).ToList();
+            return account;
+        }
+        public async Task<IEnumerable<StudentFeeHeadRemovePaidAmountResponse>> GetStudentFeeHeadRemovePaidAmount(StudentFeeHeadRemovePaidAmountRequest request)
+        {
+            try
+            {
+                using var con = new SqlConnection(_connectionString);
+                var param = new DynamicParameters();
+                param.Add("@GroupCode", request.GroupCode);
+                param.Add("@BranchCode", request.BranchCode);
+                param.Add("@SessionId", request.SessionId);
+                param.Add("@StudentId", request.StudentId);
+                return await con.QueryAsync<StudentFeeHeadRemovePaidAmountResponse>(
+                    "V3M_FIN_UspGetStudentFeeHeadRemovePaidAmount",
+                    param,
+                    commandType: CommandType.StoredProcedure);
             }
             catch (Exception ex)
             {

@@ -1,0 +1,46 @@
+@page "/refunds/new"
+
+<PageHeading Title="Request refund" Subtitle="A refund can only come out of the student's advance. Apply or cancel the challan first if the money is still allocated." />
+
+<EditForm Model="_m" OnValidSubmit="Save" FormName="refund">
+    <DataAnnotationsValidator />
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-arrow-counterclockwise"></i>Refund details</div><div class="card-body row g-3">
+        <div class="col-md-6"><StudentPicker @bind-StudentNo="_m.StudentNo" OnSelected="Chosen" /><ValidationMessage For="() => _m.StudentNo" />
+            <div class="small text-secondary mt-1">Refundable advance: <strong>@Fmt.Money(_available)</strong></div></div>
+        <div class="col-md-3"><div class="form-floating"><InputNumber id="a" class="form-control text-end" @bind-Value="_m.Amount" /><label for="a">Amount</label></div><ValidationMessage For="() => _m.Amount" /></div>
+        <div class="col-md-3"><div class="form-floating"><InputSelect id="m" class="form-select" @bind-Value="_m.PaymentMode">@foreach (var x in FeeLookups.RefundModes) { <option value="@x">@x</option> }</InputSelect><label for="m">Refund mode</label></div></div>
+        <div class="col-md-6"><div class="form-floating"><InputText id="b" class="form-control" @bind-Value="_m.BeneficiaryName" placeholder="b" /><label for="b">Beneficiary name</label></div><ValidationMessage For="() => _m.BeneficiaryName" /></div>
+        <div class="col-md-6"><div class="form-floating"><InputText id="ac" class="form-control" @bind-Value="_m.BeneficiaryAccountRef" placeholder="XXXX1234" /><label for="ac">Account (masked, e.g. XXXX1234)</label></div><ValidationMessage For="() => _m.BeneficiaryAccountRef" /></div>
+        <div class="col-md-4"><div class="form-floating"><InputSelect id="r" class="form-select" @bind-Value="_m.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</InputSelect><label for="r">Reason</label></div><ValidationMessage For="() => _m.ReasonCode" /></div>
+        <div class="col-md-8"><div class="form-floating"><InputText id="rm" class="form-control" @bind-Value="_m.Remarks" placeholder="r" /><label for="rm">Remarks</label></div></div>
+    </div></div>
+    <ActionButtonGroup Class="form-actions">
+        <a class="btn btn-outline-secondary" href="refunds">Cancel</a>
+        <SaveUpdateButton Text="Submit request" IsBusy="_busy" Icon="bi-send" />
+    </ActionButtonGroup>
+</EditForm>
+
+@code {
+    [SupplyParameterFromQuery(Name = "student")] public string? Student { get; set; }
+    private readonly RefundRequestInput _m = new();
+    private decimal _available; private bool _busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !string.IsNullOrEmpty(Student)) { _m.StudentNo = Student; await Load(Student); StateHasChanged(); }
+    }
+    private Task Chosen(StudentDto s) => Load(s.StudentNo);
+    private async Task Load(string no)
+    {
+        var r = await Api.GetAsync<List<AdvanceLotDto>>($"api/advance/lots?studentNo={Fmt.Q(no)}&onlyOpen=true");
+        _available = r.Data?.Sum(l => l.RemainingAmount) ?? 0;
+    }
+    private async Task Save()
+    {
+        if (_m.Amount > _available) { await Ui.Error($"Only {Fmt.Money(_available)} advance is refundable."); return; }
+        _busy = true;
+        var r = await Api.PostAsync("api/refunds", _m);
+        _busy = false;
+        if (await Ui.Result(r)) Nav.NavigateTo("refunds");
+    }
+}

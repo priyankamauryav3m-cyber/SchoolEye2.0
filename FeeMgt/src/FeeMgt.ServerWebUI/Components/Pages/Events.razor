@@ -1,0 +1,46 @@
+@page "/events"
+
+<PageHeading Title="Audit trail" Subtitle="Every financial event, who made it and who approved it" />
+
+<FilterBar OnApply="Load" OnReset="Reset" Busy="_loading">
+    <div class="col-xl-2 col-md-4"><label class="form-label">Student no</label><input class="form-control form-control-sm" @bind="_student" /></div>
+    <div class="col-xl-3 col-md-4"><label class="form-label">Event type</label><select class="form-select form-select-sm" @bind="_type"><option value="">All</option>
+        @foreach (var t in new[] { "CHALLAN_CREATE", "CHALLAN_AMEND", "CHALLAN_CANCEL", "CHALLAN_REOPEN", "RECEIPT_CREATE", "RECEIPT_REVISION", "RECEIPT_EDIT", "RECEIPT_CANCEL", "ADVANCE_ADJUST", "ADVANCE_ADJUST_REVERSAL", "ADVANCE_TRANSFER", "REFUND", "SETTLEMENT", "CLEARANCE" }) { <option value="@t">@Fmt.Pretty(t)</option> }</select></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">From</label><input type="date" class="form-control form-control-sm" @bind="_from" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">To</label><input type="date" class="form-control form-control-sm" @bind="_to" /></div>
+</FilterBar>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <div class="tbl-wrap">
+        <QuickGrid Items="_rows" Pagination="_page" Class="quickgrid">
+            <TemplateColumn Title="Event" SortBy="GridSort<EventDto>.ByDescending(e => e.FinancialEventId)"><a href="events/@context.FinancialEventId">@context.FinancialEventId</a></TemplateColumn>
+            <TemplateColumn Title="Type">@Fmt.Pretty(context.EventType)</TemplateColumn>
+            <TemplateColumn Title="Document">@Fmt.Pretty(context.SourceDocumentType) #@context.SourceDocumentId</TemplateColumn>
+            <TemplateColumn Title="Student">@if (context.StudentNo is not null) { <a href="students/@context.StudentNo">@context.StudentNo</a> }</TemplateColumn>
+            <PropertyColumn Title="Trans date" Property="e => e.TransDate" Format="dd-MMM-yyyy" />
+            <TemplateColumn Title="Reason">@Fmt.Pretty(context.ReasonCode)</TemplateColumn>
+            <PropertyColumn Title="Maker" Property="e => e.MakerId" />
+            <PropertyColumn Title="Checker" Property="e => e.CheckerId" />
+            <TemplateColumn Title="Recorded">@Fmt.DateTime(context.CreatedAtUtc)</TemplateColumn>
+            <TemplateColumn Title="Remarks"><span class="small cell-text">@context.Remarks</span></TemplateColumn>
+        </QuickGrid>
+        </div>
+        @if (!_rows.Any()) { <EmptyState Text="No events match this filter." /> }
+        <Paginator State="_page" />
+    </div></div>
+</LoadingBlock>
+
+@code {
+    private IQueryable<EventDto> _rows = Enumerable.Empty<EventDto>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 50 };
+    private string? _student, _type; private DateTime? _from, _to; private bool _loading = true; private string? _error;
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Reset() { _student = _type = null; _from = _to = null; await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<EventDto>>($"api/ledgers/events?studentNo={Fmt.Q(_student)}&eventType={Fmt.Q(_type)}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&pageSize=1000");
+        _rows = (r.Data ?? new()).AsQueryable(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

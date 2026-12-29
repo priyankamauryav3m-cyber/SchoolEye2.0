@@ -28,7 +28,17 @@ namespace ApplicationInterface.FinanceMNGT.FeeMNGT
         public Task<int> RemoveStudentConcessionFromInvoice(RemoveStudentConcessionFromInvoiceRequest request);
         public Task<IEnumerable<StudentLedgerResponse>> GetStudentLedgerNewData(StudentLedgerRequest request);
         public Task<IEnumerable<FeeHeadLedgerResponse>> GetFeeHeadLedger(FeeHeadLedgerRequest request);
+        Task<byte[]> ExportFeeHeadLedger(FeeHeadLedgerRequest request);
         public Task<int> CancelGeneratedStudentChallan(CancelGeneratedStudentChallanRequest request);
+
+        // InvalidOperationException = why it cannot be reopened (for the user)
+        Task ReopenStudentChallan(ReopenStudentChallanRequest request);
+        Task<FeePositionReportData> GetFeePositionReport(FeePositionReportRequest request);
+        Task<byte[]> ExportFeePositionReport(FeePositionReportRequest request);
+        Task<List<FeeTransactionRow>> GetFeeTransactions(FeeTransactionRequest request);
+        Task<FeeReconciliationData> GetFeeReconciliation(FeeReconciliationRequest request);
+        Task<List<FeeAuditTrailRow>> GetFeeAuditTrail(FeeAuditTrailRequest request);
+        Task<List<FeeEventTableRow>> GetFeeEventDetail(FeeEventDetailRequest request);
 
 
     }

@@ -1,0 +1,218 @@
+@page "/challans/{Id:long}"
+
+<LoadingBlock Loading="_loading" Error="@_error">
+@if (_d?.Header is { } h)
+{
+    <PageHeading Title="@($"Challan {h.ChallanNo}")" Subtitle="@($"{h.StudentName} ({h.StudentNo}) · Class {h.ClassCode} · {Fmt.Pretty(h.ChallanType)} · version {h.CurrentVersion}")">
+        <StatusBadge Status="@h.Status" />
+        @if (h.Status != "CANCELLED" && Auth.CanPost)
+        {
+            <a class="btn btn-sm btn-primary" href="receipts/new?student=@h.StudentNo"><i class="bi bi-cash-coin"></i> Collect</a>
+            <button class="btn btn-sm btn-outline-primary" @onclick="StartAmend"><i class="bi bi-pencil-square"></i> Amend</button>
+            <button class="btn btn-sm btn-outline-danger" @onclick="() => _mode = Mode.Cancel"><i class="bi bi-x-circle"></i> Cancel challan</button>
+        }
+        @if (h.Status == "CANCELLED" && Auth.CanPost)
+        {
+            <button class="btn btn-sm btn-primary" @onclick="() => _mode = Mode.Reopen"><i class="bi bi-arrow-counterclockwise"></i> Reopen challan</button>
+            <a class="btn btn-sm btn-outline-primary" href="challans/new?student=@h.StudentNo"><i class="bi bi-files"></i> Raise replacement</a>
+        }
+        <a class="btn btn-sm btn-outline-secondary" href="ledgers/fee-head?challanId=@h.ChallanId"><i class="bi bi-list-columns"></i> Ledger rows</a>
+    </PageHeading>
+
+    <div class="row g-3 mb-3">
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Demand" Icon="bi-receipt" Tone="blue" Value="@Fmt.Money(_d.Lines.Sum(l => l.Demand))" Hint="@($"Originally {Fmt.Money(_d.Lines.Sum(l => l.OriginalAmount))}")" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Paid from receipts" Icon="bi-cash-coin" Tone="green" Value="@Fmt.Money(_d.Lines.Sum(l => l.PaidFromReceipts))" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Paid from advance" Icon="bi-piggy-bank" Tone="purple" Value="@Fmt.Money(_d.Lines.Sum(l => l.PaidFromAdvance))" /></div>
+        <div class="col-xl-3 col-sm-6"><KpiCard Label="Outstanding" Icon="bi-hourglass-split" Tone="orange" Value="@Fmt.Money(_d.Lines.Sum(l => l.Outstanding))" Hint="@($"Dated {Fmt.Date(h.ChallanDate)} · due {Fmt.Date(h.DueDate)}")" /></div>
+    </div>
+
+    @if (_mode == Mode.Amend)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-header"><i class="bi bi-pencil-square"></i>Amend challan (new version; any paid excess moves to the student's advance, receipts stay as they are)</div>
+            <div class="card-body">
+                <table class="table table-sm">
+                    <thead><tr><th>Head</th><th>Month</th><th class="num">Current</th><th class="num">Paid</th><th style="width:170px">New amount</th></tr></thead>
+                    <tbody>
+                    @foreach (var a in _amend.Lines)
+                    {
+                        var line = a; var cur = _d.Lines.FirstOrDefault(x => x.HeadId == line.HeadId && x.MonthNoFor == line.MonthNoFor);
+                        <tr class="@(cur is not null && cur.Demand != line.NewAmount ? "table-warning" : "")">
+                            <td>@(cur?.HeadName ?? _heads.FirstOrDefault(x => x.HeadId == line.HeadId)?.HeadName ?? line.HeadId.ToString()) @if (cur is null) { <span class="st st-info">New</span> }</td>
+                            <td>@Fmt.Month(line.MonthNoFor)</td>
+                            <td class="num">@Fmt.Money(cur?.Demand ?? 0)</td>
+                            <td class="num">@Fmt.Money((cur?.PaidFromReceipts ?? 0) + (cur?.PaidFromAdvance ?? 0))</td>
+                            <td><input type="number" min="0" step="0.01" class="form-control form-control-sm text-end" @bind="line.NewAmount" /></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-md-4"><label class="form-label small">Add a head</label>
+                        <select class="form-select form-select-sm" @bind="_newHead"><option value="0">Select…</option>@foreach (var x in _heads) { <option value="@x.HeadId">@x.HeadName</option> }</select></div>
+                    <div class="col-md-2"><label class="form-label small">Month</label>
+                        <select class="form-select form-select-sm" @bind="_newMonth">@foreach (var mo in FeeLookups.SessionMonths) { <option value="@mo">@Fmt.Month(mo)</option> }</select></div>
+                    <div class="col-md-2"><button class="btn btn-sm btn-outline-secondary" @onclick="AddAmendLine"><i class="bi bi-plus"></i> Add</button></div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-4"><div class="form-floating"><select id="ar" class="form-select" @bind="_amend.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="ar">Reason</label></div></div>
+                    <div class="col-md-8"><div class="form-floating"><input id="am" class="form-control" placeholder="Remarks" @bind="_amend.Remarks" /><label for="am">Remarks</label></div></div>
+                </div>
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="Send amendment for approval" Icon="bi-send" ButtonType="button" IsBusy="_busy" OnClick="SubmitAmend" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    @if (_mode == Mode.Cancel)
+    {
+        <div class="card mb-3 border-danger">
+            <div class="card-header text-danger"><i class="bi bi-x-circle"></i>Cancel challan</div>
+            <div class="card-body">
+                <p class="mb-2">Cancelling reverses the whole demand. @Fmt.Money(_d.Lines.Sum(l => l.PaidFromReceipts + l.PaidFromAdvance)) already paid against it will move to the student's advance. Receipts are <strong>not</strong> cancelled.</p>
+                <div class="row g-2">
+                    <div class="col-md-4"><div class="form-floating"><select id="cr" class="form-select" @bind="_cancel.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="cr">Reason</label></div></div>
+                    <div class="col-md-8"><div class="form-floating"><input id="cm" class="form-control" placeholder="Remarks" @bind="_cancel.Remarks" /><label for="cm">Remarks</label></div></div>
+                </div>
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="Send cancellation for approval" Icon="bi-send" CssClass="btn-danger" ButtonType="button" IsBusy="_busy" OnClick="SubmitCancel" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    @if (_mode == Mode.Reopen)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-header"><i class="bi bi-arrow-counterclockwise"></i>Reopen challan</div>
+            <div class="card-body">
+                <p class="mb-2">The demand of <strong>@Fmt.Money(_d.Cancellation?.Demand ?? 0)</strong> is restored and is due again. Money that moved to advance stays there; use "Apply advance" if it should pay this challan.</p>
+                @if (_d.Cancellation?.DuplicateOf is { } dup) { <div class="alert alert-warning py-2">@dup already charges the same head and month. Reopening would charge the student twice.</div> }
+                <div class="row g-2">
+                    <div class="col-md-4"><div class="form-floating"><select id="rr" class="form-select" @bind="_reopen.ReasonCode"><option value="">Select…</option>@foreach (var rc in FeeLookups.ReasonCodes) { <option value="@rc">@Fmt.Pretty(rc)</option> }</select><label for="rr">Reason</label></div></div>
+                    <div class="col-md-8"><div class="form-floating"><input id="rm" class="form-control" placeholder="Remarks" maxlength="500" @bind="_reopen.Remarks" /><label for="rm">Remarks</label></div></div>
+                </div>
+            </div>
+            <div class="card-footer"><ActionButtonGroup>
+                <button class="btn btn-outline-secondary" @onclick="() => _mode = Mode.None">Close</button>
+                <SaveUpdateButton Text="Send reopening for approval" Icon="bi-send" ButtonType="button" IsBusy="_busy" OnClick="SubmitReopen" />
+            </ActionButtonGroup></div>
+        </div>
+    }
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-list-ul"></i>Lines</div><div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Head</th><th>Month</th><th class="num">Original</th><th class="num">Current demand</th><th class="num">From receipts</th><th class="num">From advance</th><th class="num">Outstanding</th></tr></thead>
+            <tbody>@foreach (var l in _d.Lines)
+            { <tr><td>@l.HeadName</td><td>@Fmt.Month(l.MonthNoFor)</td><td class="num">@Fmt.Money(l.OriginalAmount)</td><td class="num">@Fmt.Money(l.Demand)</td>
+                  <td class="num">@Fmt.Money(l.PaidFromReceipts)</td><td class="num">@Fmt.Money(l.PaidFromAdvance)</td><td class="num">@Fmt.Money(l.Outstanding)</td></tr> }</tbody>
+        </table>
+    </div></div>
+
+    <div class="card mb-3"><div class="card-header"><i class="bi bi-diagram-3"></i>Allocations (what paid this challan)</div><div class="card-body p-0">
+        <table class="table table-sm mb-0">
+            <thead><tr><th>#</th><th>Date</th><th>Funding</th><th>Receipt / adjustment</th><th>Head</th><th>Month</th><th class="num">Allocated</th><th class="num">Released</th><th class="num">Active</th></tr></thead>
+            <tbody>@foreach (var a in _d.Allocations)
+            { <tr class="@(a.ActiveAmount == 0 ? "text-secondary" : "")"><td>@a.AllocationId</td><td>@Fmt.Date(a.TransDate)</td><td>@Fmt.Pretty(a.FundingType) @(a.AllocationKind == "REALLOC" ? "(moved)" : "")</td>
+                  <td>@if (a.ReceiptId is long rid) { <a href="receipts/@rid">@a.ReceiptNo</a> } else { @a.AdjustmentNo <span class="small text-secondary">(lot @a.SourceLotId, from @a.ReceiptNo)</span> }</td>
+                  <td>@a.HeadId</td><td>@Fmt.Month(a.MonthNoFor)</td><td class="num">@Fmt.Money(a.AllocatedAmount)</td><td class="num">@Fmt.Money(a.ReleasedAmount)</td><td class="num">@Fmt.Money(a.ActiveAmount)</td></tr> }
+            @if (_d.Allocations.Count == 0) { <tr><td colspan="9" class="text-secondary text-center py-2">Nothing paid yet.</td></tr> }</tbody>
+        </table>
+    </div></div>
+
+    @if (_d.Amendments.Count > 0)
+    {
+        <div class="card mb-3"><div class="card-header"><i class="bi bi-clock-history"></i>Amendment history</div><div class="card-body p-0">
+            <table class="table table-sm mb-0"><thead><tr><th>Amendment</th><th>Version</th><th>Head</th><th>Month</th><th class="num">Old</th><th class="num">New</th><th class="num">To advance</th><th>Reason</th><th>Maker / checker</th></tr></thead>
+                <tbody>@foreach (var m in _d.Amendments)
+                { <tr><td>@m.AmendmentNo</td><td>@m.FromVersion → @m.ToVersion</td><td>@m.HeadId</td><td>@Fmt.Month(m.MonthNoFor)</td><td class="num">@Fmt.Money(m.OldAmount)</td><td class="num">@Fmt.Money(m.NewAmount)</td>
+                      <td class="num">@Fmt.Money(m.ReleasedToAdvance)</td><td>@Fmt.Pretty(m.ReasonCode)</td><td>@m.MakerId / @m.CheckerId</td></tr> }</tbody></table>
+        </div></div>
+    }
+    @if (_d.Cancellation?.ReopenedFinancialEventId is { } reopenEvent)
+    {
+        <div class="alert alert-info">Was cancelled by @_d.Cancellation.CancellationNo and later reopened · <a href="events/@reopenEvent">event @reopenEvent</a></div>
+    }
+    else if (_d.Cancellation is { } c)
+    {
+        <div class="alert alert-danger">Cancelled by @c.CancellationNo (@Fmt.Pretty(c.ReasonCode)) · maker @c.MakerId · checker @c.CheckerId · @Fmt.Money(c.ReleasedToAdvance) moved to advance ·
+            <a href="events/@c.FinancialEventId">event @c.FinancialEventId</a></div>
+    }
+    @if (h.ReplacesChallanNo is not null) { <div class="small text-secondary">Replaces cancelled challan @h.ReplacesChallanNo.</div> }
+}
+</LoadingBlock>
+
+@code {
+    [Parameter] public long Id { get; set; }
+    private enum Mode { None, Amend, Cancel, Reopen }
+    private Mode _mode;
+    private ChallanDetailDto? _d; private bool _loading = true; private string? _error; private bool _busy;
+    private List<FeeHeadDto> _heads = new();
+    private AmendChallanRequest _amend = new();
+    private CancelChallanRequest _cancel = new();
+    private ReopenChallanRequest _reopen = new();
+    private int _newHead, _newMonth = DateTime.Today.Month;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var m = await Api.GetAsync<MastersDto>("api/masters");
+        _heads = m.Data?.Heads.Where(x => x.IsActive).OrderBy(x => x.DisplayOrder).ToList() ?? new();
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<ChallanDetailDto>($"api/challans/{Id}");
+        _d = r.Data; _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+
+    private void StartAmend()
+    {
+        _amend = new AmendChallanRequest { ChallanId = Id, Lines = _d!.Lines.Select(l => new AmendLineInput { HeadId = l.HeadId, MonthNoFor = l.MonthNoFor, NewAmount = l.Demand }).ToList() };
+        _mode = Mode.Amend;
+    }
+
+    private void AddAmendLine()
+    {
+        if (_newHead == 0 || _amend.Lines.Any(l => l.HeadId == _newHead && l.MonthNoFor == _newMonth)) return;
+        _amend.Lines.Add(new AmendLineInput { HeadId = _newHead, MonthNoFor = _newMonth, NewAmount = 0 });
+    }
+
+    private async Task SubmitAmend()
+    {
+        var changed = _amend.Lines.Where(a => (_d!.Lines.FirstOrDefault(x => x.HeadId == a.HeadId && x.MonthNoFor == a.MonthNoFor)?.Demand ?? 0) != a.NewAmount).ToList();
+        if (changed.Count == 0) { await Ui.Error("Change at least one amount."); return; }
+        if (string.IsNullOrEmpty(_amend.ReasonCode)) { await Ui.Error("Choose a reason."); return; }
+        if (!await Ui.Confirm("Send amendment?", $"{changed.Count} line(s) change. An approver must post it.")) return;
+        _busy = true;
+        var body = new AmendChallanRequest { ChallanId = Id, Lines = changed, ReasonCode = _amend.ReasonCode, Remarks = _amend.Remarks, IdempotencyKey = _amend.IdempotencyKey };
+        var r = await Api.PostAsync($"api/challans/{Id}/amend", body);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; await Load(); }
+    }
+
+    private async Task SubmitReopen()
+    {
+        if (string.IsNullOrEmpty(_reopen.ReasonCode)) { await Ui.Error("Choose a reason."); return; }
+        if (!await Ui.Confirm("Reopen this challan?", $"{Fmt.Money(_d!.Cancellation?.Demand ?? 0)} will be due again. An approver must post it.", "Send for approval")) return;
+        _busy = true; _reopen.ChallanId = Id;
+        var r = await Api.PostAsync($"api/challans/{Id}/reopen", _reopen);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; _reopen = new(); await Load(); }
+    }
+
+    private async Task SubmitCancel()
+    {
+        if (string.IsNullOrEmpty(_cancel.ReasonCode)) { await Ui.Error("Choose a reason."); return; }
+        if (!await Ui.Confirm("Cancel this challan?", "The cancellation goes to an approver. Paid money will become advance.", "Send for approval")) return;
+        _busy = true; _cancel.ChallanId = Id;
+        var r = await Api.PostAsync($"api/challans/{Id}/cancel", _cancel);
+        _busy = false;
+        if (await Ui.Result(r)) { _mode = Mode.None; _cancel = new(); await Load(); }
+    }
+}

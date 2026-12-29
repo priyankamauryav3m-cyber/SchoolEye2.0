@@ -1,0 +1,92 @@
+@page "/advance"
+
+<PageHeading Title="Student advance" Subtitle="Money held for students: lots, applications and transfers">
+    <a class="btn btn-sm btn-primary" href="advance/adjust"><i class="bi bi-piggy-bank"></i> Apply advance</a>
+    <a class="btn btn-sm btn-outline-primary" href="advance/transfer"><i class="bi bi-arrow-left-right"></i> Transfer</a>
+</PageHeading>
+
+<div class="card rpt-sheet">
+    <div class="rpt-tabs">
+        @foreach (var t in Tabs)
+        {
+            var tab = t;
+            <button class="rpt-tab @(_tab == tab.Name ? "active" : "")" @onclick="() => Switch(tab.Name)"><i class="bi @tab.Icon"></i> @tab.Name</button>
+        }
+    </div>
+    <div class="card-body p-0">
+<LoadingBlock Loading="_loading" Error="@_error">
+    @if (_tab.EndsWith("lots"))
+    {
+        <div class="tbl-wrap">
+        <QuickGrid Items="_lots" Pagination="_page" Class="quickgrid">
+            <PropertyColumn Title="Lot" Property="l => l.LotId" Sortable="true" />
+            <TemplateColumn Title="Student"><a href="students/@context.StudentNo">@(context.StudentName ?? context.StudentNo)</a></TemplateColumn>
+            <TemplateColumn Title="Origin">@Fmt.Pretty(context.OriginType)</TemplateColumn>
+            <TemplateColumn Title="Source receipt"><a href="receipts/@context.SourceReceiptId">@context.SourceReceiptNo</a></TemplateColumn>
+            <TemplateColumn Title="Came from">@(context.ProvenanceChallanNo is null ? "-" : $"{context.ProvenanceChallanNo} · head {context.ProvenanceHeadId} {Fmt.Month(context.ProvenanceMonthNo ?? 0)}")</TemplateColumn>
+            <PropertyColumn Title="Created" Property="l => l.CreatedOn" Format="dd-MMM-yyyy" />
+            <TemplateColumn Title="Original" Align="Align.End">@Fmt.Money(context.OriginalAmount)</TemplateColumn>
+            <TemplateColumn Title="Remaining" Align="Align.End" SortBy="GridSort<AdvanceLotDto>.ByDescending(l => l.RemainingAmount)">@Fmt.Money(context.RemainingAmount)</TemplateColumn>
+        </QuickGrid>
+        </div>
+        @if (!_lots.Any()) { <EmptyState Text="No advance lots." /> }
+        <Paginator State="_page" />
+        <div class="tbl-total"><span>Remaining shown <strong>@Fmt.Money(_lots.Sum(l => l.RemainingAmount))</strong></span></div>
+    }
+    else if (_tab == "Adjustments")
+    {
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Adjustment</th><th>Date</th><th>Student</th><th>Kind</th><th class="num">Amount</th><th class="num">Still applied</th><th>Maker</th><th>Checker</th><th></th></tr></thead>
+            <tbody>@foreach (var a in _adj)
+            {
+                var adj = a;
+                <tr><td>@a.AdjustmentNo</td><td>@Fmt.Date(a.TransDate)</td><td><a href="students/@a.StudentNo">@(a.StudentName ?? a.StudentNo)</a></td>
+                    <td>@(a.IsReversal ? $"Reversal of {a.ReversalOfNo}" : "Application")</td><td class="num">@Fmt.Money(a.Amount)</td><td class="num">@Fmt.Money(a.ActiveAmount)</td>
+                    <td>@a.MakerId</td><td>@a.CheckerId</td>
+                    <td class="text-end">@if (!a.IsReversal && a.ActiveAmount > 0 && Auth.CanPost) { <button class="btn btn-sm btn-outline-danger" @onclick="() => Reverse(adj)"><i class="bi bi-arrow-counterclockwise"></i> Reverse</button> }</td></tr>
+            }</tbody>
+        </table>
+        @if (_adj.Count == 0) { <EmptyState Text="No advance adjustments." /> }
+    }
+    else
+    {
+        <table class="table table-sm mb-0">
+            <thead><tr><th>Transfer</th><th>Date</th><th>From</th><th>To</th><th class="num">Amount</th><th>Reason</th><th>Maker</th><th>Checker</th></tr></thead>
+            <tbody>@foreach (var t in _tr)
+            { <tr><td>@t.TransferNo</td><td>@Fmt.Date(t.TransDate)</td><td><a href="students/@t.FromStudentNo">@t.FromStudentNo</a></td><td><a href="students/@t.ToStudentNo">@t.ToStudentNo</a></td>
+                  <td class="num">@Fmt.Money(t.Amount)</td><td>@Fmt.Pretty(t.ReasonCode)</td><td>@t.MakerId</td><td>@t.CheckerId</td></tr> }</tbody>
+        </table>
+        @if (_tr.Count == 0) { <EmptyState Text="No advance transfers." /> }
+    }
+</LoadingBlock>
+    </div>
+</div>
+
+@code {
+    private static readonly (string Name, string Icon)[] Tabs = { ("Open lots", "bi-piggy-bank"), ("All lots", "bi-collection"), ("Adjustments", "bi-check2-circle"), ("Transfers", "bi-arrow-left-right") };
+    private string _tab = "Open lots";
+    private IQueryable<AdvanceLotDto> _lots = Enumerable.Empty<AdvanceLotDto>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 25 };
+    private List<AdjustmentDto> _adj = new(); private List<TransferDto> _tr = new();
+    private bool _loading = true; private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Switch(string t) { _tab = t; await Load(); }
+
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        string? err = null;
+        if (_tab.EndsWith("lots")) { var r = await Api.GetAsync<List<AdvanceLotDto>>($"api/advance/lots?onlyOpen={(_tab == "Open lots").ToString().ToLowerInvariant()}"); _lots = (r.Data ?? new()).AsQueryable(); err = r.Success ? null : r.Message; }
+        else if (_tab == "Adjustments") { var r = await Api.GetAsync<List<AdjustmentDto>>("api/advance/adjustments"); _adj = r.Data ?? new(); err = r.Success ? null : r.Message; }
+        else { var r = await Api.GetAsync<List<TransferDto>>("api/advance/transfers"); _tr = r.Data ?? new(); err = r.Success ? null : r.Message; }
+        _error = err; _loading = false; StateHasChanged();
+    }
+
+    private async Task Reverse(AdjustmentDto a)
+    {
+        if (!await Ui.Confirm($"Reverse {a.AdjustmentNo}?", $"{Fmt.Money(a.ActiveAmount)} goes back to advance and the challan lines reopen. An approver must post it.", "Send for approval")) return;
+        var r = await Api.PostAsync($"api/advance/adjustments/{a.AdjustmentId}/reverse", new ReverseAdjustmentRequest { AdjustmentId = a.AdjustmentId, ReasonCode = "OTHER", Remarks = "Reversal requested from advance screen" });
+        if (await Ui.Result(r)) await Load();
+    }
+}

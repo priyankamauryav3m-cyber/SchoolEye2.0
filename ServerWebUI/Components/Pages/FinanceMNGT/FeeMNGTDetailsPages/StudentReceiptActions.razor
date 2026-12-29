@@ -3,6 +3,7 @@
 @using DomainModel.SchoolMaster
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
 @inject Shared.IHttpService httpService
 @inject SweetAlertService Alert
 @inject IJSRuntime JS
@@ -266,8 +267,8 @@
                                     <div class="row g-2">
                                         <div class="col-6">
                                             <div class="invoice-amount-tile tile-blue">
-                                                <span>Prev. Balance</span>
-                                                <strong>@Money(receiptHeader.PreviousBalance)</strong>
+                                                <span>@BalanceDisplay.Label(receiptHeader.PreviousBalance, "Prev. Balance", "Prev. Advance")</span>
+                                                <strong>@Money(BalanceDisplay.Amount(receiptHeader.PreviousBalance))</strong>
                                             </div>
                                         </div>
                                         <div class="col-6">
@@ -302,8 +303,8 @@
                                         </div>
                                         <div class="col-12">
                                             <div class="invoice-amount-tile tile-navy">
-                                                <span>Curr. Balance</span>
-                                                <strong>@Money(receiptHeader.Balance)</strong>
+                                                <span>@BalanceDisplay.Label(receiptHeader.Balance, "Curr. Balance")</span>
+                                                <strong>@Money(BalanceDisplay.Amount(receiptHeader.Balance))</strong>
                                             </div>
                                         </div>
                                     </div>
@@ -598,6 +599,12 @@
                         ChequeTypes="chequeTypeList"
                         OnClose="CloseEditReceipt"
                         OnSaved="OnReceiptEdited" />
+}
+
+@* cancel: the money was not found anywhere -> the user selects the paid fee heads it is reduced from *@
+@if (paidSelection != null)
+{
+    <RemovePaidAmount Selection="paidSelection" GroupCode="@GroupCode" BranchCode="@BranchCode" OnSelected="OnPaidSelected" OnClose="() => paidSelection = null" />
 }
 
 @if (IsLoading)
@@ -1246,6 +1253,12 @@
         if (cancelReceipt == null)
             return;
 
+        // the reason goes to the approver when the refund needs approval first
+        cancelSubmitted = true;
+        if (CancelDateError || CancelReasonError)
+            return;
+        cancelSubmitted = false;
+
         IsLoading = true;
         StateHasChanged();
         try
@@ -1257,7 +1270,8 @@
                     BranchCode = BranchCode,
                     ReceiptId = cancelReceipt.ReceiptId,
                     Channel = otpChannel,
-                    RequestedBy = UserName
+                    RequestedBy = UserName,
+                    CancelReason = cancelRequest.Remark.Trim()
                 });
             IsLoading = false;
             StateHasChanged();
@@ -1267,6 +1281,11 @@
                 otpSentTo = response.Data?.SentTo;
                 refundOtp = string.Empty;
                 await Alert.ShowSuccess(response.Message ?? "OTP sent successfully.");
+            }
+            else if (response?.Code == FeeApproval.SentCode)
+            {
+                CloseCancelPopup();
+                await Alert.ShowWarning(response.Message ?? "Refund sent for approval.");
             }
             else
             {
@@ -1328,6 +1347,20 @@
         otpChannel = "Email";
         otpSentTo = null;
         refundOtp = string.Empty;
+        paidSelection = null;
+        cancelPicks = new();
+    }
+
+    // Code -10: paid fee heads to reduce the receipt amount from. Nothing is saved until the cancel is sent again with them,
+    // the OTP stays valid
+    private PaidAmountSelection? paidSelection;
+    private List<ReceiptReversePick> cancelPicks = new();
+
+    private async Task OnPaidSelected(List<ReceiptReversePick> picks)
+    {
+        paidSelection = null;
+        cancelPicks = picks;
+        await PostCancelReceipt(HasSettlement ? settlementMode : (byte)0);
     }
 
     private async Task SubmitCancelReceipt()
@@ -1365,6 +1398,13 @@
         };
         if (confirmText != null && !await Alert.ShowConfirm(confirmText))
             return;
+        await PostCancelReceipt(settleMode);
+    }
+
+    private async Task PostCancelReceipt(byte settleMode)
+    {
+        if (cancelReceipt == null)
+            return;
 
         cancelRequest.GroupCode = GroupCode;
         cancelRequest.BranchCode = BranchCode;
@@ -1376,9 +1416,15 @@
         StateHasChanged();
         try
         {
-            var response = IsChequeBounceCancel
-                ? await httpService.Post<ApiResponse<object>>("StudentFeeReceipt/GenerateReceiptChqBounceChallan", cancelRequest)
-                : await httpService.Post<ApiResponse<object>>("StudentFeeReceipt/CancelStudentReceipt", new CancelStudentReceiptRequest
+            ApiResponse<ReceiptCancelResult>? response;
+            if (IsChequeBounceCancel)
+            {
+                var bounced = await httpService.Post<ApiResponse<object>>("StudentFeeReceipt/GenerateReceiptChqBounceChallan", cancelRequest);
+                response = bounced == null ? null : new() { Success = bounced.Success, Message = bounced.Message, Code = bounced.Code };
+            }
+            else
+            {
+                response = await httpService.Post<ApiResponse<ReceiptCancelResult>>("StudentFeeReceipt/CancelStudentReceipt", new CancelStudentReceiptRequest
                 {
                     GroupCode = cancelRequest.GroupCode,
                     BranchCode = cancelRequest.BranchCode,
@@ -1386,8 +1432,10 @@
                     CancelledBy = cancelRequest.CancelledBy,
                     CancelReason = cancelRequest.Remark,
                     SettlementMode = settleMode,
-                    OtpCode = settleMode == 2 ? refundOtp.Trim() : null
+                    OtpCode = settleMode == 2 ? refundOtp.Trim() : null,
+                    Picks = cancelPicks
                 });
+            }
             IsLoading = false;
             StateHasChanged();
 
@@ -1402,6 +1450,37 @@
                 if (isRefund)
                     await PrintRefundReceipt(cancelledReceiptId);
                 await OnChanged.InvokeAsync();
+            }
+            else if (response?.Code == CancelStudentReceiptResponse.SelectDues && response.Data != null)
+            {
+                if (!await Alert.ShowConfirm($"{response.Message} Open the paid invoice screen?"))
+                    return;
+                // the session filter can be "All": the session is read from the receipt itself
+                var receipt = (await httpService.Post<ApiResponse<StudentReceiptByIdResponse>>("StudentFeeReceipt/GetStudentReceiptById",
+                    new StudentReceiptByIdRequest { GroupCode = GroupCode, BranchCode = BranchCode, ReceiptId = cancelReceipt.ReceiptId }))?.Data;
+                if (receipt == null)
+                {
+                    await Alert.ShowWarning("Receipt record was not found.");
+                    return;
+                }
+                paidSelection = new PaidAmountSelection
+                {
+                    SessionId = receipt.SessionId ?? 0,
+                    StudentId = cancelReceipt.StudentId,
+                    ReceiptNo = cancelReceipt.ReceiptNo,
+                    StudentNo = cancelReceipt.ControlNo ?? cancelReceipt.StudentNo,
+                    StudentName = cancelReceipt.StudentName,
+                    ClassSection = cancelReceipt.ClassSection ?? cancelReceipt.ClassName,
+                    FatherName = receipt.FatherName,
+                    SessionName = GetSessionName(receipt.SessionId),
+                    Amount = response.Data.ShortAmount,
+                    PaidLines = response.Data.PaidLines
+                };
+            }
+            else if (response?.Code == FeeApproval.SentCode)
+            {
+                CloseCancelPopup();
+                await Alert.ShowWarning(response.Message ?? "Sent for approval.");
             }
             else
             {
@@ -1457,7 +1536,7 @@
 
     // ---------------- Edit Receipt popup ----------------
     // one selected active receipt -> EditStudentReceipt component (StudentFeeReceipt/GetStudentReceiptForEdit + EditStudentReceipt);
-    // after a save the list is searched again and the revised receipt can be opened for print
+    // after a save the list is searched again and the edited receipt can be opened for print
     private bool ShowEditReceiptPopup;
     private long editReceiptId;
 
@@ -1511,10 +1590,10 @@
         await Alert.ShowSuccess(response.Message ?? "Receipt edited successfully.");
         await OnChanged.InvokeAsync();
 
-        // Result 1 = revised receipt generated -> its details popup has the Print / Parent Format buttons
+        // Result 1 = receipt updated (same number) -> its details popup has the Print / Parent Format buttons
         var revised = response.Data;
         if (revised != null && revised.Result == 1 && revised.NewReceiptId > 0
-            && await Alert.ShowConfirm($"Do you want to print revised receipt {revised.NewReceiptNo}?"))
+            && await Alert.ShowConfirm($"Do you want to print the updated receipt {revised.NewReceiptNo}?"))
         {
             await OpenReceiptDetails(new StudentFeeReceiptListResponse { ReceiptId = revised.NewReceiptId });
         }

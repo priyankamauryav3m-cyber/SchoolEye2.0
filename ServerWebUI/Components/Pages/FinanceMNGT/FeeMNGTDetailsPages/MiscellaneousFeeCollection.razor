@@ -49,25 +49,27 @@
                                 }
                                 else
                                 {
+                                    <div class="student-suggest-head">
+                                        <span>Student Name</span>
+                                        <span>Admission No.</span>
+                                        <span>Class</span>
+                                        <span>Father Name</span>
+                                    </div>
                                     @for (int i = 0; i < filteredSuggestions.Count; i++)
                                     {
                                         var item = filteredSuggestions[i];
                                         var index = i;
                                         <div class="student-suggest-item @(index == activeSuggestion ? "active" : "")" @onclick="() => SelectStudent(item)">
                                             <div class="student-suggest-column">
-                                                <span class="student-suggest-label">Student Name</span>
                                                 <span class="student-suggest-value">@item.StudentName</span>
                                             </div>
                                             <div class="student-suggest-column">
-                                                <span class="student-suggest-label">Admission No.</span>
                                                 <span class="student-suggest-value">@item.ControlNo</span>
                                             </div>
                                             <div class="student-suggest-column">
-                                                <span class="student-suggest-label">Class</span>
                                                 <span class="student-suggest-value">@item.ClassSection</span>
                                             </div>
                                             <div class="student-suggest-column">
-                                                <span class="student-suggest-label">Father</span>
                                                 <span class="student-suggest-value">@item.FatherName</span>
                                             </div>
                                         </div>
@@ -153,8 +155,8 @@
                 <div class="amount-to-collect-card mb-2">
                     <div class="row g-2">
                         <div class="col-6">
-                            <div class="amount-stat-label">PREVIOUS BALANCE</div>
-                            <div class="amount-stat-value">@(IsStudentSelected ? Money(PreviousBalance) : "-")</div>
+                            <div class="amount-stat-label">@BalanceDisplay.Label(PreviousBalance, "PREVIOUS BALANCE", "PREVIOUS ADVANCE")</div>
+                            <div class="amount-stat-value">@(IsStudentSelected ? Money(BalanceDisplay.Amount(PreviousBalance)) : "-")</div>
                         </div>
                         <div class="col-6">
                             <div class="amount-stat-label">TOTAL FEE</div>
@@ -450,16 +452,68 @@ else
         }
     }
 
-    // typing a new name / no. clears the selected student and the fee heads
-    private void OnSearchTermChanged()
+    // students of the last search: typing / Backspace filters the open list instead of closing it
+    private readonly StudentSearchList<StudentDetailsForFee> searchList = new(x => x.StudentName, x => x.ControlNo);
+    private CancellationTokenSource? typingCts;
+
+    private async Task ShowTypedMatches()
     {
-        ShowSuggestions = false;
-        filteredSuggestions = new();
-        activeSuggestion = -1;
+        typingCts?.Cancel();
+        // search running -> it calls this again when the text was changed meanwhile
+        if (IsSearchingStudents)
+            return;
+
+        var term = searchTerm?.Trim() ?? "";
+        activeSuggestion = -1;   // Enter searches the typed text; a student is taken only by click or arrow keys
+        if (term.Length == 0)
+            searchList.Clear();
+        if (!searchList.IsLoaded(CurrentSession))
+        {
+            ShowSuggestions = false;
+            filteredSuggestions = new();
+            return;
+        }
+        filteredSuggestions = searchList.Filter(term);
+        ShowSuggestions = true;
+        if (term.Any(char.IsDigit) || !searchList.NeedsLoad(term, CurrentSession))
+            return;
+
+        // shorter name can match more students -> loaded in the background, the list stays open
+        var cts = typingCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(400, cts.Token);
+            var sessionId = CurrentSession;
+            var response = await httpService.Post<ApiResponse<List<StudentDetailsForFee>>>("StudentFee/GetStudentDetailsForFee", new StudentDetailsForFeeRequest
+            {
+                GroupCode = groupcode ?? "",
+                BranchCode = branchcode ?? "",
+                SessionId = sessionId,
+                StudentName = term,
+                ReceiptDate = ReceiptDate ?? DateTime.Today
+            });
+            if (cts.IsCancellationRequested || response?.Success != true || response.Data == null || response.Data.Count == 0)
+                return;
+            searchList.Set(term, sessionId, response.Data);
+            filteredSuggestions = response.Data;
+            activeSuggestion = -1;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException) { }
+        catch (Exception ex)
+        {
+            // the filtered list stays
+            Console.WriteLine($"Error loading students: {ex.Message}");
+        }
+    }
+
+    // typing a new name / no. clears the selected student and the fee heads
+    private async Task OnSearchTermChanged()
+    {
         selectedStudent = new();
         IsStudentSelected = false;
         feeHeadlist = new();
-        StateHasChanged();
+        await ShowTypedMatches();
     }
 
     private async Task SearchStudent()
@@ -477,6 +531,8 @@ else
 
         try
         {
+            typingCts?.Cancel();
+            var searchedTerm = searchTerm.Trim();
             // loader shows inside the student list under the search box (not the full page loader)
             filteredSuggestions = new();
             activeSuggestion = -1;
@@ -501,6 +557,14 @@ else
 
             var response = await httpService.Post<ApiResponse<List<StudentDetailsForFee>>>("StudentFee/GetStudentDetailsForFee", studentDetailsForFeeRequest);
             IsSearchingStudents = false;
+            // text was changed while the search was running -> list for the new text
+            if (searchedTerm != (searchTerm?.Trim() ?? ""))
+            {
+                if (response?.Success == true && response.Data != null)
+                    searchList.Set(searchedTerm, CurrentSession, response.Data);
+                await ShowTypedMatches();
+                return;
+            }
 
             if (response != null && response.Success && response.Data != null && response.Data.Any())
             {
@@ -510,6 +574,7 @@ else
                 }
                 else
                 {
+                    searchList.Set(searchedTerm, CurrentSession, response.Data);
                     filteredSuggestions = response.Data;
                     activeSuggestion = 0;
                     selectedStudent = new();
@@ -541,6 +606,8 @@ else
 
     private void SelectStudent(StudentDetailsForFee item)
     {
+        typingCts?.Cancel();
+        searchList.Clear();
         selectedStudent = item;
         searchTerm = item.StudentName;
         searchInputKey = Guid.NewGuid().ToString();

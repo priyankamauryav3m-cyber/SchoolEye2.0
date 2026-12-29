@@ -1,0 +1,58 @@
+@page "/ledgers/fee-head"
+
+<PageHeading Title="Fee-head ledger" Subtitle="Line-level postings: HEAD bucket = receivable by head and month, ADV bucket = student advance. Append-only." />
+
+<FilterBar OnApply="Load" OnReset="Reset" Busy="_loading">
+    <div class="col-xl-2 col-md-4"><label class="form-label">Student no</label><input class="form-control form-control-sm" @bind="_student" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">Challan id</label><input type="number" class="form-control form-control-sm" @bind="ChallanId" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">Trans type</label><select class="form-select form-select-sm" @bind="_type"><option value="">All</option>@foreach (var t in Types) { <option>@t</option> }</select></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">From</label><input type="date" class="form-control form-control-sm" @bind="_from" /></div>
+    <div class="col-xl-2 col-md-4"><label class="form-label">To</label><input type="date" class="form-control form-control-sm" @bind="_to" /></div>
+</FilterBar>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    <div class="card"><div class="card-body p-0">
+        <div class="tbl-wrap">
+        <QuickGrid Items="_rows" Pagination="_page" Class="quickgrid">
+            <PropertyColumn Title="TransId" Property="r => r.TransId" Sortable="true" />
+            <PropertyColumn Title="Date" Property="r => r.TransDate" Format="dd-MMM-yyyy" />
+            <TemplateColumn Title="Student"><a href="students/@context.StudentNo">@context.StudentNo</a></TemplateColumn>
+            <PropertyColumn Title="Bucket" Property="r => r.Bucket" />
+            <TemplateColumn Title="Head / month">@(context.HeadId == 0 ? "-" : $"{context.HeadName ?? context.HeadId.ToString()} · {Fmt.Month(context.MonthNoFor)}")</TemplateColumn>
+            <PropertyColumn Title="Type" Property="r => r.TransType" Sortable="true" />
+            <TemplateColumn Title="Debit" Align="Align.End"><span class="dr">@(context.CrDr == "DR" ? Fmt.Money(context.Amount) : "")</span></TemplateColumn>
+            <TemplateColumn Title="Credit" Align="Align.End"><span class="cr">@(context.CrDr == "CR" ? Fmt.Money(context.Amount) : "")</span></TemplateColumn>
+            <TemplateColumn Title="Document">@context.ChallanNo @context.ReceiptNo</TemplateColumn>
+            <TemplateColumn Title="Event"><a href="events/@context.FinancialEventId">@context.FinancialEventId</a></TemplateColumn>
+            <TemplateColumn Title="Reverses">@context.ReversalOfTransId</TemplateColumn>
+            <TemplateColumn Title="Narration"><span class="small cell-text">@context.Narration</span></TemplateColumn>
+            <TemplateColumn Title="By"><span class="small">@context.TransBy @(context.ApprovedBy is null ? "" : "/ " + context.ApprovedBy)</span></TemplateColumn>
+        </QuickGrid>
+        </div>
+        @if (!_rows.Any()) { <EmptyState Text="No postings match this filter." /> }
+        <Paginator State="_page" />
+        <div class="tbl-total">
+            <span>Receivable (HEAD DR − CR) <strong>@Fmt.Money(_rows.Where(r => r.Bucket == "HEAD").Sum(r => r.CrDr == "DR" ? r.Amount : -r.Amount))</strong></span>
+            <span>Advance (ADV CR − DR) <strong>@Fmt.Money(_rows.Where(r => r.Bucket == "ADV").Sum(r => r.CrDr == "CR" ? r.Amount : -r.Amount))</strong></span>
+            <span>Rows <strong>@_rows.Count()</strong></span>
+        </div>
+    </div></div>
+</LoadingBlock>
+
+@code {
+    [SupplyParameterFromQuery(Name = "challanId")] public long? ChallanId { get; set; }
+    private static readonly string[] Types = { "DEMAND", "DEMAND_ADD", "DEMAND_REV", "RECV_ALLOC", "RECV_REALLOC", "ALLOC_REL", "RCPT_CORR_DOWN", "ADV_CR_RECEIPT",
+        "ADV_CR_RELEASE", "ADV_CR_RCPT_CORR", "ADV_APPLY", "ADV_ALLOC", "ADV_ALLOC_REV", "ADV_APPLY_REV", "ADV_REFUND", "ADV_TRANSFER_OUT", "ADV_TRANSFER_IN" };
+    private IQueryable<FeeHeadLedgerRow> _rows = Enumerable.Empty<FeeHeadLedgerRow>().AsQueryable();
+    private readonly PaginationState _page = new() { ItemsPerPage = 50 };
+    private string? _student, _type; private DateTime? _from, _to; private bool _loading = true; private string? _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Reset() { _student = _type = null; ChallanId = null; _from = _to = null; await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<FeeHeadLedgerRow>>($"api/ledgers/fee-head?studentNo={Fmt.Q(_student)}&challanId={ChallanId}&transType={Fmt.Q(_type)}&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&pageSize=1000");
+        _rows = (r.Data ?? new()).AsQueryable(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+}

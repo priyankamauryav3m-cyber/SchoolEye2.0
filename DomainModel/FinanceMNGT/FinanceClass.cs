@@ -2122,6 +2122,8 @@ namespace DomainModel.FinanceMNGT
         public DateTime ReceiptDate { get; set; }
         public int BankAccountId { get; set; }
         public string BankBranch { get; set; }
+        // one key per Submit: the same key again (double click / retry) returns the first receipt
+        public string? RequestKey { get; set; }
         public List<FeeHeadDetailModel> FeeHeadDetails { get; set; }
     }
 
@@ -2301,9 +2303,17 @@ namespace DomainModel.FinanceMNGT
         public DateTime? DateFrom { get; set; }
         public DateTime? DateTo { get; set; }
         public int FeeHeadId { get; set; }
+        // export only: text typed in the grid's column search
+        public string? SearchText { get; set; }
     }
     public class FeeHeadLedgerResponse
     {
+        // grid column search, same rule for the screen and the export
+        public bool Matches(string text) =>
+            TransId.ToString().Contains(text) ||
+            new[] { FeeHeadName, StudentNo, ControlNo, StudentName }
+                .Any(x => x != null && x.Contains(text, StringComparison.CurrentCultureIgnoreCase));
+
         public long TransId { get; set; }
         public string? StudentNo { get; set; }
         public string? ControlNo { get; set; }
@@ -2334,6 +2344,8 @@ namespace DomainModel.FinanceMNGT
     #region---- Cancel Invoice  ------------------------
     public class CancelGeneratedStudentChallanRequest
     {
+        public string? GroupCode { get; set; }
+        public string? BranchCode { get; set; }
         public int InvoiceId { get; set; }
         public string? CreatedBy { get; set; } = string.Empty;
         public string? Narration1 { get; set; } = string.Empty;
@@ -2837,6 +2849,22 @@ namespace DomainModel.FinanceMNGT
         };
     }
 
+    // advance refund voucher of the Student Advance page (second result set of V3M_FIN_GetStudentCollectionReport)
+    public class CollectionAdvanceRefundRow
+    {
+        public string? VoucherNo { get; set; }
+        public DateTime? RefundDate { get; set; }
+        public string? StudentNo { get; set; }
+        public string? StudentName { get; set; }
+        public string? ClassSection { get; set; }
+        public string? PaymentMode { get; set; }
+        public string? PaymentRef { get; set; }
+        public string? PayeeName { get; set; }
+        public decimal Amount { get; set; }
+        public string? CreatedBy { get; set; }
+        public string? Reason { get; set; }
+    }
+
     public class CollectionAmount
     {
         public int Count { get; set; }
@@ -2863,12 +2891,15 @@ namespace DomainModel.FinanceMNGT
     // Collection Report (PDF + Excel): all totals are worked out here once, both files show the same numbers.
     //  Collection   = receipts made in the period (edited receipts are left out, their revised receipt counts)
     //  Cash in hand = Collection - refunds - cheque bounces that happened in the period (also of earlier receipts)
+    //                 - student advance paid back to the parent in the period (AdvanceRefunds, no receipt is cancelled)
     //  Advance      = cancelled receipts kept as student advance in the period (money stays with the school)
     public class StudentCollectionReport
     {
         public DateTime FromDate { get; set; }
         public DateTime ToDate { get; set; }
         public List<StudentCollectionReportRow> Rows { get; set; } = new();
+        public List<CollectionAdvanceRefundRow> AdvanceRefunds { get; set; } = new();
+        public decimal AdvanceRefunded => AdvanceRefunds.Sum(x => x.Amount);
 
         public List<StudentCollectionReportRow> PeriodRows => Rows.Where(x => x.IsPeriod && x.Status != "EDITED").ToList();
         public List<StudentCollectionReportRow> EditedRows => Rows.Where(x => x.IsPeriod && x.Status == "EDITED").ToList();
@@ -2897,7 +2928,7 @@ namespace DomainModel.FinanceMNGT
         public decimal RefundedInPeriod => Rows.Where(x => x.Status == "REFUND" && InPeriod(x.EventDate)).Sum(x => x.PaidAmount);
         public decimal BouncedInPeriod => Rows.Where(x => x.Status == "BOUNCED" && InPeriod(x.EventDate)).Sum(x => x.PaidAmount);
         public decimal AdvanceInPeriod => Rows.Where(x => x.Status == "ADVANCE" && InPeriod(x.EventDate)).Sum(x => x.PaidAmount);
-        public decimal CashInHand => Collected.Amount - RefundedInPeriod - BouncedInPeriod;
+        public decimal CashInHand => Collected.Amount - RefundedInPeriod - BouncedInPeriod - AdvanceRefunded;
 
         public List<CollectionModeSummary> ByMode => PeriodRows
             .GroupBy(x => string.IsNullOrWhiteSpace(x.PaymentMode) ? "Other" : x.PaymentMode!.Trim(), StringComparer.OrdinalIgnoreCase)
@@ -2962,6 +2993,39 @@ namespace DomainModel.FinanceMNGT
         // 0 = none (cheque bounce), 1 = keep amount as student advance, 2 = refund to parent (needs OtpCode)
         public byte SettlementMode { get; set; }
         public string? OtpCode { get; set; }
+        // dues selected on the adjustment screen (only after Code -10)
+        public List<ReceiptReversePick> Picks { get; set; } = new();
+    }
+
+    // received amount of one due that is taken back for a receipt cancel / edit (dbo.ReceiptReversePickType)
+    public class ReceiptReversePick
+    {
+        public long DetInvoiceId { get; set; }
+        public decimal Amount { get; set; }
+    }
+
+    // Receipt cancel / edit: the receipt's money is nowhere to take back from automatically, the user selects the dues.
+    // Result -10: nothing is saved yet; the same request is sent again with Picks (total = ShortAmount)
+    public class CancelStudentReceiptResponse
+    {
+        public const int SelectDues = -10;
+
+        public int Result { get; set; }
+        public decimal ShortAmount { get; set; }
+        public List<FeeCollectionDuesNew> ReceivedDues { get; set; } = new();
+    }
+
+    // the adjustment screen (AdjustStudentAdvance) opened from a receipt cancel / edit
+    public class ReceiptReverseSelection
+    {
+        public string? ReceiptNo { get; set; }
+        public string? StudentNo { get; set; }
+        public string? StudentName { get; set; }
+        public string? ClassSection { get; set; }
+        public string? FatherName { get; set; }
+        public string? SessionName { get; set; }
+        public decimal Amount { get; set; }
+        public List<FeeCollectionDuesNew> Dues { get; set; } = new();
     }
 
     // V3M_FIN_GetReceiptRefundContacts (server side only: full email / mobile are never sent to the screen)
@@ -2994,6 +3058,8 @@ namespace DomainModel.FinanceMNGT
         // "Email" / "Mobile"
         public string? Channel { get; set; }
         public string? RequestedBy { get; set; }
+        // shown to the approver when the refund needs approval before the OTP
+        public string? CancelReason { get; set; }
     }
 
     // V3M_FIN_GetReceiptRefundDetails: refund receipt PDF + confirmation mail (built on the server from the database)
@@ -3162,13 +3228,14 @@ namespace DomainModel.FinanceMNGT
         public string? OriginalReceiptNo { get; set; }
         // V3M_Fin_StudentBalance (negative = advance)
         public decimal? CurrentAdvance { get; set; }
-        // 1 = can edit, -1 cancelled, -2 a later receipt exists, -3 a head was already removed from its invoice
+        // 1 = can edit, -1 cancelled
         public int EditStatus { get; set; }
     }
 
     // one invoice line (DetInvoice) of the receipt / of the pending dues
     public class StudentReceiptEditLine
     {
+        // line key: negative when the fee head was removed from the invoice after the receipt
         public long DetInvoiceId { get; set; }
         public long InvoiceId { get; set; }
         public string? InvoiceNo { get; set; }
@@ -3185,12 +3252,16 @@ namespace DomainModel.FinanceMNGT
         public decimal PaidElsewhere { get; set; }
         public bool IsInReceipt { get; set; }
         public int DisplayOrder { get; set; }
+        // A = invoice active, C = invoice cancelled, R = fee head removed from the invoice (C / R can be reduced, not increased)
+        public string LineState { get; set; } = "A";
+        // most that can be paid on this line in the receipt (V3M_FIN_EditStudentReceipt checks the same)
+        public decimal MaxPaid { get; set; }
 
         // ---- edit state (UI only) ----
         [JsonIgnore] public decimal NewPaid { get; set; }
         [JsonIgnore] public bool IsRemoved { get; set; }
         [JsonIgnore] public bool RemoveFromInvoice { get; set; }
-        [JsonIgnore] public decimal MaxPayable => Math.Max(0, Amount - Concession - WaiveOff - PaidElsewhere);
+        [JsonIgnore] public decimal MaxPayable => Math.Max(0, MaxPaid);
     }
 
     // V3M_FIN_EditStudentReceipt
@@ -3209,10 +3280,10 @@ namespace DomainModel.FinanceMNGT
         public DateTime? ReceiptDate { get; set; }
         public string? Remark { get; set; }
         public string? EditReason { get; set; }
-        // amount reduced: 1 = keep as student advance, 2 = refund
-        public byte DifferenceMode { get; set; } = 1;
         public string? EditedBy { get; set; }
         public List<EditStudentReceiptLine> Lines { get; set; } = new();
+        // dues selected on the adjustment screen (only after Code -10)
+        public List<ReceiptReversePick> Picks { get; set; } = new();
     }
 
     public class EditStudentReceiptLine
@@ -3225,8 +3296,12 @@ namespace DomainModel.FinanceMNGT
     public class EditStudentReceiptResponse
     {
         public int Result { get; set; }
+        // the same receipt: an edit keeps its id and number
         public long NewReceiptId { get; set; }
         public string? NewReceiptNo { get; set; }
+        // Result -10 (see CancelStudentReceiptResponse)
+        public decimal ShortAmount { get; set; }
+        public List<FeeCollectionDuesNew> ReceivedDues { get; set; } = new();
     }
 
     public class StudentReceiptHeadWiseRequest
@@ -3301,6 +3376,31 @@ namespace DomainModel.FinanceMNGT
         public decimal AdvBalance { get; set; }
     }
     #endregion
+
+    public class StudentFeeHeadRemovePaidAmountRequest
+    {
+        public string GroupCode { get; set; } = string.Empty;
+        public string BranchCode { get; set; } = string.Empty;
+        public long SessionId { get; set; }
+        public long StudentId { get; set; }
+    }
+
+    public class StudentFeeHeadRemovePaidAmountResponse
+    {
+        public long InvoiceId { get; set; }
+        public int FeeHeadId { get; set; }
+        public string FeeHeadName { get; set; } = string.Empty;
+        public string? MonthName { get; set; }
+        public int? DisplayOrder { get; set; }
+        public int MonthNo { get; set; }
+        public decimal Amount { get; set; }
+        public decimal Concession { get; set; }
+        public decimal ReceivedAmt { get; set; }
+        public decimal Adjusted { get; set; }
+        public decimal WaiveOff { get; set; }
+        public int? Status { get; set; }
+    }
+
 }
 
 

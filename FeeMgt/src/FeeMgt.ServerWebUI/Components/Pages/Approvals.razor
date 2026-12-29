@@ -1,0 +1,63 @@
+@page "/approvals"
+
+<PageHeading Title="Approvals" Subtitle="Maker-checker queue. Approving posts the change to all four ledgers in one transaction.">
+    <select class="form-select form-select-sm" style="width:auto" @bind="_status" @bind:after="Load">
+        <option value="PENDING">Pending</option><option value="">All</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="FAILED">Failed</option>
+    </select>
+</PageHeading>
+
+<LoadingBlock Loading="_loading" Error="@_error">
+    @if (!Auth.CanApprove) { <div class="alert alert-info py-2 small">You can see the queue; only approvers can decide.</div> }
+    <div class="card"><div class="card-body p-0">
+        <table class="table table-sm table-hover mb-0">
+            <thead><tr><th>#</th><th>Type</th><th>Request</th><th class="num">Amount</th><th>Maker</th><th>Requested</th><th>Status</th><th>Outcome</th><th style="width:260px"></th></tr></thead>
+            <tbody>@foreach (var a in _rows)
+            {
+                var row = a;
+                <tr>
+                    <td>@a.RequestId</td><td>@Fmt.Pretty(a.RequestType)</td>
+                    <td>@a.Summary @if (a.StudentNo is not null) { <div class="small"><a href="students/@a.StudentNo">@a.StudentNo</a></div> }</td>
+                    <td class="num">@Fmt.Money(a.Amount)</td><td>@a.MakerId</td><td class="small">@Fmt.DateTime(a.RequestedAtUtc)</td>
+                    <td><StatusBadge Status="@a.Status" /></td>
+                    <td class="small">@a.ResultMessage @if (a.FinancialEventId is long ev) { <a href="events/@ev">event @ev</a> } @if (a.CheckerId is not null) { <div class="text-secondary">by @a.CheckerId</div> }</td>
+                    <td>
+                        @if (a.Status == "PENDING" && Auth.CanApprove)
+                        {
+                            var own = a.MakerId == Auth.User?.UserId;
+                            <div class="input-group input-group-sm">
+                                <input class="form-control" placeholder="Remarks" value="@_remarks.GetValueOrDefault(a.RequestId)" @onchange="e => _remarks[row.RequestId] = e.Value?.ToString() ?? string.Empty" />
+                                <button class="btn btn-success" disabled="@(own || _busy == a.RequestId)" title="@(own ? "You cannot approve your own request" : "Approve and post")" @onclick="() => Decide(row, true)">
+                                    @if (_busy == a.RequestId) { <span class="spinner-border spinner-border-sm"></span> } else { <i class="bi bi-check2"></i> }</button>
+                                <button class="btn btn-outline-danger" disabled="@(_busy == a.RequestId)" @onclick="() => Decide(row, false)"><i class="bi bi-x"></i></button>
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (_rows.Count == 0) { <tr><td colspan="9"><EmptyState Text="No requests in this list." /></td></tr> }</tbody>
+        </table>
+    </div></div>
+</LoadingBlock>
+
+@code {
+    private List<ApprovalDto> _rows = new(); private string? _status = "PENDING"; private bool _loading = true; private string? _error;
+    private readonly Dictionary<long, string> _remarks = new(); private long _busy;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) await Load(); }
+    private async Task Load()
+    {
+        _loading = true; StateHasChanged();
+        var r = await Api.GetAsync<List<ApprovalDto>>($"api/approvals?status={Fmt.Q(_status)}");
+        _rows = r.Data ?? new(); _error = r.Success ? null : r.Message; _loading = false; StateHasChanged();
+    }
+
+    private async Task Decide(ApprovalDto a, bool approve)
+    {
+        if (!await Ui.Confirm(approve ? "Approve and post?" : "Reject request?", a.Summary, approve ? "Approve" : "Reject")) return;
+        _busy = a.RequestId;
+        var r = await Api.PostAsync($"api/approvals/{a.RequestId}/decide", new DecisionRequest { Approve = approve, Remarks = _remarks.GetValueOrDefault(a.RequestId) });
+        _busy = 0;
+        await Ui.Result(r);
+        await Load();
+    }
+}

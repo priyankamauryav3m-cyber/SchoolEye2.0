@@ -1,0 +1,171 @@
+@page "/FeeApprovalSetting"
+@using DomainModel.FinanceMNGT
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using MyApp.Common
+@using ServerWebUI.Components.Pages.CommonPages
+@inject Shared.IHttpService httpService
+@inject SweetAlertService Alert
+@rendermode InteractiveServer
+
+@* Fee approval on / off of the branch. ON = the change goes to Fee Approvals first, OFF = it is saved directly.
+   Who can open / change it is decided by the API (Role Master rights of this page). *@
+<div class="main-container">
+    <div class="row m-0 main-row">
+        <div class="col-12 p-1" id="main-header">
+            <PageHeading Tittle="Fee Approval Setting">
+                @if (setting != null)
+                {
+                    <span class="fw-bold">All Approvals</span>
+                    <label class="toggle-switch" title="@(AnyOn ? "Turn off all" : "Turn on all")">
+                        <input type="checkbox" aria-label="All approvals" checked="@AnyOn" disabled="@(!CanChange)" @onclick:preventDefault="true" @onclick="() => Change(null, !AnyOn)" />
+                        <span class="slider"></span>
+                    </label>
+                    <span class="badge @(AnyOn ? "bg-success" : "bg-secondary")">@(AnyOn ? "ON" : "OFF")</span>
+                }
+            </PageHeading>
+        </div>
+
+        @if (setting != null)
+        {
+            <div class="col-12 p-1">
+                <div class="card">
+                    <div class="card-body">
+                        <div><strong>ON:</strong> the change goes to Fee Approvals and is saved after another user approves it.</div>
+                        <div><strong>OFF:</strong> the change is saved directly, no approval is needed.</div>
+                        @if (AnyOn)
+                        {
+                            <div class="text-muted small mt-1">Can approve: @(string.IsNullOrWhiteSpace(setting.ApproverRoles) ? "-" : setting.ApproverRoles.Replace(",", ", "))</div>
+                        }
+                        @if (setting.OpenCount > 0)
+                        {
+                            <div class="text-danger small mt-1">@setting.OpenCount request(s) sent earlier are still open. Turning approval off does not save them: approve or reject them in Fee Approvals.</div>
+                        }
+                        @if (!setting.CanEdit)
+                        {
+                            <div class="text-muted small mt-1">You can only view this setting. Modify right is needed to change it.</div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 p-1">
+                <div class="card">
+                    <div class="card-body table-card p-0">
+                        <div class="quick-main">
+                            <div class="grid-box">
+                                <QuickGrid Items="@typeQuery" Class="table">
+                                    <PropertyColumn Property="@(x => x.Name)" Title="Fee Work" Align="Align.Left" />
+                                    <PropertyColumn Property="@(x => x.Description)" Title="Details" Align="Align.Left" />
+                                    <TemplateColumn Title="When Saved" Align="Align.Left">
+                                        <ChildContent><span>@(setting.IsOn(context.Code) ? "Goes for approval" : "Saved directly")</span></ChildContent>
+                                    </TemplateColumn>
+                                    <TemplateColumn Title="Approval" Align="Align.Center">
+                                        <ChildContent>
+                                            <label class="toggle-switch custom-tooltip" data-tooltip="@(setting.IsOn(context.Code) ? "Turn Off" : "Turn On")">
+                                                <input type="checkbox" aria-label="@context.Name" checked="@setting.IsOn(context.Code)" disabled="@(!CanChange)" @onclick:preventDefault="true" @onclick="() => Change(context, !setting.IsOn(context.Code))" />
+                                                <span class="slider"></span>
+                                            </label>
+                                        </ChildContent>
+                                    </TemplateColumn>
+                                </QuickGrid>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+        else if (loadFailed)
+        {
+            <div class="col-12 p-1">
+                <div class="card">
+                    <div class="card-body text-center text-muted">The setting could not be loaded, or you do not have permission to view it.</div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@if (IsLoading)
+{
+    <div class="grid-loader-overlay">
+        <div class="loader-card">
+            <div class="loader-ring">
+                <div class="loader-arc"></div>
+                <div class="loader-core">
+                    <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                </div>
+            </div>
+            <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly IQueryable<FeeApprovalType> typeQuery = FeeApproval.Types.AsQueryable();
+    private FeeApprovalSetting? setting;
+    private bool loadFailed;
+    private bool IsLoading;
+
+    private bool AnyOn => setting != null && FeeApproval.Types.Any(x => setting.IsOn(x.Code));
+    private bool CanChange => setting?.CanEdit == true && !IsLoading;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        IsLoading = true;
+        StateHasChanged();
+        try
+        {
+            // group / branch are taken from the login token by the API
+            var response = await httpService.Get<ApiResponse<FeeApprovalSetting>>("FeeApproval/GetFeeApprovalSetting");
+            setting = response?.Data;
+        }
+        catch (Exception)
+        {
+            setting = null;
+        }
+        finally
+        {
+            loadFailed = setting == null;
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    // type null = all
+    private async Task Change(FeeApprovalType? type, bool isOn)
+    {
+        if (!CanChange)
+            return;
+
+        var name = type?.Name ?? "all fee work";
+        if (!await Alert.ShowConfirm(isOn
+                ? $"Turn ON approval for {name}? It will be saved only after another user approves it."
+                : $"Turn OFF approval for {name}? It will be saved directly, without approval."))
+            return;
+
+        IsLoading = true;
+        StateHasChanged();
+        ApiResponse<object>? response = null;
+        try
+        {
+            response = await httpService.Post<ApiResponse<object>>("FeeApproval/SaveFeeApprovalSetting",
+                new SaveFeeApprovalSettingRequest { RequestType = type?.Code, IsOn = isOn });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving fee approval setting: {ex.Message}");
+        }
+
+        await LoadData();
+        if (response?.Success == true)
+            await Alert.ShowSuccess(response.Message);
+        else
+            await Alert.ShowError(response?.Message ?? "Setting could not be saved. Please check that you have the Modify right.");
+    }
+}

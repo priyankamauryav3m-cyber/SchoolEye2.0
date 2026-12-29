@@ -2,8 +2,6 @@
     return Swal.fire({
         title: "Are you sure delete this record?",
         icon: "warning",
-        timer: 10000,
-        timerProgressBar: true,
         showCancelButton: true,
         confirmButtonColor: "#3085d6",
         cancelButtonColor: "#d33",
@@ -14,8 +12,6 @@ window.showActiveConfirm = function () {
     return Swal.fire({
         title: "Are you sure active this record?",
         icon: "warning",
-        timer: 10000,
-        timerProgressBar: true,
         showCancelButton: true,
         confirmButtonColor: "#3085d6",
         cancelButtonColor: "#d33",
@@ -26,8 +22,6 @@ window.showUpdateConfirm = function () {
     return Swal.fire({
         title: "Are you sure you want to  update this record?",
         icon: "warning",
-        timer: 10000,
-        timerProgressBar: true,
         showCancelButton: true,
         confirmButtonColor: "#3085d6",
         cancelButtonColor: "#d33",
@@ -63,8 +57,6 @@ window.showPrintConfirm = function () {
         title: "Choose Print Option",
         text: "Select how you want to export the record.",
         icon: "info",
-        timer: 10000,
-        timerProgressBar: true,
         showDenyButton: true,
         showCancelButton: false,
 
@@ -203,8 +195,6 @@ window.showRegistrationSuccess = async function (message) {
     const result = await Swal.fire({
         html: message,
         icon: "success",
-        timer: 20000,
-        timerProgressBar: true,
         showCancelButton: true,
         confirmButtonText: "Yes",
         cancelButtonText: "No"
@@ -834,11 +824,7 @@ window.showSuccessToast = function (message, isHtml) {
         timerProgressBar: true,
         customClass: { popup: 'se-toast' },
         showClass: { popup: 'se-toast-in' },
-        hideClass: { popup: 'se-toast-out' },
-        didOpen: function (toast) {
-            toast.addEventListener('mouseenter', Swal.stopTimer);
-            toast.addEventListener('mouseleave', Swal.resumeTimer);
-        }
+        hideClass: { popup: 'se-toast-out' }
     };
     if (isHtml)
         options.html = message || 'Saved successfully.';
@@ -846,3 +832,39 @@ window.showSuccessToast = function (message, isHtml) {
         options.title = message || 'Saved successfully.';
     Swal.fire(options);
 };
+
+// ---------------- Common rules for every alert ----------------
+// Every alert (JS functions here, SweetAlertService and direct "Swal.fire" calls) passes through this wrapper:
+// 1. Question alert (Yes / No, Print PDF / Excel): no timer, closes only when the user clicks a button.
+// 2. Any other alert with a timer: the timer stops while the mouse is on the alert and resumes when it leaves.
+(function () {
+    if (!window.Swal || window.Swal.seRulesApplied) return;
+
+    var originalFire = Swal.fire;
+
+    Swal.fire = function () {
+        var options = Object.assign({}, Swal.argsToParams(Array.from(arguments)));
+
+        if (options.showCancelButton || options.showDenyButton) {
+            delete options.timer;
+            delete options.timerProgressBar;
+            options.allowOutsideClick = false;
+            options.allowEscapeKey = false;
+            // no "No" button (print option) -> give a close (x) button, otherwise it can not be cancelled
+            if (!options.showCancelButton) options.showCloseButton = true;
+        } else if (options.timer) {
+            var pageDidOpen = options.didOpen;
+            options.didOpen = function (popup) {
+                popup.addEventListener('mouseenter', Swal.stopTimer);
+                popup.addEventListener('mouseleave', Swal.resumeTimer);
+                // alert opened under the mouse
+                if (popup.matches(':hover')) Swal.stopTimer();
+                if (pageDidOpen) pageDidOpen(popup);
+            };
+        }
+
+        return originalFire.call(Swal, options);
+    };
+
+    Swal.seRulesApplied = true;
+})();
