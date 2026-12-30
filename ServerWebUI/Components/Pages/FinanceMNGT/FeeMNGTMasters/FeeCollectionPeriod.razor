@@ -242,12 +242,8 @@
 
                                                 </PropertyColumn>
 
-                                                <PropertyColumn Property="@(x => x.Amount)" Class="text-right" Align="Align.Center" Title=" Late Fine">
-
-                                                </PropertyColumn>
-                                                <PropertyColumn Property="@(x => x.MaxLimit)" Class="text-right" Align="Align.Center" Title="Max Late Fee">
-
-                                                </PropertyColumn>
+                                                <TemplateColumn Class="text-right" Align="Align.Center" Title=" Late Fine">@Money(context.Amount)</TemplateColumn>
+                                                <TemplateColumn Class="text-right" Align="Align.Center" Title="Max Late Fee">@Money(context.MaxLimit)</TemplateColumn>
                                                 <TemplateColumn Title="Status" Align="Align.Center">
                                                     <ColumnOptions>
                                                         <div>
@@ -345,13 +341,13 @@
                             <div class="col-12 col-sm-3 px-2">
                                 <div class="form-box-group">
                                     <InputNumber class="floating-input" placeholder=" " @bind-Value="lateFeeConfig.Amount" autocomplete="off" />
-                                    <label class="floating-label">Late Fee Amount</label>
+                                    <label class="floating-label">Late Fee Amount (₹)</label>
                                 </div>
                             </div>
                             <div class="col-12 col-sm-3 px-2">
                                 <div class="form-box-group">
                                     <InputNumber class="floating-input" placeholder=" " min="0" @bind-Value="lateFeeConfig.MaxLimit" autocomplete="off" />
-                                    <label class="floating-label">Max Late Fee</label>
+                                    <label class="floating-label">Max Late Fee (₹)</label>
                                 </div>
                             </div>
                         </div>
@@ -413,7 +409,7 @@
                                     <div class="col-12 col-sm-6 col-md-4 px-2">
                                         <div class="form-box-group">
                                             <InputNumber class="floating-input" placeholder=" " @bind-Value="@feeConfigration.Amount" autocomplete="off" required />
-                                            <label class="floating-label">Late Fee Amount</label>
+                                            <label class="floating-label">Late Fee Amount (₹)</label>
                                         </div>
                                         <ValidationMessage For="@(() => feeConfigration.Amount)" />
                                     </div>
@@ -434,7 +430,7 @@
                                     <div class="col-12 col-sm-6 col-md-4 px-2">
                                         <div class="form-box-group">
                                             <InputNumber class="floating-input" placeholder=" " @bind-Value="@feeConfigration.MaxAmount" autocomplete="off" required />
-                                            <label class="floating-label">Max Late Fee</label>
+                                            <label class="floating-label">Max Late Fee (₹)</label>
                                         </div>
                                     </div>
                                     <div class="col-12 col-sm-6 col-md-4 col-lg-8 px-2">
@@ -497,9 +493,7 @@
                                                         </ChildContent>
 
                                                     </TemplateColumn>
-                                                    <PropertyColumn Property="@(x => x.Amount)" Class="text-right" Align="Align.Center" Title=" Late Fine">
-
-                                                    </PropertyColumn>
+                                                    <TemplateColumn Class="text-right" Align="Align.Center" Title=" Late Fine">@Money(context.Amount)</TemplateColumn>
                                                     <TemplateColumn Title="Order" class="text-center" Align="Align.Center">
                                                         <ChildContent>
                                                             @(string.IsNullOrWhiteSpace(context.ClassOrder) ? " " : context.ClassOrder)
@@ -690,6 +684,13 @@ else
 <CustomAlert @ref="customAlert" Title="Alert" />
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     private CustomAlert customAlert;
     private FeeCollectionPeriodConfig feeCollectionPeriod = new();
     private LateFeeConfigData lateFeeConfig = new();

@@ -353,7 +353,7 @@
                             <div class="col-12 col-sm-6 col-md-4 col-lg-3 px-2 ">
                                 <div class="form-box-group">
                                     <InputNumber class="floating-input" placeholder=" " autocomplete="off" @bind-Value="registration.RegistrationFee" oninput="if(this.value.length > 6) this.value = this.value.slice(0,6);" />
-                                    <label class="floating-label">Registration Fee @if (IsConfirmMode) { <span class="required">*</span> }</label>
+                                    <label class="floating-label">Registration Fee (₹) @if (IsConfirmMode) { <span class="required">*</span> }</label>
                                     <ValidationMessage For="@(() => registration.RegistrationFee)" />
                                 </div>
                             </div>
@@ -417,6 +417,13 @@
         }
 </style>
 @code{
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     // View Registration > Enter Registration Fee: online (temporary TMP) registration to confirm
     [Parameter] public long ConfirmRegistrationId { get; set; }
     [Parameter] public long ConfirmSessionId { get; set; }
@@ -821,7 +828,7 @@
         var done = false;
         try
         {
-            var submit = await Alert.ShowConfirm($"Do you want to submit the registration fee of {registration.RegistrationFee:0.00} for {TempRegistrationNo}?");
+            var submit = await Alert.ShowConfirm($"Do you want to submit the registration fee of {Money(registration.RegistrationFee)} for {TempRegistrationNo}?");
             if (!submit)
                 return;
             registration.GroupCode = groupcode;

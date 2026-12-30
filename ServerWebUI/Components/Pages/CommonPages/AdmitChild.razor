@@ -897,6 +897,13 @@
 
 <CustomAlert @ref="customAlert" Title="Alert" />
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     private EditContext editContext;
     private ValidationMessageStore messageStore;
 
@@ -1018,7 +1025,7 @@
         {
             if (value > context.FeeHeadAmount)
             {
-                await customAlert.ShowCustomAlert($"Amount cannot exceed Fee Head Amount ({context.FeeHeadAmount})", false);
+                await customAlert.ShowCustomAlert($"Amount cannot exceed Fee Head Amount ({Money(context.FeeHeadAmount)})", false);
                 context.ConcessionApplicable = 0;
                 return;
             }

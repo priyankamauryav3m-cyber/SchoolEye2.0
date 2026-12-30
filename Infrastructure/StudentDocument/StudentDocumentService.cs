@@ -482,11 +482,13 @@ namespace Infrastructure.StudentDocument
                 SummaryLine("Earlier receipts - Kept as Advance in period", report.EarlierAdvance.Count, report.EarlierAdvance.Amount, "receipt date before the period", "#1D4ED8");
                 SummaryLine("Earlier receipts - Cheque Bounce in period", report.EarlierBounced.Count, report.EarlierBounced.Amount, "receipt date before the period", "#B45309");
             }
+            if (report.EditRows.Count > 0)
+                SummaryLine("Earlier receipts edited in period", report.EditRows.Select(x => x.ReceiptId).Distinct().Count(), report.EditChange, "change of the receipt amount (list below)", "#475569");
             SummaryLine("Less : Refunded in period", null, report.RefundedInPeriod, "all refunds made in the period", "#B91C1C");
             SummaryLine("Less : Cheque Bounce in period", null, report.BouncedInPeriod, "all cheque bounces in the period", "#B45309");
             if (report.AdvanceRefunds.Count > 0)
                 SummaryLine("Less : Student advance refunded in period", report.AdvanceRefunds.Count, report.AdvanceRefunded, "advance paid back, no receipt cancelled (list below)", "#B91C1C");
-            SummaryLine("Cash in Hand", null, report.CashInHand, report.AdvanceRefunds.Count > 0 ? "Collection - Refunded - Cheque Bounce - Advance Refunded" : "Collection - Refunded - Cheque Bounce", bold: true);
+            SummaryLine("Cash in Hand", null, report.CashInHand, "Collection" + (report.EditRows.Count > 0 ? " + Edited" : "") + " - Refunded - Cheque Bounce" + (report.AdvanceRefunds.Count > 0 ? " - Advance Refunded" : ""), bold: true);
             SummaryLine("Advance kept with the school in period", null, report.AdvanceInPeriod, "part of cash in hand, adjusted in the student's next fee", "#1D4ED8");
             if (report.Edited.Count > 0)
                 SummaryLine("Edited receipts (not counted)", report.Edited.Count, report.Edited.Amount, "replaced by revised receipts", "#475569");
@@ -555,6 +557,8 @@ namespace Infrastructure.StudentDocument
             ReceiptTable("Receipts of the period", report.PeriodRows);
             if (report.EarlierRows.Count > 0)
                 ReceiptTable("Earlier receipts cancelled / refunded / bounced in this period", report.EarlierRows);
+            if (report.EditRows.Count > 0)
+                ReceiptTable("Earlier receipts edited in this period (change of amount)", report.EditRows);
             if (report.EditedRows.Count > 0)
                 ReceiptTable("Edited receipts (replaced, not counted in collection)", report.EditedRows);
 

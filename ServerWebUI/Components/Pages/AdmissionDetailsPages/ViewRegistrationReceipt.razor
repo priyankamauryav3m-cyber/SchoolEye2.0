@@ -98,9 +98,7 @@
                                 <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ClassName) ? " " : x.ClassName)" Sortable="true" class="text-center" Title="Class Name" Align="Align.Center">
 
                                 </PropertyColumn>
-                                <PropertyColumn Property="@(x => x.Amount)" Sortable="true" class="text-right" Title="Amount" Align="Align.Center">
-
-                                </PropertyColumn>
+                                <TemplateColumn Sortable="true" Class="text-right" Title="Amount" Align="Align.Center" SortBy="@(GridSort<RegistrationReceiptResponse>.ByAscending(x => x.Amount))">@Money(context.Amount)</TemplateColumn>
                                 <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ReceiptDate) ? " " : x.ReceiptDate)" Sortable="true" class="text-center" Title="Receipt Date" Align="Align.Center">
 
                                 </PropertyColumn>
@@ -200,6 +198,13 @@ else
 
 }
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     private string? registrationNo;
     private string? UserName;
     private string branchcode = "";

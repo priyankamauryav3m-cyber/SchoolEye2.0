@@ -211,6 +211,10 @@ window.scrollToElement = (id) => {
         element.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 };
+// menu search (NavMenu): keeps the result selected with the arrow keys in view
+window.scrollMenuResultIntoView = () => {
+    document.querySelector('.menu-search-list .menu-search-active')?.scrollIntoView({ block: 'nearest' });
+};
 window.showProcessingAlert = () => {
 
     Swal.fire({
