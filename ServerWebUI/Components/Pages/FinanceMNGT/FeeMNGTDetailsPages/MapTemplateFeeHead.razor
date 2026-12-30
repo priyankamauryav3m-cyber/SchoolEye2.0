@@ -113,7 +113,7 @@
                                 </PropertyColumn>
 
                               
-                                <PropertyColumn Align="Align.Center" Class="text-right" Property="@(x => x.Amount)" Title="Amount" />
+                                <TemplateColumn Align="Align.Center" Class="text-right" Title="Amount">@(context.Amount == null ? " " : Money(context.Amount.Value))</TemplateColumn>
 
                                 <TemplateColumn Title="Status" Align="Align.Center">
                                     <ColumnOptions>
@@ -196,7 +196,7 @@
                         <div class="col-12 col-sm-6 col-md-4 col-lg-4">
                             <div class="form-box-group">
                                 <InputNumber class="floating-input" placeholder=" " onkeypress="return /^[0-9]$/.test(event.key)" min="0" @bind-Value="classFeeHeads.Amount" />
-                                <label class="floating-label">Amount<span class="required">*</span></label>
+                                <label class="floating-label">Amount (₹)<span class="required">*</span></label>
                             </div>
                         </div>
 
@@ -236,7 +236,7 @@
                                                     </TemplateColumn>
                                                     <TemplateColumn Title="Amount" Class="text-center" Align="Align.Center">
                                                         <ChildContent>
-                                                            @context.FeeHeadAmount
+                                                            @Money(context.FeeHeadAmount)
                                                         </ChildContent>
                                                     </TemplateColumn>
 
@@ -396,6 +396,13 @@ else
 <CustomAlert @ref="customAlert" Title="Alert" />
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     private CustomAlert customAlert;
     private bool showModal = false;
     private bool showstudent { get; set; }

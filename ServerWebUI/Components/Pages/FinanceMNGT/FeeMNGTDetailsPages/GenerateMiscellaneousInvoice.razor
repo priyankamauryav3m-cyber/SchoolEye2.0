@@ -309,7 +309,7 @@
                                         <TemplateColumn Title="Fee Head Type" Align="Align.Left">
                                             @(string.IsNullOrWhiteSpace(context.FeeHeadType) ? " " : context.FeeHeadType)
                                         </TemplateColumn>
-                                        <TemplateColumn Title="Amount" Class="text-center" Align="Align.Center">
+                                        <TemplateColumn Title="Amount (₹)" Class="text-center" Align="Align.Center">
                                             <input type="number" class="form-input text-end" min="0" max="@MaxFeeHeadAmount" step="0.01"
                                                    value="@((context.Amount ?? 0).ToString("0.00"))" @onchange="e => SetFeeHeadAmount(context, e)" disabled="@context.IsAdded" />
                                         </TemplateColumn>
@@ -362,6 +362,13 @@ else
 <CustomAlert @ref="customAlert" Title="Alert" />
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     // ---------------------------------------------------------------------
     // ASSUMPTIONS:
     // - Students come from StudentMiscellaneous/GetStudentMiscellaneousData.
@@ -664,7 +671,7 @@ else
         var overRow = selected.FirstOrDefault(x => x.Amount > MaxFeeHeadAmount);
         if (overRow != null)
         {
-            await ShowAddFeeHeadWarning($"Amount of {overRow.FeeHeadName} cannot be more than {MaxFeeHeadAmount:N0}.");
+            await ShowAddFeeHeadWarning($"Amount of {overRow.FeeHeadName} cannot be more than {Money(MaxFeeHeadAmount)}.");
             return;
         }
 

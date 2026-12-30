@@ -64,7 +64,7 @@
                                 <PropertyColumn Property="@(x => x.ActivityName)" Title="Activity Name" Sortable="true" Align="Align.Left" />
                                 <PropertyColumn Property="@(x => x.SlotName)" Title="Slot Name" Sortable="true" Align="Align.Left" />
                                 <TemplateColumn Title="Fee Amount" Sortable="true" Align="Align.Right" SortBy="GridSort<SummerActivitySlotModel>.ByAscending(x => x.FeeAmount)">
-                                    @(context.FeeAmount?.ToString("N2") ?? "0.00")
+                                    @Money(context.FeeAmount ?? 0)
                                 </TemplateColumn>
                                 <TemplateColumn Title="Status" Align="Align.Center">
                                     <span class="@(context.IsValid ? "activeClr" : "inactiveClr")">
@@ -126,7 +126,7 @@
                             <div class="col-12 px-2 mt-2">
                                 <div class="form-box-group">
                                     <InputNumber TValue="decimal?" class="floating-input" placeholder=" " step="0.01" min="0" @bind-Value="slot.FeeAmount" />
-                                    <label class="floating-label">Fee Amount <span class="required">*</span></label>
+                                    <label class="floating-label">Fee Amount (₹) <span class="required">*</span></label>
                                     <ValidationMessage For="@(() => slot.FeeAmount)" />
                                 </div>
                             </div>
@@ -159,6 +159,13 @@
 }
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     // tabs of the Summer Activity page, shown between the page heading and the grid
     [Parameter] public RenderFragment? Tabs { get; set; }
 

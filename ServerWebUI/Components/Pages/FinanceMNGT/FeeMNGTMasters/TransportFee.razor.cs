@@ -19,6 +19,13 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
 {
     public partial class TransportFee
     {
+        // amounts are always shown with the currency, e.g. ₹1,23,456.00
+        private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+        {
+            NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+        };
+        private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
         private TransportFeeConfig transportFee = new();
         private string olddesignation = "";
         private List<TransportFeeConfig> transportFeelist = new();

@@ -11,6 +11,8 @@
                4. a reduced / removed fee head NEVER becomes student advance: the receipt amount gets less. When its invoice is cancelled the
                   amount is taken back like in the cancel: same fee head + month of an active invoice -> same fee head -> advance -> selected dues
                   (02: V3M_FIN_UspPlaceReceiptShortage)
+      Ledger date : the reversal and the corrected rows are posted on the day of the edit (TransDate), the receipt keeps its own date.
+                    So the ledger reports of an earlier day do not change after an edit
       Lines whose invoice is cancelled / removed can stay in the receipt or be reduced, they cannot be increased.
       @Result : 1 receipt updated, 2 only payment details updated, 3 nothing left (receipt cancelled), 0 error
                 -1 not found / cancelled, -4 line is not a due of this student, -5 more than the due amount, -6 paid fee head cannot be
@@ -514,12 +516,13 @@ BEGIN
 
             UPDATE dbo.V3M_FIN_StudentReceiptDetail SET ReceiptId = @ReceiptId, ReceiptNo = @ReceiptNo WHERE ReceiptId = @TempId;
 
+            -- the save SP posted these rows on the receipt date: they belong to the day of the edit, like the reversal
             UPDATE dbo.V3M_FIN_FeeHeadLedger
-            SET ReceiptId = @ReceiptId, Narration = REPLACE(Narration, @TempNo, @ReceiptNo), CreatedDate = ISNULL(CreatedDate, GETDATE())
+            SET ReceiptId = @ReceiptId, TransDate = GETDATE(), Narration = REPLACE(Narration, @TempNo, @ReceiptNo), CreatedDate = ISNULL(CreatedDate, GETDATE())
             WHERE ReceiptId = @TempId;
 
             UPDATE dbo.V3M_FIN_StudentLedger
-            SET ReferenceNo = @ReceiptNo, Narration = REPLACE(Narration, @TempNo, @ReceiptNo)
+            SET ReferenceNo = @ReceiptNo, TransactionDate = GETDATE(), Narration = REPLACE(Narration, @TempNo, @ReceiptNo)
             WHERE GroupCode = @GroupCode AND BranchCode = @BranchCode AND SessionId = @SessionId AND StudentId = @StudentId AND ReferenceNo = @TempNo;
 
             -- refundable fee heads: the amounts of the old lines are replaced by the new ones
@@ -556,7 +559,7 @@ BEGIN
                 (GroupCode, BranchCode, CurrentSession, HeadId, MonthNoFor, MonthNoInDue, SessionFor, Amount, RefType, RefId, TransType, Narration,
                  IsValid, InvoiceId, TransDate, TransBy, ReceiptId, IsReceiptOnline, CrDr, EnteredVia, SessionId, CreatedDate)
             SELECT @GroupCode, @BranchCode, @SessionId, FeeHeadId, MonthNo, MONTH(GETDATE()), @SessionId, -Kept, 'STUDENT', @StudentId, 'RECV',
-                   'Receipt for Month No - ' + CAST(MonthNo AS VARCHAR(5)), 1, InvoiceId, @ReceiptDate, @EditedBy, @ReceiptId, 0, 'CR',
+                   'Receipt for Month No - ' + CAST(MonthNo AS VARCHAR(5)), 1, InvoiceId, GETDATE(), @EditedBy, @ReceiptId, 0, 'CR',
                    'Pro_V3M_FIN_EditStudentReceipt', @SessionId, GETDATE()
             FROM @New WHERE Kept > 0 AND LineState <> 'R';
 

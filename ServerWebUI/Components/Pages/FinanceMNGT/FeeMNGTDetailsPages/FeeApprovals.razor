@@ -46,7 +46,7 @@
                                         </div>
                                     </ColumnOptions>
                                 </PropertyColumn>
-                                <PropertyColumn Property="@(x => (x.Amount ?? 0).ToString("N2"))" Title="Amount" Class="text-right" Align="Align.Right" />
+                                <PropertyColumn Property="@(x => Money(x.Amount ?? 0))" Title="Amount" Class="text-right" Align="Align.Right" />
                                 <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.MakerName) ? " " : x.MakerName)" Title="Requested By" Align="Align.Left" />
                                 <TemplateColumn Title="Status" Align="Align.Center">
                                     <ChildContent><span class="badge @StatusClass(context.Status)">@StatusText(context)</span></ChildContent>
@@ -163,6 +163,13 @@
 }
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     private record DetailLine(string Title, string? Value, string? Badge = null);
 
     // rows of the popup grid
@@ -173,12 +180,12 @@
             new("Student", string.IsNullOrWhiteSpace(r.ClassCode) ? r.StudentName : $"{r.StudentName} ({r.ClassCode})"),
             new("Change", r.Summary),
             new("Reason", string.IsNullOrWhiteSpace(r.Reason) ? "-" : r.Reason),
-            new(IsAdvance(r) ? "Amount" : IsInvoice(r) ? "Invoice amount" : "Receipt amount", (r.Amount ?? 0).ToString("N2"))
+            new(IsAdvance(r) ? "Amount" : IsInvoice(r) ? "Invoice amount" : "Receipt amount", Money(r.Amount ?? 0))
         };
         if (r.RequestType is FeeApproval.AdvanceTransfer or FeeApproval.AdvanceRefund)
-            list.Add(new("Advance (at request time)", (r.ReceivedAmount ?? 0).ToString("N2")));
+            list.Add(new("Advance (at request time)", Money(r.ReceivedAmount ?? 0)));
         if (IsInvoice(r))
-            list.Add(new("Received (at request time)", (r.ReceivedAmount ?? 0).ToString("N2")));
+            list.Add(new("Received (at request time)", Money(r.ReceivedAmount ?? 0)));
         list.Add(new("Requested by", $"{r.MakerName}, {r.CreatedDate:dd-MM-yyyy HH:mm}"));
         list.Add(new("Status", StatusText(r), StatusClass(r.Status)));
         if (r.DecidedDate != null)

@@ -3830,7 +3830,7 @@ namespace Infrastructure.FileGenerate
             "ADVANCE" => ("#1D4ED8", "#EFF6FF"),
             "REFUND" => ("#B91C1C", "#FEF2F2"),
             "BOUNCED" => ("#B45309", "#FFFBEB"),
-            "EDITED" => ("#475569", "#F1F5F9"),
+            "EDITED" or "RECEIPT_EDIT" => ("#475569", "#F1F5F9"),
             _ => ("#7C2D12", "#FFF7ED")
         };
 
@@ -3855,6 +3855,8 @@ namespace Infrastructure.FileGenerate
                     col.Item().Element(x => ComposeReceiptTable(x, "Receipts of the period", _report.PeriodRows, false));
                     if (_report.EarlierRows.Count > 0)
                         col.Item().Element(x => ComposeReceiptTable(x, "Earlier receipts cancelled / refunded / bounced in this period", _report.EarlierRows, true));
+                    if (_report.EditRows.Count > 0)
+                        col.Item().Element(x => ComposeReceiptTable(x, "Earlier receipts edited in this period (change of amount)", _report.EditRows, true));
                     if (_report.EditedRows.Count > 0)
                         col.Item().Element(x => ComposeReceiptTable(x, "Edited receipts (replaced by a revised receipt, not counted in collection)", _report.EditedRows, false));
                     if (_report.AdvanceRefunds.Count > 0)
@@ -3926,6 +3928,8 @@ namespace Infrastructure.FileGenerate
                     text.DefaultTextStyle(x => x.FontSize(9));
                     text.Span("Cash in hand : ").Bold();
                     text.Span($"Collection {Rs(_report.Collected.Amount)}");
+                    if (_report.EditRows.Count > 0)
+                        text.Span($"  +  Edited earlier receipts {Rs(_report.EditChange)}").FontColor("#475569");
                     text.Span($"  -  Refunded {Rs(_report.RefundedInPeriod)}").FontColor("#B91C1C");
                     text.Span($"  -  Cheque bounce {Rs(_report.BouncedInPeriod)}").FontColor("#B45309");
                     if (_report.AdvanceRefunds.Count > 0)
@@ -4010,7 +4014,7 @@ namespace Infrastructure.FileGenerate
                     table.Cell().Element(Total).AlignRight().Text(Cell(_report.Bounced)).Bold();
                     table.Cell().Element(Total).AlignRight().Text(Rs(_report.Collected.Amount - _report.Refund.Amount - _report.Bounced.Amount)).Bold();
                 });
-                col.Item().PaddingTop(2).Text("Mode wise cash in hand is for the receipts of this period by their current status; refunds / bounces of earlier receipts and student advance refunds are not included here.")
+                col.Item().PaddingTop(2).Text("Mode wise cash in hand is for the receipts of this period by their current status; refunds / bounces / edits of earlier receipts and student advance refunds are not included here.")
                     .FontSize(7).Italic().FontColor(Muted);
             });
         }

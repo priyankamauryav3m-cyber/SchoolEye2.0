@@ -482,7 +482,7 @@
                                                                     @foreach (var item in context)
                                                                     {
                                                                         <div class="m-0 ">
-                                                                            @(item.ConcessionType == 0 ? $"{item.ConcessionValue:0}%" : $"{item.ConcessionValue}")
+                                                                            @(item.ConcessionType == 0 ? $"{item.ConcessionValue:0}%" : Money(item.ConcessionValue))
                                                                         </div>
 
                                                                         @if (item != context.Last())
@@ -891,7 +891,7 @@
                                                         @foreach (var item in context)
                                                         {
                                                             <div class="m-0 ">
-                                                                @(item.ConcessionType == 0 ? $"{item.ConcessionValue:0}%" : $"{item.ConcessionValue}")
+                                                                @(item.ConcessionType == 0 ? $"{item.ConcessionValue:0}%" : Money(item.ConcessionValue))
                                                             </div>
 
                                                             @if (item != context.Last())
@@ -1008,6 +1008,13 @@ else
 
 <CustomAlert @ref="customAlert" Title="Alert" />
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     bool isViewMode = false;
     bool StudentGrid = false;
     private CustomAlert customAlert;
@@ -1137,7 +1144,7 @@ else
         {
             if (value > context.FeeHeadAmount)
             {
-                await customAlert.ShowCustomAlert($"Amount cannot exceed Fee Head Amount ({context.FeeHeadAmount})", false);
+                await customAlert.ShowCustomAlert($"Amount cannot exceed Fee Head Amount ({Money(context.FeeHeadAmount)})", false);
                 context.ConcessionApplicable = 0;
                 return;
             }

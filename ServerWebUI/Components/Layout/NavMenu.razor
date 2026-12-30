@@ -36,15 +36,16 @@
         <div class="menu-search">
             <i class="bi bi-search"></i>
             <input type="search" placeholder="Search menu..." aria-label="Search menu" autocomplete="off"
-                   @bind="menuSearch" @bind:event="oninput" @onkeydown="OnMenuSearchKey" />
+                   @bind="menuSearch" @bind:event="oninput" @bind:after="() => activeResult = -1" @onkeydown="OnMenuSearchKey" />
         </div>
         @if (IsMenuSearch)
         {
             var results = MenuSearchResults;
             <div class="menu-search-list">
-                @foreach (var result in results)
+                @for (var i = 0; i < results.Count; i++)
                 {
-                    <NavLink href="@SecureUrl.ToSecure(result.Url)" Match="NavLinkMatch.All" class="sub-menu menu-search-item"
+                    var result = results[i];
+                    <NavLink href="@SecureUrl.ToSecure(result.Url)" Match="NavLinkMatch.All" class="@($"sub-menu menu-search-item {(i == activeResult ? "menu-search-active" : "")}")"
                              @onclick="() => OnMenuResultClick(result)">
                         <span>@result.Name</span>
                         <small>@result.Path</small>
@@ -182,6 +183,8 @@
     // ---------------- menu search ----------------
     private record MenuSearchResult(string Name, string Path, string Url, int ModuleId);
     private string? menuSearch;
+    private int activeResult = -1;          // result selected with the arrow keys, -1 = none
+    private bool scrollToActiveResult;
     private bool IsMenuSearch => !string.IsNullOrWhiteSpace(menuSearch);
 
     // every typed word has to be in the page, feature or module name. Page name matches come first
@@ -207,19 +210,42 @@
     private async Task OnMenuResultClick(MenuSearchResult result)
     {
         menuSearch = null;
+        activeResult = -1;
         if (result.ModuleId > 0)
             await SetActiveModuleAsync(result.ModuleId);
     }
 
-    // Enter opens the first result, Escape clears the search
+    // Down / Up select a result, Enter opens it (the first one when none is selected), Escape clears the search
     private async Task OnMenuSearchKey(KeyboardEventArgs e)
     {
         if (e.Key == "Escape")
-            menuSearch = null;
-        else if (e.Key == "Enter" && IsMenuSearch && MenuSearchResults.FirstOrDefault() is { } first)
         {
-            await OnMenuResultClick(first);
-            Nav.NavigateTo(SecureUrl.ToSecure(first.Url));
+            menuSearch = null;
+            activeResult = -1;
+            return;
+        }
+        if (!IsMenuSearch || e.Key is not ("ArrowDown" or "ArrowUp" or "Enter"))
+            return;
+
+        var results = MenuSearchResults;
+        if (results.Count == 0)
+            return;
+
+        switch (e.Key)
+        {
+            case "ArrowDown":
+                activeResult = (activeResult + 1) % results.Count;
+                scrollToActiveResult = true;
+                break;
+            case "ArrowUp":
+                activeResult = activeResult <= 0 ? results.Count - 1 : activeResult - 1;
+                scrollToActiveResult = true;
+                break;
+            case "Enter":
+                var selected = results[activeResult >= 0 && activeResult < results.Count ? activeResult : 0];
+                await OnMenuResultClick(selected);
+                Nav.NavigateTo(SecureUrl.ToSecure(selected.Url));
+                break;
         }
     }
 
@@ -261,6 +287,14 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (scrollToActiveResult)
+        {
+            scrollToActiveResult = false;
+            // only keeps the selected result in view; an old cached script must not break the menu
+            try { await JS.InvokeVoidAsync("scrollMenuResultIntoView"); }
+            catch (JSException) { }
+        }
+
         // Load only once. Re-rendering after every render kept the menu in an endless render loop.
         if (!firstRender)
             return;

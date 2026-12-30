@@ -1,7 +1,7 @@
 /*
     Receipt Cancel / Edit flow - reports (run after 04). Read only objects: no fee data is changed
       V3M_FIN_vwStudentReceiptEditTrail : also the edits made in the same receipt (V3M_FIN_StudentReceiptEdit)
-      V3M_FIN_UspGetFeePositionReport   : rows before an edit of the same receipt are not counted as "advance used"
+      V3M_FIN_UspGetFeePositionReport   : "advance used" is found per save of a receipt: an edit is posted on its own day
       V3M_FIN_UspGetFeeAuditTrail       : an edit of the same receipt is one RECEIPT_EDIT entry
       V3M_FIN_UspGetFeeEventDetail      : "Receipt edited (same receipt)"
     Text columns use the database collation: some old tables have another one (Msg 457 / 468).
@@ -103,14 +103,18 @@ BEGIN
     HAVING SUM(CASE WHEN l.InRange = 0 THEN -l.Amount ELSE 0 END) <> 0 OR SUM(-l.Amount) <> 0;
 
     -- advance rows of a receipt that took money out of the advance (the same receipt can also be cancelled later)
-    SELECT l.ReceiptId
+    -- RoundNo: an edit reverses the rows of the receipt and posts it again. A reversal is in the round of the rows it reverses, so a
+    -- report that has only the day of the edit takes back the same "advance used" as the day of the receipt had
+    SELECT x.TransId
     INTO #Used
-    FROM #L l
-    WHERE l.Kind = 'A' AND l.ReceiptId > 0 AND ISNULL(l.EnteredVia, '') NOT LIKE '%CancelStudentReceipt'
-      -- rows before an edit of the same receipt do not count any more
-      AND NOT EXISTS (SELECT 1 FROM #L e WHERE e.ReceiptId = l.ReceiptId AND e.TransId > l.TransId AND e.Narration LIKE 'Reversal (Edit Receipt %')
-    GROUP BY l.ReceiptId
-    HAVING SUM(l.Amount) > 0;
+    FROM (SELECT r.TransId, r.Kind, SUM(CASE WHEN r.Kind = 'A' AND r.IsRev = 0 THEN r.Amount ELSE 0 END) OVER (PARTITION BY r.ReceiptId, r.RoundNo) AS Used
+          FROM (SELECT p.TransId, p.ReceiptId, p.Kind, p.Amount, p.IsRev,
+                       SUM(CASE WHEN p.IsRev = 0 AND p.PrevRev = 1 THEN 1 ELSE 0 END) OVER (PARTITION BY p.ReceiptId ORDER BY p.TransId ROWS UNBOUNDED PRECEDING) AS RoundNo
+                FROM (SELECT l.TransId, l.ReceiptId, l.Kind, l.Amount, v.IsRev, LAG(v.IsRev, 1, 0) OVER (PARTITION BY l.ReceiptId ORDER BY l.TransId) AS PrevRev
+                      FROM #L l
+                      CROSS APPLY (SELECT CASE WHEN l.EnteredVia LIKE '%CancelStudentReceipt' THEN 1 ELSE 0 END AS IsRev) v
+                      WHERE l.ReceiptId > 0) p) r) x
+    WHERE x.Kind = 'A' AND x.Used > 0;
 
     SELECT s.StudentId, s.ControlNo, s.StudentName, s.ClassSection, -SUM(x.Recv) - SUM(x.AdvUsed) - SUM(x.AdjBack) AS FromReceipts, SUM(x.AdvUsed) + SUM(x.AdjBack) - SUM(x.Adj) AS FromAdvance,
            -SUM(x.Cash) AS CashReceived, SUM(x.Refund) AS Refunded, -SUM(x.Transfer) AS TransferNet
@@ -118,14 +122,14 @@ BEGIN
                  CASE WHEN l.Kind = 'R' AND l.IsAdj = 0 THEN l.Amount ELSE 0 END AS Recv,
                  CASE WHEN l.IsAdj = 1 THEN l.Amount ELSE 0 END AS Adj,
                  CASE WHEN l.Kind IN ('R', 'A') AND l.ReceiptId > 0 THEN l.Amount ELSE 0 END AS Cash,
-                 CASE WHEN l.Kind = 'A' AND u.ReceiptId IS NOT NULL AND l.Narration NOT LIKE 'Cancel Receipt %'
+                 CASE WHEN l.Kind = 'A' AND u.TransId IS NOT NULL AND l.Narration NOT LIKE 'Cancel Receipt %'
                            AND l.Narration NOT LIKE '%advance of removed fee head' THEN l.Amount ELSE 0 END AS AdvUsed,
                  -- invoice cancelled / reopened / fee head removed: the part that was cleared from the advance
                  CASE WHEN l.TransType = 'RECV' AND l.ReceiptId = 0 THEN -SIGN(l.Amount) * CASE WHEN ABS(l.Amount) < ISNULL(a.Adjusted, 0) THEN ABS(l.Amount) ELSE ISNULL(a.Adjusted, 0) END ELSE 0 END AS AdjBack,
                  CASE WHEN l.Kind = 'A' AND l.EnteredVia = 'V3M_FIN_UspPostAdvanceTransaction' AND l.Narration LIKE 'Advance refund %' THEN l.Amount ELSE 0 END AS Refund,
                  CASE WHEN l.Kind = 'A' AND l.EnteredVia = 'V3M_FIN_UspPostAdvanceTransaction' AND l.Narration LIKE 'Advance transfer %' THEN l.Amount ELSE 0 END AS Transfer
           FROM #L l
-          LEFT JOIN #Used u ON u.ReceiptId = l.ReceiptId
+          LEFT JOIN #Used u ON u.TransId = l.TransId
           OUTER APPLY (SELECT CASE WHEN SUM(-j.Amount) > 0 THEN SUM(-j.Amount) ELSE 0 END AS Adjusted FROM #L j
                        WHERE l.TransType = 'RECV' AND l.ReceiptId = 0 AND j.IsAdj = 1 AND j.InvoiceId = l.InvoiceId
                          AND j.HeadId = l.HeadId AND j.MonthNoFor = l.MonthNoFor AND j.TransId < l.TransId

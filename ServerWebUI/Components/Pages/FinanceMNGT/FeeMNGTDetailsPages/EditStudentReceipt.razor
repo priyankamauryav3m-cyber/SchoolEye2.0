@@ -206,7 +206,7 @@
                                                     <tr>
                                                         <td>@line.FeeHeadName<span class="er-inv">@line.InvoiceNo</span></td>
                                                         <td class="text-center">@line.MonthName</td>
-                                                        <td class="er-num">@line.PaidInReceipt.ToString("N2")</td>
+                                                        <td class="er-num">@Money(line.PaidInReceipt)</td>
                                                     </tr>
                                                 }
                                                 @if (originalLines.Count == 0)
@@ -331,7 +331,7 @@
                                                     <th class="er-num">Due</th>
                                                     <th class="er-num">Paid Earlier</th>
                                                     <th class="er-num">In Receipt</th>
-                                                    <th class="er-num">Paying Now</th>
+                                                    <th class="er-num">Paying Now (₹)</th>
                                                     <th class="text-center"></th>
                                                 </tr>
                                             </thead>
@@ -356,9 +356,9 @@
                                                             }
                                                         </td>
                                                         <td class="text-center">@line.MonthName</td>
-                                                        <td class="er-num">@((line.Amount - line.Concession - line.WaiveOff).ToString("N2"))</td>
-                                                        <td class="er-num">@line.PaidElsewhere.ToString("N2")</td>
-                                                        <td class="er-num">@line.PaidInReceipt.ToString("N2")</td>
+                                                        <td class="er-num">@Money(line.Amount - line.Concession - line.WaiveOff)</td>
+                                                        <td class="er-num">@Money(line.PaidElsewhere)</td>
+                                                        <td class="er-num">@Money(line.PaidInReceipt)</td>
                                                         <td class="er-num">
                                                             <input type="number" class="er-amount" min="0" max="@line.MaxPayable" step="0.01"
                                                                    value="@line.NewPaid" @onchange="e => SetPaid(line, e)"
@@ -468,6 +468,13 @@
 }
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     [Parameter] public long ReceiptId { get; set; }
     [Parameter] public string? GroupCode { get; set; }
     [Parameter] public string? BranchCode { get; set; }

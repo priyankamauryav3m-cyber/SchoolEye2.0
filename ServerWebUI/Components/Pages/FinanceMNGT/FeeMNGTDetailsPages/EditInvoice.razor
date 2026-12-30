@@ -211,28 +211,28 @@
                                                             @(string.IsNullOrEmpty(context.MonthName) ? " " : context.MonthName)
                                                         </ChildContent>
                                                     </TemplateColumn>
-                                                    <TemplateColumn Title="Amount (₹)" Sortable="true" Class="text-right" SortBy="GridSort<InvoiceFeeHeadModel>.ByAscending(x => x.FeeHeadAmount)" Align="Align.Right">
+                                                    <TemplateColumn Title="Amount" Sortable="true" Class="text-right" SortBy="GridSort<InvoiceFeeHeadModel>.ByAscending(x => x.FeeHeadAmount)" Align="Align.Right">
                                                         <ChildContent>
-                                                            @(context.FeeHeadAmount)
+                                                            @Money(context.FeeHeadAmount)
                                                         </ChildContent>
                                                     </TemplateColumn>
 
-                                                    <TemplateColumn Title="Concession (₹)" Class="text-right" Sortable="true" Align="Align.Right">
+                                                    <TemplateColumn Title="Concession" Class="text-right" Sortable="true" Align="Align.Right">
                                                         <ChildContent>
                                                             <div>
-                                                                @(context.Concession)
+                                                                @Money(context.Concession)
                                                             </div>
                                                         </ChildContent>
                                                     </TemplateColumn>
-                                                    <TemplateColumn Title="Waiver (₹)" Class="text-right" Sortable="true" Align="Align.Right">
+                                                    <TemplateColumn Title="Waiver" Class="text-right" Sortable="true" Align="Align.Right">
                                                         <ChildContent>
                                                             <div>
-                                                                @(context.WaiveOff)
+                                                                @Money(context.WaiveOff)
                                                             </div>
                                                         </ChildContent>
                                                     </TemplateColumn>
-                                                    <TemplateColumn Title="Received (₹)" Class="text-right" Align="Align.Right">
-                                                        <span>@context.ReceivedAmt.ToString("N0")</span>
+                                                    <TemplateColumn Title="Received" Class="text-right" Align="Align.Right">
+                                                        <span>@Money(context.ReceivedAmt)</span>
                                                     </TemplateColumn>
                                                 </QuickGrid>
                                             </div>
@@ -423,7 +423,7 @@
                                     </div>
                                     <div class="col-12 col-sm-6 col-md-4 col-lg-6 px-3 mt-2 ">
                                         <div class="form-box-group">
-                                            <input class="floating-input" placeholder=" " type="text" value="@SelectedDistanceAmount" readonly disabled />
+                                            <input class="floating-input" placeholder=" " type="text" value="@(SelectedDistanceAmount == null ? "" : Money(SelectedDistanceAmount.Value))" readonly disabled />
                                             <label class="floating-label">Amount</label>
                                         </div>
                                     </div>
@@ -599,7 +599,7 @@
                                             @foreach (var item in context)
                                             {
                                                 <div class="m-0 ">
-                                                    @(item.ConcessionType == 0 ? $"{item.ConcessionValue:0}%" : $"{item.ConcessionValue}")
+                                                    @(item.ConcessionType == 0 ? $"{item.ConcessionValue:0}%" : Money(item.ConcessionValue))
                                                 </div>
 
                                                 @if (item != context.Last())
@@ -694,6 +694,13 @@
 <CustomAlert @ref="customAlert" Title="Alert" OnAlertClosed="ReopenEditInvoicePopup" />
 
 @code {
+    // amounts are always shown with the currency, e.g. ₹1,23,456.00
+    private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
+    {
+        NumberGroupSizes = new[] { 3, 2 }, NumberGroupSeparator = ",", NumberDecimalSeparator = "."
+    };
+    private static string Money(decimal value) => (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
+
     [Parameter] public SearchStudentBalanceDto SelectedStudent { get; set; } = new();
     [Parameter] public SessionModel? CurrentSessionInfo { get; set; }
     [Parameter] public long SessionId { get; set; }

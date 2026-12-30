@@ -200,9 +200,9 @@ BEGIN
     IF @@TRANCOUNT = 0
         THROW 50029, 'Receipt can be reversed only inside a receipt cancel or edit.', 1;
 
-    DECLARE @StudentId BIGINT, @SessionId BIGINT, @ReceiptNo VARCHAR(50), @RcptDate DATETIME, @Prefix VARCHAR(100),
+    DECLARE @StudentId BIGINT, @SessionId BIGINT, @ReceiptNo VARCHAR(50), @Prefix VARCHAR(100),
             @Via VARCHAR(60) = 'Pro_V3M_FIN_CancelStudentReceipt', @InvVia VARCHAR(60) = 'Pro_Usp_CancelGeneratedStudentChallan';
-    SELECT @StudentId = StudentId, @SessionId = SessionId, @ReceiptNo = ReceiptNo, @RcptDate = CreatedDate
+    SELECT @StudentId = StudentId, @SessionId = SessionId, @ReceiptNo = ReceiptNo
     FROM dbo.V3M_FIN_StudentReceiptMaster
     WHERE ReceiptId = @ReceiptId AND GroupCode = @GroupCode AND BranchCode = @BranchCode;
     SET @Prefix = CASE WHEN @IsEdit = 1 THEN 'Edit Receipt ' ELSE 'Cancel Receipt ' END + @ReceiptNo;
@@ -261,7 +261,7 @@ BEGIN
         WHERE c.TransType = 'SB' AND c.Amount < 0 AND c.IsValid = 1 AND c.TransId > @FromTransId
           AND c.InvoiceId IN (SELECT InvoiceId FROM @L WHERE RelInv + RelTaken + RelRemoved > 0);
 
-    -- one opposite row for every open row of this receipt. Edit: on the date of the row it reverses, so the period reports stay right.
+    -- one opposite row for every open row of this receipt. Posted on the day of the cancel / edit, so the report of an earlier day does not change.
     -- Rows of a removed fee head were already reversed when it was removed.
     -- The late fee charge (LF +) belongs to the late fee invoice, only its payment (LF -) is taken back: the late fee is due again,
     -- or V3M_FIN_UspRemoveLateFeeInvoices takes the charge back together with the invoice.
@@ -270,7 +270,7 @@ BEGIN
          IsValid, InvoiceId, TransDate, TransBy, ReceiptId, IsReceiptOnline, CrDr, EnteredVia, SessionId, CreatedDate)
     SELECT l.GroupCode, l.BranchCode, l.CurrentSession, l.HeadId, l.MonthNoFor, l.MonthNoInDue, l.SessionFor, -l.Amount, l.RefType, l.RefId, l.TransType,
            'Reversal (' + @Prefix + ') - ' + ISNULL(l.Narration, ''), 1, l.InvoiceId,
-           CASE WHEN @IsEdit = 1 THEN l.TransDate ELSE GETDATE() END, @CreatedBy, l.ReceiptId, l.IsReceiptOnline, l.CrDr, @Via, l.SessionId, GETDATE()
+           GETDATE(), @CreatedBy, l.ReceiptId, l.IsReceiptOnline, l.CrDr, @Via, l.SessionId, GETDATE()
     FROM dbo.V3M_FIN_FeeHeadLedger l
     WHERE l.ReceiptId = @ReceiptId AND l.IsValid = 1 AND l.TransId > @LastRev
       AND NOT (l.TransType = 'LF' AND l.Amount > 0)
@@ -283,7 +283,7 @@ BEGIN
         (GroupCode, BranchCode, CurrentSession, HeadId, MonthNoFor, MonthNoInDue, SessionFor, Amount, RefType, RefId, TransType, Narration,
          IsValid, InvoiceId, TransDate, TransBy, ReceiptId, IsReceiptOnline, CrDr, EnteredVia, SessionId, CreatedDate)
     SELECT @GroupCode, @BranchCode, @SessionId, 0, MonthNo, MONTH(GETDATE()), @SessionId, SUM(RelRemoved), 'STUDENT', @StudentId, 'SB',
-           'Reversal (' + @Prefix + ') - advance of removed fee head', 1, InvoiceId, CASE WHEN @IsEdit = 1 THEN @RcptDate ELSE GETDATE() END,
+           'Reversal (' + @Prefix + ') - advance of removed fee head', 1, InvoiceId, GETDATE(),
            @CreatedBy, @ReceiptId, 0, 'CR', @Via, @SessionId, GETDATE()
     FROM @L WHERE RelRemoved > 0
     GROUP BY InvoiceId, FeeHeadId, MonthNo;

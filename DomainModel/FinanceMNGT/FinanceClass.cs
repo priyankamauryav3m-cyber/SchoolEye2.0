@@ -2811,8 +2811,9 @@ namespace DomainModel.FinanceMNGT
         public string ReceiptIds { get; set; } = "";    // "4,5,9"; empty = all receipts of the filter (Print only)
     }
 
-    // V3M_FIN_GetStudentCollectionReport: one row per receipt with its current status
-    // Section : PERIOD = made in the period, EARLIER = made before it and cancelled / refunded / bounced in it
+    // V3M_FIN_GetStudentCollectionReport: one row per receipt with its current status, amount as it was at the end of the period
+    // Section : PERIOD = made in the period, EARLIER = made before it and cancelled / refunded / bounced in it,
+    //           EDIT = made before it and edited in it (PaidAmount = change of the amount, minus = reduced)
     // Status  : ACTIVE, BOUNCED, ADVANCE, REFUND, CANCELLED, EDITED (EventDate = when the status happened)
     public class StudentCollectionReportRow
     {
@@ -2845,6 +2846,7 @@ namespace DomainModel.FinanceMNGT
             "REFUND" => "Cancelled - Refund",
             "CANCELLED" => "Cancelled",
             "EDITED" => "Edited (replaced)",
+            "RECEIPT_EDIT" => "Amount changed",
             _ => Status
         };
     }
@@ -2890,7 +2892,7 @@ namespace DomainModel.FinanceMNGT
 
     // Collection Report (PDF + Excel): all totals are worked out here once, both files show the same numbers.
     //  Collection   = receipts made in the period (edited receipts are left out, their revised receipt counts)
-    //  Cash in hand = Collection - refunds - cheque bounces that happened in the period (also of earlier receipts)
+    //  Cash in hand = Collection + change of earlier receipts edited in the period - refunds - cheque bounces that happened in the period (also of earlier receipts)
     //                 - student advance paid back to the parent in the period (AdvanceRefunds, no receipt is cancelled)
     //  Advance      = cancelled receipts kept as student advance in the period (money stays with the school)
     public class StudentCollectionReport
@@ -2903,7 +2905,9 @@ namespace DomainModel.FinanceMNGT
 
         public List<StudentCollectionReportRow> PeriodRows => Rows.Where(x => x.IsPeriod && x.Status != "EDITED").ToList();
         public List<StudentCollectionReportRow> EditedRows => Rows.Where(x => x.IsPeriod && x.Status == "EDITED").ToList();
-        public List<StudentCollectionReportRow> EarlierRows => Rows.Where(x => !x.IsPeriod).ToList();
+        public List<StudentCollectionReportRow> EarlierRows => Rows.Where(x => x.Section == "EARLIER").ToList();
+        public List<StudentCollectionReportRow> EditRows => Rows.Where(x => x.Section == "EDIT").ToList();
+        public decimal EditChange => EditRows.Sum(x => x.PaidAmount);
 
         private bool InPeriod(DateTime? date) => date.HasValue && date.Value.Date >= FromDate.Date && date.Value.Date <= ToDate.Date;
         private CollectionAmount PeriodStatus(string status) => CollectionAmount.Of(PeriodRows.Where(x => x.Status == status));
@@ -2928,7 +2932,7 @@ namespace DomainModel.FinanceMNGT
         public decimal RefundedInPeriod => Rows.Where(x => x.Status == "REFUND" && InPeriod(x.EventDate)).Sum(x => x.PaidAmount);
         public decimal BouncedInPeriod => Rows.Where(x => x.Status == "BOUNCED" && InPeriod(x.EventDate)).Sum(x => x.PaidAmount);
         public decimal AdvanceInPeriod => Rows.Where(x => x.Status == "ADVANCE" && InPeriod(x.EventDate)).Sum(x => x.PaidAmount);
-        public decimal CashInHand => Collected.Amount - RefundedInPeriod - BouncedInPeriod - AdvanceRefunded;
+        public decimal CashInHand => Collected.Amount + EditChange - RefundedInPeriod - BouncedInPeriod - AdvanceRefunded;
 
         public List<CollectionModeSummary> ByMode => PeriodRows
             .GroupBy(x => string.IsNullOrWhiteSpace(x.PaymentMode) ? "Other" : x.PaymentMode!.Trim(), StringComparer.OrdinalIgnoreCase)
