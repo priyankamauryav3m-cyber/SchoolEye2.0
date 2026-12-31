@@ -11,7 +11,8 @@
     "Adjust" on a row opens the adjustment popup: tick the dues to clear from the student's advance and Apply.
     Apply -> StudentFee/AdjustAdvanceAmount (ADVANCE / ADJUSTMENT -> SP V3M_FIN_UspAdjustAdvanceAmount) with the
     ticked DetInvoiceIds; the SP clears them from the student balance (advance) and writes the fee head ledger.
-    Used in two ways: page /AdjustStudentAdvance (list on the page itself) and component inside Fee Collection (popup).
+    Used in three ways: page /AdjustStudentAdvance (list on the page itself), component inside Fee Collection (popup)
+    and Student Fee Account (StudentId + ControlNo passed: no list, the adjustment popup of that student opens directly).
     As a component it must be placed inside <div class="fee-collection-page"> (styles: NewStyle.css -> "Adjust student advance").
 *@
 
@@ -153,6 +154,24 @@
             </div>
         </div>
     </div>
+}
+else if (IsVisible && IsSingleStudent)
+{
+    @* no list behind the popup: page loader while the student is read *@
+    if (OpeningStudentId != 0)
+    {
+        <div class="grid-loader-overlay">
+            <div class="loader-card">
+                <div class="loader-ring">
+                    <div class="loader-arc"></div>
+                    <div class="loader-core">
+                        <img src="/images/v3m-favicon-m.png" alt="Loading" class="loader-logo" />
+                    </div>
+                </div>
+                <p class="loader-text">Loading<span class="dot d1">.</span><span class="dot d2">.</span><span class="dot d3">.</span></p>
+            </div>
+        </div>
+    }
 }
 else if (IsVisible)
 {
@@ -461,12 +480,16 @@ else if (IsVisible)
     [Parameter] public string? GroupCode { get; set; }
     [Parameter] public string? BranchCode { get; set; }
     [Parameter] public string? UserName { get; set; }
+    // one student only (Student Fee Account): opens the adjustment popup of this student without the list
+    [Parameter] public long StudentId { get; set; }
+    [Parameter] public string? ControlNo { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     // a student's advance was adjusted (Fee Collection reloads it when the same student is open there)
     [Parameter] public EventCallback<long> OnAdjusted { get; set; }
 
     // Fee Collection always passes OnClose; opened from its own url there is no parent
     private bool IsPage => !OnClose.HasDelegate;
+    private bool IsSingleStudent => StudentId > 0;
 
     private const int SessionStartMonth = 4;
 
@@ -546,6 +569,12 @@ else if (IsVisible)
         HasSearched = false;
         LastAdjustedStudentId = 0;
         adjustStudent = null;
+
+        if (IsSingleStudent)
+        {
+            await OpenAdjustment(new StudentListForBalanceAdjustmentResponse { StudentId = StudentId, ControlNo = ControlNo });
+            return;
+        }
 
         if (genderlist.Count == 0)
         {
@@ -954,12 +983,17 @@ else if (IsVisible)
         if (student == null)
         {
             await Alert.ShowWarning("Student details not found. Please search again.");
+            if (IsSingleStudent)
+                await Close();
             return;
         }
         if (student.PreviousBalance >= 0)
         {
             await Alert.ShowWarning("This student has no advance to adjust.");
-            await SearchStudents();
+            if (IsSingleStudent)
+                await Close();
+            else
+                await SearchStudents();
             return;
         }
 
@@ -1007,6 +1041,8 @@ else if (IsVisible)
         adjustStudent = null;
         dueRows = new();
         selectedDues.Clear();
+        if (IsSingleStudent)
+            await Close();
     }
 
     private async Task ToggleDue(FeeCollectionDuesNew row)
@@ -1088,6 +1124,12 @@ else if (IsVisible)
                 dueRows = new();
                 selectedDues.Clear();
                 await Alert.ShowSuccess($"{Money(adjusted)} adjusted from advance. Advance left: {Money(BalanceDisplay.Amount(response.Data.AdvBalance))}");
+                if (IsSingleStudent)
+                {
+                    await Close();
+                    await OnAdjusted.InvokeAsync(student.StudentId);
+                    return;
+                }
                 await OnAdjusted.InvokeAsync(student.StudentId);
                 // advance / dues of the student changed: reload the list
                 await SearchStudents();

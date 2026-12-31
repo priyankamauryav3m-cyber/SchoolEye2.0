@@ -403,12 +403,21 @@
                         <div class="amount-to-collect-value mb-2">@Money(PayingAmount)</div>
                     </div>
                     <div class="col-5 text-end">
-                        @* late fee is always shown; it is added to the payable only when collecting up to the last month *@
-                        <div class="amount-stat-label">LATE FEE</div>
+                        @* late fee is always shown; it is collected (and its invoice made) only when the switch is on *@
+                        <div class="d-flex align-items-center justify-content-end gap-2">
+                            <span class="amount-stat-label">LATE FEE</span>
+                            @if (IsStudentSelected && selectedStudent.LateFee > 0)
+                            {
+                                <label class="toggle-switch" title="@(CollectLateFee ? "Turn off late fee" : "Turn on late fee")">
+                                    <input type="checkbox" aria-label="Collect late fee" checked="@CollectLateFee" @onchange="ToggleLateFee" />
+                                    <span class="slider"></span>
+                                </label>
+                            }
+                        </div>
                         <div class="amount-stat-value mb-2">@(IsStudentSelected ? Money(selectedStudent.LateFee) : "-")</div>
-                        @if (IsStudentSelected && selectedStudent.LateFee > 0 && ApplicableLateFee == 0)
+                        @if (IsStudentSelected && selectedStudent.LateFee > 0)
                         {
-                            <div class="amount-stat-label mb-2" style="font-size:10px;">Added when collecting up to the last month</div>
+                            <div class="amount-stat-label mb-2" style="font-size:10px;">@(CollectLateFee ? "ON: late fee invoice will be made" : "OFF: late fee is not collected")</div>
                         }
                     </div>
                 </div>
@@ -467,6 +476,10 @@
                                            placeholder="Optional for cash payment" />
                                     <label class="floating-label">Paying (₹)</label>
                                 </div>
+                                @if (ApplicableLateFee > 0 && CashPaymentAmount > ApplicableLateFee)
+                                {
+                                    <div class="small mt-1">Fee @Money(CashPaymentAmount - ApplicableLateFee) + late fee @Money(ApplicableLateFee)</div>
+                                }
                                 @if (IsStudentSelected && CashPaymentAmount > MaxCashPayable && allFeeCollectionDues.Count > 0)
                                 {
                                     @* paying more than the total due: the extra is kept as the student's advance *@
@@ -612,7 +625,7 @@
 
                         @* amount breakdown: due -> advance used -> payable -> paying -> advance left -> total *@
                         <div class="receipt-preview-row justify-content-between">
-                            <span class="student-suggest-label">Total due (incl. late fee)</span>
+                            <span class="student-suggest-label">@(ApplicableLateFee > 0 ? $"Total due (incl. late fee {Money(ApplicableLateFee)})" : "Total due")</span>
                             <span class="student-suggest-value">@Money(TotalWithLateFee)</span>
                         </div>
                         @if (AdvanceAvailable > 0)
@@ -1379,9 +1392,9 @@ else
     private readonly int academicStartYear = 2026;
 
 
-    // most cash that can be taken: all dues + late fee - student advance (e.g. total due 20000 -> max 20000)
+    // most cash that can be taken: all dues + late fee (when on) - student advance (e.g. total due 20000 -> max 20000)
     private decimal MaxCashPayable => IsStudentSelected
-        ? Math.Max(0, allFeeCollectionDues.Sum(x => x.Payable) + selectedStudent.LateFee - AdvanceAvailable)
+        ? Math.Max(0, allFeeCollectionDues.Sum(x => x.Payable) + ApplicableLateFee - AdvanceAvailable)
         : 0;
 
     // cash paid over the total due (all months + late fee) goes to the student's advance:
@@ -1399,7 +1412,7 @@ else
 
     // paying edited (on leaving the box): "Collect up to" moves to the month the amount reaches,
     // e.g. dues Apr-Mar = 124000, paying 4000, April = 5000 -> Collect up to = April, balance 1000
-    private async Task ValidateCashPaymentAmount(ChangeEventArgs e)
+    private void ValidateCashPaymentAmount(ChangeEventArgs e)
     {
         // typing finished -> the box shows the amount that is really collected
         cashPaymentTyped = null;
@@ -1419,13 +1432,13 @@ else
 
         // more than all dues -> all months are collected and the extra goes to advance (amount is kept as entered)
 
-        // months reached by cash + advance (the advance pays the oldest dues first)
+        // months reached by cash + advance - late fee (the advance pays the oldest dues first)
         decimal cumulative = 0;
         int tillMonth = distinctMonths[^1].MonthNo;
         foreach (var month in distinctMonths)
         {
             cumulative += allFeeCollectionDues.Where(x => x.MonthNo == month.MonthNo).Sum(x => x.Payable);
-            if (cumulative >= CashPaymentAmount + AdvanceAvailable)
+            if (cumulative + ApplicableLateFee >= CashPaymentAmount + AdvanceAvailable)
             {
                 tillMonth = month.MonthNo;
                 break;
@@ -1434,13 +1447,6 @@ else
         SelectedTillMonth = tillMonth;
         ApplyTillMonthFilter();
 
-        // clearing every due charges the late fee, so it must be paid in full
-        if (ApplicableLateFee > 0 && CashPaymentAmount + AdvanceAdjusted >= TotalPayable && CashPaymentAmount < NetPayable)
-        {
-            CashPaymentAmount = NetPayable;
-            StateHasChanged();
-            await Alert.ShowWarning($"Late fee of {Money(ApplicableLateFee)} is charged when all dues are cleared, so it is added to the paying amount.");
-        }
         StateHasChanged();
     }
 
@@ -2458,10 +2464,26 @@ else
     private decimal TotalReceived => feeCollectionDuelist.Sum(x => x.ReceivedAmt) + PaidRowsInView.Sum(x => x.ReceivedAmt);
     private decimal TotalPayable => feeCollectionDuelist.Sum(x => x.Payable);
 
-    // Late fee is charged by the save SP (V3M_FIN_InsertLateFeeForReceipt) only when the receipt clears every due
-    // invoice, i.e. "Collect up to" is on the last month of the dues; then it is part of the total and the paying amount.
+    // Late fee switch: on = the late fee is part of the total and the paying amount and the save SP makes its invoice,
+    // also with a part payment (2000 + late fee 400 = 2400); off = no late fee and no late fee invoice.
+    // Off for every newly selected student and after every receipt.
+    private bool CollectLateFee;
+
+    // the late fee is added to / taken off the paying amount, so the part that goes to the fee heads stays the same
+    private void ToggleLateFee(ChangeEventArgs e)
+    {
+        var isOn = e.Value is true;
+        if (isOn == CollectLateFee)
+            return;
+
+        var wasFullPayment = CashPaymentAmount == NetPayable;
+        CollectLateFee = isOn;
+        var paying = CashPaymentAmount + (isOn ? selectedStudent.LateFee : -selectedStudent.LateFee);
+        CashPaymentAmount = wasFullPayment || paying <= 0 ? NetPayable : paying;
+    }
+
     private bool IsLastInvoiceSelected => distinctMonths.Count > 0 && SelectedTillMonth == distinctMonths[^1].MonthNo;
-    private decimal ApplicableLateFee => IsStudentSelected && IsLastInvoiceSelected ? selectedStudent.LateFee : 0;
+    private decimal ApplicableLateFee => IsStudentSelected && CollectLateFee ? selectedStudent.LateFee : 0;
     private decimal TotalWithLateFee => TotalPayable + ApplicableLateFee;
 
     // student advance (V3M_Fin_StudentBalance, negative = advance). The save SP adjusts it in the receipt
@@ -2486,10 +2508,8 @@ else
     private static string Money(decimal value) =>
         (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
 
-    // late fee goes on the receipt only when this payment (cash + advance) clears every due incl. the late fee
-    private decimal ChargedLateFee => ApplicableLateFee > 0 && PayingAmount + AdvanceAdjusted >= TotalWithLateFee ? ApplicableLateFee : 0;
     // part of cash + advance that goes to the fee heads
-    private decimal DuesPayingAmount => Math.Max(0, Math.Min(TotalPayable, PayingAmount + AdvanceAdjusted - ChargedLateFee));
+    private decimal DuesPayingAmount => Math.Max(0, Math.Min(TotalPayable, PayingAmount + AdvanceAdjusted - ApplicableLateFee));
     // cash part of the fee heads = receipt PaidAmount sent to the save SP (late fee is added by the SP itself)
     private decimal DuesCashAmount => Math.Max(0, DuesPayingAmount - AdvanceAdjusted);
 
@@ -2583,6 +2603,7 @@ else
         selectedStudent = new();
         SelectedStudentId = 0;
         IsStudentSelected = false;
+        CollectLateFee = false;
         pendingConcession = null;
         await ShowTypedMatches();
     }
@@ -2601,6 +2622,7 @@ else
         selectedStudent = new();
         SelectedStudentId = 0;
         IsStudentSelected = false;
+        CollectLateFee = false;
         allFeeCollectionDues = new();
         feeCollectionDuelist = new();
         distinctMonths = new();
@@ -2649,6 +2671,7 @@ else
         typingCts?.Cancel();
         searchList.Clear();
         selectedStudent = item;
+        CollectLateFee = false;
         SelectedStudentId = item.StudentId;
         searchTerm = item.StudentName;
         searchInputKey = Guid.NewGuid().ToString();
@@ -2745,6 +2768,14 @@ else
             if (!await ValidateChequeDetails())
                 return;
 
+            // the cash has to cover the late fee and some fee, otherwise the receipt would not match the cash
+            if (ApplicableLateFee > 0 && PayingAmount > 0 && PayingAmount <= ApplicableLateFee)
+            {
+                await Alert.ShowWarning($"Late fee of {Money(ApplicableLateFee)} is on, so the paying amount must be more than that. Increase the amount or turn off the late fee.");
+                StateHasChanged();
+                return;
+            }
+
             var allocation = GetPayingAllocation();
             var paidDues = allocation.Where(x => x.Value > 0).ToList();
             if (paidDues.Count == 0)
@@ -2769,14 +2800,16 @@ else
                 return;
 
             // No -> nothing changes, the entered details stay as they are
-            if (!await Alert.ShowConfirm("Are you sure, you want to submit student fee?"))
+            if (!await Alert.ShowConfirm(ApplicableLateFee > 0
+                    ? $"Late fee of {Money(ApplicableLateFee)} is on and its invoice will be made. Are you sure, you want to submit student fee?"
+                    : "Are you sure, you want to submit student fee?"))
                 return;
 
             IsLoading = true;
             StateHasChanged();
 
             // late fee is added to the receipt by the save SP itself, so PaidAmount stays the dues part
-            var lateFee = ChargedLateFee;
+            var lateFee = ApplicableLateFee;
             // receipt data is taken now, the dues are reloaded after saving
             var receipt = BuildFeeReceipt(lateFee, allocation);
 
@@ -2789,7 +2822,9 @@ else
             // cash only: the advance part of the fee heads is adjusted by the SP from PreviousBalance
             // + the extra over the due: receipt / cash ledger get the full cash, fee heads only their dues
             var extraToAdvance = ExtraToAdvance;
-            adjustStudentFeeHeadWise.PaidAmount = DuesCashAmount + extraToAdvance;
+            adjustStudentFeeHeadWise.PaidAmount = lateFee > 0 && PayingAmount > 0
+                ? PayingAmount - lateFee
+                : DuesCashAmount + extraToAdvance;
             // the SP adjusts the whole advance; advance left over (dues smaller than advance) goes back as negative balance.
             // Otherwise the receipt balance = student's total dues before this receipt - cash paid now
             // (124000 - 40000 = 84000; next receipt 84000 - 18000 = 66000). The SP stores it on the receipt and
@@ -2831,7 +2866,7 @@ else
               .ToList();
 
 
-            var requestFor = $"{adjustStudentFeeHeadWise.StudentId}|{adjustStudentFeeHeadWise.PaidAmount}";
+            var requestFor = $"{adjustStudentFeeHeadWise.StudentId}|{adjustStudentFeeHeadWise.PaidAmount}|{lateFee}";
             if (feeRequestKey == null || feeRequestKeyFor != requestFor)
             {
                 feeRequestKey = Guid.NewGuid().ToString("N");
@@ -2868,6 +2903,7 @@ else
                 ClearChequeDetails();
                 // student's balance / advance changed with this receipt: reload them so the next receipt
                 // for the same student does not use the old values
+                CollectLateFee = false;
                 await RefreshSelectedStudentBalance();
                 await GetStudentFeeDetails();
                 StateHasChanged();
@@ -2918,7 +2954,7 @@ else
                 Amount = g.Sum(x => x.Payable)
             })
             .ToList();
-        // late fee only when this receipt charges it (all dues cleared)
+        // late fee only when it is switched on for this receipt
         if (lateFee > 0)
             feeHeads.Add(new AdmitChildReceiptPrintFeeHead { FeeHeadName = "Late Fee", Amount = lateFee });
 
