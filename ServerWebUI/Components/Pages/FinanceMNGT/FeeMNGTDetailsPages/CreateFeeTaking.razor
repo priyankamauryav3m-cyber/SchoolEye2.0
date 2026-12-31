@@ -215,7 +215,7 @@
                     </InputSelect>
                 </div>
                 <div class="form-box">
-                    <InputSelect @bind-Value="gridRequest.RequestId" class="form-input">
+                    <InputSelect @bind-Value="gridRequest.RequestId" @bind-Value:after="OnTemplateChanged" class="form-input">
                         <option value="0" selected>Select-Template</option>
                         @foreach (var cs in feeTemplatelist.Where(x => x.IsValid == true))
                         {
@@ -453,6 +453,10 @@ else
     private List<JsonElement> originalGridData;
     List<string> columns = new();
 
+    // Increases on every template change/search, so a late response of the
+    // previously selected template is ignored.
+    private int loadVersion;
+
     // Month-only columns (excludes Id/FeeHeadId/Fee Head/FeeType), used to
     // compute the Quarterly 2-month cooldown by chronological position.
     private List<string> monthColumns => columns
@@ -612,7 +616,29 @@ else
 
 
     }
-    private async Task Searchdata()
+    private void ClearGrid()
+    {
+        inputValues = new();
+        gridData = new();
+        originalGridData = new();
+        columns = new();
+        moduleQuery = gridData.AsQueryable();
+    }
+    private async Task OnTemplateChanged()
+    {
+        // Data of the previous template must not stay on screen (or get saved).
+        loadVersion++;
+        ClearGrid();
+
+        if (gridRequest.RequestId == 0)
+        {
+            IsLoading = false;
+            return;
+        }
+
+        await LoadTemplateGrid();
+    }
+    private async Task Searchdata(int version)
     {
 
         gridRequest.GroupCode = groupcode;
@@ -620,6 +646,10 @@ else
         gridRequest.SessionId = CurrentSession;
         string ApiUri2 = "SetFeeTakingMethod/GetFeeHeadsOfTemplate";
         var apiResponse = await httpService.Post<ApiResponse<List<JsonElement>>>(ApiUri2, gridRequest) ?? new();
+        if (version != loadVersion)
+        {
+            return;
+        }
         if (apiResponse.Success && apiResponse.Data != null)
         {
             gridData = apiResponse.Data;
@@ -628,7 +658,8 @@ else
         }
         else
         {
-            gridData = null;
+            gridData = new();
+            originalGridData = new();
         }
         if (gridData != null && gridData.Any())
         {
@@ -638,21 +669,33 @@ else
         {
             columns = new List<string>();
         }
+        // Amounts are cached by fee head + month, so they are reset for the new data.
+        inputValues = new();
         moduleQuery = gridData.AsQueryable();
         StateHasChanged();
     }
     private async Task SearchByTemplateName()
     {
+        if (gridRequest.RequestId == 0)
+        {
+            await Alert.ShowWarning("Please select template!");
+            return;
+        }
+
+        ClearGrid();
+        await LoadTemplateGrid();
+    }
+    private async Task LoadTemplateGrid()
+    {
+        var version = ++loadVersion;
         try
         {
-            if (gridRequest.RequestId == 0)
-            {
-                await Alert.ShowWarning("Please select template!");
-                return;
-            }
             IsLoading = true;
-            await Searchdata();
-            await Searchdata();
+            await Searchdata(version);
+            if (version == loadVersion)
+            {
+                await Searchdata(version);
+            }
         }
         catch (Exception ex)
         {
@@ -660,7 +703,10 @@ else
         }
         finally
         {
-            IsLoading = false;
+            if (version == loadVersion)
+            {
+                IsLoading = false;
+            }
 
             StateHasChanged();
         }

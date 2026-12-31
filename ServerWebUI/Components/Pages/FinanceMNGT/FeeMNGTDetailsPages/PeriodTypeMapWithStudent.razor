@@ -504,6 +504,7 @@ else
                 }
             }
             bool isSaved = false;
+            int mappedCount = 0;
             IsLoading = true;
             mapFeePeriodWithStudent.GroupCode = groupcode;
             mapFeePeriodWithStudent.BranchCode = branchcode;
@@ -547,8 +548,16 @@ else
                         break;
                     }
                 }
+                mappedCount++;
             }
-            if (value == "Template")
+            if (!isSaved)
+            {
+                // the loop stops at the first failure, students before it are already mapped
+                IsLoading = false;
+                StateHasChanged();
+                await Alert.ShowError($"{(value == "Template" ? "Template" : "Period")} mapping failed! {mappedCount} of {selectedStudents.Count} student(s) mapped.");
+            }
+            else if (value == "Template")
             {
                 await Alert.ShowSuccess("Template Type Mapped Successfully!.");
                 IsLoading = false;
@@ -574,10 +583,12 @@ else
         }
         catch (Exception ex)
         {
+            IsLoading = false;
             await Alert.ShowError($"{@Localizer["Error"]}: {ex.Message}");
         }
         finally
         {
+            IsLoading = false;
             StateHasChanged();
         }
     }
@@ -603,8 +614,8 @@ else
     }
     private async Task MapTemplateAndPeriod()
     {
-        var studentNos = moduleQuery.Where(x => x.IsSelected).Select(x => x.StudentNo).ToList();
-        if (studentNos.Count == 0)
+        var selectedStudents = moduleQuery.Where(x => x.IsSelected).ToList();
+        if (selectedStudents.Count == 0)
         {
             await JS.InvokeVoidAsync("showSelectRecordAlert");
             return;
@@ -614,9 +625,32 @@ else
         //     await JS.InvokeVoidAsync("showSelectRecordAlert");
         //     return;
         // }
+        mapFeePeriodWithStudent = new();
+        // single student: show the already mapped period/template; multiple students: keep both blank
+        if (selectedStudents.Count == 1)
+        {
+            mapFeePeriodWithStudent.PeriodType = GetMappedPeriodType(selectedStudents[0]);
+            mapFeePeriodWithStudent.TemplateId = GetMappedTemplateId(selectedStudents[0]);
+        }
         showModal = true;
         StateHasChanged();
-        mapFeePeriodWithStudent = new();
+    }
+    // returns the dropdown value for the student's period ("Half Yearly" / "half-yearly" -> "Half-Yearly")
+    private static string? GetMappedPeriodType(IMSWFTPeriodType student)
+    {
+        static string Normalize(string? text) => (text ?? "").Replace("-", "").Replace(" ", "").ToLowerInvariant();
+
+        var periodTypes = new[] { "Monthly", "Quarterly", "Half-Yearly", "Yearly", "Custom" };
+        return periodTypes.FirstOrDefault(x => Normalize(x) == Normalize(student.PeriodType));
+    }
+    // match on the template name shown in the grid, else on template id
+    private string? GetMappedTemplateId(IMSWFTPeriodType student)
+    {
+        var templates = feeTemplatelist.Where(x => x.IsValid).ToList();
+        var template = templates.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.TemplateName)
+                && string.Equals(x.TemplateName.Trim(), student.StudentFeeTemplateName?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? templates.FirstOrDefault(x => x.FeeTemplateId.ToString() == student.TemplateId?.Trim());
+        return template?.FeeTemplateId.ToString();
     }
     private void OpenSearch()
     {

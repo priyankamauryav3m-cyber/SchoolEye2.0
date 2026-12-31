@@ -361,6 +361,10 @@
                                 title="Advance is adjusted against dues on the Fee Collection page">
                             <i class="bi bi-arrow-left-right"></i>Use advance for dues
                         </button>
+                        <button type="button" class="sfa-btn green" @onclick="OpenAdvanceAdjustment" disabled="@(AdvanceAmount <= 0 || DuesAmount <= 0 || ShowAdvanceAdjustment)"
+                                title="Adjust the advance against selected dues">
+                            <i class="bi bi-wallet2"></i>Advance adjustment
+                        </button>
                         <button type="button" class="sfa-btn" @onclick="RefreshAll" title="Reload"><i class="bi bi-arrow-clockwise"></i></button>
                     </div>
                 </div>
@@ -505,7 +509,15 @@
                                 <div class="grid-box">
                                     <QuickGrid Items="@invoiceRows.AsQueryable()" Pagination="@invoicePagination" Class="table" RowClass="InvoiceRowClass">
                                         <TemplateColumn Title="Invoice" Sortable="true" SortBy="@(GridSort<InvoiceRow>.ByAscending(x => x.InvoiceNo))">
-                                            <button type="button" class="sfa-link" title="Edit invoice" @onclick="() => OpenEditInvoice(context)">@Show(context.InvoiceNo)</button>
+                                            @* cancelled invoice = plain text (view only) *@
+                                            @if (context.IsCancelled)
+                                            {
+                                                <span title="Cancelled invoice - view only">@Show(context.InvoiceNo)</span>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="sfa-link" title="Edit invoice" @onclick="() => OpenEditInvoice(context)">@Show(context.InvoiceNo)</button>
+                                            }
                                             @if (!string.IsNullOrWhiteSpace(context.TemplateName))
                                             {
                                                 <span class="sfa-small">@context.TemplateName</span>
@@ -526,7 +538,15 @@
                                         <TemplateColumn Title="Outstanding" Class="sfa-num"><span class="sfa-strong">@(context.HasReceivedInfo ? Money(context.Outstanding) : "—")</span></TemplateColumn>
                                         <TemplateColumn Title="Status" Class="sfa-center sfa-status-col"><span class="sfa-pill @context.StatusCss">@context.Status</span></TemplateColumn>
                                         <TemplateColumn Title="Action" Class="sfa-center">
-                                            <button type="button" class="sfa-view" title="Invoice preview" @onclick="() => OpenInvoicePreview(context)"><i class="bi bi-eye"></i>View</button>
+                                            <div class="action-btn-group">
+                                                <button type="button" class="sfa-view" title="Invoice preview" @onclick="() => OpenInvoicePreview(context)"><i class="bi bi-eye"></i>View</button>
+                                                @if (!context.IsCancelled)
+                                                {
+                                                    <button type="button" class="btn-icon inactive-btn" title="Cancel invoice" @onclick="() => OpenCancelInvoice(context)">
+                                                        <i class="bi bi-x-circle"></i>
+                                                    </button>
+                                                }
+                                            </div>
                                         </TemplateColumn>
                                     </QuickGrid>
                                 </div>
@@ -775,7 +795,15 @@
                                 <div class="grid-box">
                                     <QuickGrid Items="@ConcessionInvoices.AsQueryable()" Pagination="@concessionInvoicePagination" Class="table">
                                         <TemplateColumn Title="Invoice">
-                                            <button type="button" class="sfa-link" title="Edit invoice" @onclick="() => OpenEditInvoice(context)">@Show(context.InvoiceNo)</button>
+                                            @* cancelled invoice = plain text (view only) *@
+                                            @if (context.IsCancelled)
+                                            {
+                                                <span title="Cancelled invoice - view only">@Show(context.InvoiceNo)</span>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="sfa-link" title="Edit invoice" @onclick="() => OpenEditInvoice(context)">@Show(context.InvoiceNo)</button>
+                                            }
                                         </TemplateColumn>
                                         <TemplateColumn Title="Period">@Show(context.PeriodName)</TemplateColumn>
                                         <TemplateColumn Title="Amount" Class="sfa-num">@Money(context.Total)</TemplateColumn>
@@ -824,6 +852,62 @@
 {
     <InvoicePreview ShowInvoicePreview="@ShowInvoicePreview" SelectedStudent="@PreviewInvoiceStudent"
                     BranchCode="@branchcode" GroupCode="@groupcode" OnClose="CloseInvoicePreview" />
+}
+
+@* same adjustment popup as Fee Collection -> Adjust advance, opened directly for this student *@
+@if (selectedStudent != null)
+{
+    <div class="fee-collection-page">
+        <AdjustStudentAdvance IsVisible="@ShowAdvanceAdjustment" SessionId="@CurrentSession" Sessions="@sessionlist"
+                              GroupCode="@groupcode" BranchCode="@branchcode" UserName="@UserName"
+                              StudentId="@selectedStudent.StudentId" ControlNo="@selectedStudent.ControlNo"
+                              OnClose="CloseAdvanceAdjustment" OnAdjusted="OnAdvanceAdjusted" />
+    </div>
+}
+
+@* same popup + API as Invoice Generation *@
+@if (CancelInvoiceRow != null)
+{
+    <div class="custom-modal row m-0 align-items-center">
+        <div class="col-12 col-sm-8 col-md-6 col-lg-5 col-xl-5">
+            <div class="modal-content clearfix main-popup">
+                <div class="head-btn">
+                    <h5 class="modal-title">Cancel Invoice</h5>
+                    <button data-access="Close" type="button" @onclick="CloseCancelInvoice" class="close"><span aria-hidden="true">×</span></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row gap-10-0">
+                        <div class="col-12">
+                            <span class="field-title">Student:</span>
+                            <span class="field-value">@selectedStudent?.StudentName - @selectedStudent?.ControlNo</span>
+                        </div>
+                        <div class="col-12">
+                            <span class="field-title">Invoice No:</span>
+                            <span class="field-value">@CancelInvoiceRow.InvoiceNo</span>
+                            @if (CancelInvoiceRow.Received > 0)
+                            {
+                                <div class="text-muted small">@Money(CancelInvoiceRow.Received) received on this invoice goes to the student's advance.</div>
+                            }
+                        </div>
+                        <div class="col-12">
+                            <div class="form-box">
+                                <label class="form-label">Reason <span class="text-danger">*</span></label>
+                                <textarea class="sms-aria form-input" rows="4" maxlength="120" placeholder="Enter reason for cancellation" @bind="CancelReason" @bind:event="oninput"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="ui fade op-1 animated button form-btn" type="button" @onclick="SubmitCancelInvoice" disabled="@IsLoading" tabindex="0">
+                        <div class="visible content">Submit</div>
+                        <div class="hidden content">
+                            <i class="bi bi-check2"></i>
+                        </div>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 @if (IsLoading)
@@ -938,7 +1022,7 @@
     }
 
     private string? DueRowClass(FeeCollectionDuesNew row) => OverdueAmount > 0 ? "sfa-row-overdue" : null;
-    private string? InvoiceRowClass(InvoiceRow row) => row.Status == "Overdue" ? "sfa-row-overdue" : null;
+    private string? InvoiceRowClass(InvoiceRow row) => row.IsCancelled ? "sfa-row-cancelled" : row.Status == "Overdue" ? "sfa-row-overdue" : null;
     private string? ReceiptRowClass(StudentFeeReceiptListResponse row) => row.Valid == false ? "sfa-row-cancelled" : null;
 
     // ======================= lifecycle =======================
@@ -1509,6 +1593,78 @@
         StateHasChanged();
     }
 
+    // ---- advance adjustment popup (same component as Fee Collection) ----
+    private bool ShowAdvanceAdjustment;
+    private void OpenAdvanceAdjustment() => ShowAdvanceAdjustment = true;
+    private void CloseAdvanceAdjustment() => ShowAdvanceAdjustment = false;
+    // dues, advance, invoices, statement ... change, so reload the whole account
+    private async Task OnAdvanceAdjusted(long studentId) => await LoadAll();
+
+    // grid cancel icon -> Cancel Invoice popup (null = closed)
+    private InvoiceRow? CancelInvoiceRow;
+    private string CancelReason = string.Empty;
+
+    private void OpenCancelInvoice(InvoiceRow row)
+    {
+        CancelInvoiceRow = row;
+        CancelReason = string.Empty;
+    }
+
+    private void CloseCancelInvoice()
+    {
+        CancelInvoiceRow = null;
+        CancelReason = string.Empty;
+    }
+
+    private async Task SubmitCancelInvoice()
+    {
+        if (CancelInvoiceRow == null || IsLoading) return;
+        if (string.IsNullOrWhiteSpace(CancelReason))
+        {
+            await Alert.ShowWarning("Please enter reason for cancel invoice.");
+            return;
+        }
+        try
+        {
+            IsLoading = true;
+            StateHasChanged();
+            var response = await httpService.Post<ApiResponse<object>>("StudentFeeInvoice/CancelGeneratedStudentChallan", new CancelGeneratedStudentChallanRequest
+            {
+                GroupCode = groupcode,
+                BranchCode = branchcode,
+                InvoiceId = (int)CancelInvoiceRow.InvoiceId,
+                CreatedBy = UserName,
+                Narration1 = CancelReason.Trim()
+            });
+            IsLoading = false;
+            if (response?.Success == true)
+            {
+                CloseCancelInvoice();
+                await Alert.ShowSuccess("Invoice cancelled successfully.");
+                // dues, advance, statement ... change too, so reload the whole account
+                await LoadAll();
+            }
+            else if (response?.Code == FeeApproval.SentCode)
+            {
+                CloseCancelInvoice();
+                await Alert.ShowWarning(response.Message ?? "Sent for approval.");
+            }
+            else
+            {
+                await Alert.ShowError(string.IsNullOrWhiteSpace(response?.Message) ? "Unable to cancel invoice." : response.Message);
+            }
+        }
+        catch (Exception)
+        {
+            await Alert.ShowError("Unable to cancel invoice.");
+        }
+        finally
+        {
+            IsLoading = false;
+            StateHasChanged();
+        }
+    }
+
     // the popups take the Invoice Generation row; use it when loaded, else build it from the challan
     private SearchStudentBalanceDto ToInvoiceDto(InvoiceRow row)
     {
@@ -1676,9 +1832,12 @@
         public decimal Received { get; set; }
         public bool HasReceivedInfo { get; set; }
         public decimal Net => Total - Concession - WaiveOff;
-        public decimal Outstanding => Math.Max(0, Net - Received);
+        // Ch_Status 0 = cancelled (same rule as Invoice Generation)
+        public bool IsCancelled => Balance?.Status?.Trim() == "0";
+        public decimal Outstanding => IsCancelled ? 0 : Math.Max(0, Net - Received);
         public int DaysLate => DueDate.HasValue && Outstanding > 0 && DueDate.Value.Date < DateTime.Today ? (DateTime.Today - DueDate.Value.Date).Days : 0;
-        public string Status => !HasReceivedInfo ? "Generated"
+        public string Status => IsCancelled ? "Cancelled"
+                              : !HasReceivedInfo ? "Generated"
                               : Outstanding <= 0 ? "Paid"
                               : DaysLate > 0 ? "Overdue"
                               : Received > 0 ? "Part paid"
