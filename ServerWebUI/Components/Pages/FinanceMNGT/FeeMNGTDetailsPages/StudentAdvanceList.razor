@@ -1,0 +1,104 @@
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using static ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTDetailsPages.AdjustStudentAdvance
+
+@* totals + student grid of Student Advance Adjustment: used on the page and in the Fee Collection popup (AdjustStudentAdvance) *@
+<div class="module-summary">
+    <div class="adv-card adv-card-slate"><span>Students</span><strong>@Students.Count</strong></div>
+    <div class="adv-card adv-card-red"><span>Total dues</span><strong>@Money(Students.Sum(DuesOf))</strong></div>
+    <div class="adv-card adv-card-blue"><span>Total @TypeLabel(SearchedType).ToLower()</span><strong>@ListMoney(Students.Sum(BalanceOf), SearchedType)</strong></div>
+    <div class="adv-card adv-card-green"><span>Can be adjusted</span><strong>@Money(Students.Sum(CanAdjustOf))</strong></div>
+</div>
+
+<div class="card">
+    <div class="card-body table-card p-0">
+        <div class="quick-main">
+            <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-3">
+                <div>
+                    <div class="fee-head-title" style="font-size:15px;">Student list - @TypeLabel(SearchedType)</div>
+                    <div class="fee-head-sub">Click Adjust to clear a student's dues from the advance.</div>
+                </div>
+                <div class="adv-quick-filter">
+                    <i class="bi bi-search"></i>
+                    <input value="@QuickFilter" @oninput="e => QuickFilterChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)" placeholder="Filter by student no., name, class or father" />
+                </div>
+            </div>
+            @if (IsSearching)
+            {
+                <div class="inline-loader"><span>Loading students</span><span class="inline-spinner"></span></div>
+            }
+            else if (!HasSearched)
+            {
+                <div class="adv-empty"><i class="bi bi-search"></i> Click Search to list the students.</div>
+            }
+            else if (Students.Count == 0)
+            {
+                <div class="adv-empty"><i class="bi bi-inbox"></i> @EmptyText</div>
+            }
+            else
+            {
+                <div class="grid-box">
+                    <QuickGrid Items="@Students.AsQueryable()" Pagination="@Pagination" Class="table" RowClass="@StudentRowClass">
+                        <TemplateColumn Title="#" Align="Align.Center" Class="text-center">
+                            <ChildContent>@(Students.IndexOf(context) + 1)</ChildContent>
+                        </TemplateColumn>
+                        <TemplateColumn Title="Student No." Class="text-center" Align="Align.Center" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.ControlNo))">
+                            <ChildContent><strong>@context.ControlNo</strong></ChildContent>
+                        </TemplateColumn>
+                        <TemplateColumn Title="Student Name" Align="Align.Left" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.StudentName))">
+                            <ChildContent><strong>@context.StudentName</strong></ChildContent>
+                        </TemplateColumn>
+                        <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ClassSection) ? " " : x.ClassSection)" Title="Class Section" Align="Align.Center" Class="text-center" Sortable="true" />
+                        <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.FatherName) ? " " : x.FatherName)" Title="Father Name" Align="Align.Left" Sortable="true" />
+                        <TemplateColumn Title="Total Dues" Align="Align.Right" Class="text-right" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.TotalDues))">
+                            <ChildContent><span class="@(DuesOf(context) > 0 ? "text-danger fw-semibold" : "")">@Money(DuesOf(context))</span></ChildContent>
+                        </TemplateColumn>
+                        <TemplateColumn Title="@($"{TypeLabel(SearchedType)} Amount")" Align="Align.Right" Class="text-right" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.Balance))">
+                            <ChildContent><span class="text-primary fw-semibold">@ListMoney(BalanceOf(context), SearchedType)</span></ChildContent>
+                        </TemplateColumn>
+                        <TemplateColumn Title="Adjustment" Align="Align.Center" Class="text-center">
+                            <ChildContent>
+                                <button type="button" class="adv-adjust-btn" disabled="@(CanAdjustOf(context) <= 0 || OpeningStudentId != 0)"
+                                        title="@(BalanceOf(context) >= 0 ? "No advance to adjust" : DuesOf(context) <= 0 ? "No dues to adjust" : "Adjust advance against dues")"
+                                        @onclick="() => OnAdjust.InvokeAsync(context)">
+                                    @if (OpeningStudentId == context.StudentId)
+                                    {
+                                        <span class="inline-spinner"></span>
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-arrow-left-right"></i>
+                                    }
+                                    Adjust
+                                </button>
+                            </ChildContent>
+                        </TemplateColumn>
+                    </QuickGrid>
+                </div>
+                <div class="footer-pagination mt-3">
+                    <div class="d-flex align-items-center">
+                        <div class="welcome-text w-100">
+                            <Paginator State="@Pagination" />
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public List<StudentListForBalanceAdjustmentResponse> Students { get; set; } = new();
+    // type of the list on screen: ADVANCE / ADJUSTMENT / WAIVE OFF
+    [Parameter] public string SearchedType { get; set; } = "ADVANCE";
+    [Parameter] public bool IsSearching { get; set; }
+    [Parameter] public bool HasSearched { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "No student found.";
+    [Parameter] public long OpeningStudentId { get; set; }
+    [Parameter] public long LastAdjustedStudentId { get; set; }
+    [Parameter] public PaginationState Pagination { get; set; } = new();
+    [Parameter] public string QuickFilter { get; set; } = "";
+    [Parameter] public EventCallback<string> QuickFilterChanged { get; set; }
+    [Parameter] public EventCallback<StudentListForBalanceAdjustmentResponse> OnAdjust { get; set; }
+
+    private string? StudentRowClass(StudentListForBalanceAdjustmentResponse row) => row.StudentId == LastAdjustedStudentId ? "adv-row-done" : null;
+}

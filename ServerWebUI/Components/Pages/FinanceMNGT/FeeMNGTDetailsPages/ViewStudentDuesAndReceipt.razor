@@ -256,7 +256,7 @@
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <div class="form-box">
                             <select class="form-input" value="@CurrentSession" @onchange="OnSessionChanged">
-                                <option value="0">-- Select Session --</option>
+                                <option value="0" hidden>-- Select Session --</option>
                                 @foreach (var s in sessionlist.Where(x => x.IsValid))
                                 {
                                     <option value="@s.SessionId">@s.SessionName</option>
@@ -331,22 +331,22 @@
                     </h5>
                     <span class="text-muted small">All amounts in INR</span>
                 </div>
-                @* 10 boxes: menu page 3 in each row; popup 5 in one row, 5 in the next *@
+                @* 11 boxes: menu page 3 in each row; popup 6 in one row, 5 in the next *@
                 <div class="row g-3 @FeesBoxRowClass">
                     <div class="col">
-                        <div class="text-muted small mb-1">Total fee due</div>
+                        <div class="text-muted small mb-1">Total Fee Due</div>
                         <div class="metric-box metric-blue"><span>&#8377;</span><strong>@TotalfeeAmount.ToString("N2")</strong></div>
                     </div>
                     <div class="col">
-                        <div class="text-muted small mb-1">waive off</div>
+                        <div class="text-muted small mb-1">Waive Off</div>
                         <div class="metric-box metric-orange"><span>&#8377;</span><strong>@TotalWaiveOff.ToString("N2")</strong></div>
                     </div>
                     <div class="col">
-                        <div class="text-muted small mb-1">Adv. Approved</div>
+                        <div class="text-muted small mb-1">Advance Approved</div>
                         <div class="metric-box metric-purple"><span>&#8377;</span><strong>0.00</strong></div>
                     </div>
                     <div class="col">
-                        <div class="text-muted small mb-1">Adj. Approved</div>
+                        <div class="text-muted small mb-1">Adjust Approved</div>
                         <div class="metric-box metric-green"><span>&#8377;</span><strong>0.00</strong></div>
                     </div>
                     <div class="col">
@@ -362,7 +362,7 @@
                         <div class="metric-box metric-amber"><span>&#8377;</span><strong>@TotalLateFee.ToString("N2")</strong></div>
                     </div>
                     <div class="col">
-                        <div class="text-muted small mb-1">Refunded Amt.</div>
+                        <div class="text-muted small mb-1">Refunded Amount</div>
                         <div class="metric-box metric-pink"><span>&#8377;</span><strong>0.00</strong></div>
                     </div>
                     <div class="col">
@@ -372,6 +372,10 @@
                     <div class="col">
                         <div class="text-muted small mb-1">Total Concession</div>
                         <div class="metric-box metric-cyan"><span>&#8377;</span><strong>@TotalStudentConcession.ToString("N2")</strong></div>
+                    </div>
+                    <div class="col">
+                        <div class="text-muted small mb-1">Total Advance</div>
+                        <div class="metric-box metric-green"><span>&#8377;</span><strong>@TotalAdvance.ToString("N2")</strong></div>
                     </div>
                 </div>
             </div>
@@ -470,7 +474,17 @@
                                 <QuickGrid Items="@StudentreceiptmoduleQuery" Pagination="@Studentreceiptpagination" Class="table">
                                     <TemplateColumn Title="Receipt No." class="text-center" Align="Align.Center">
                                         <ChildContent>
-                                            @(string.IsNullOrWhiteSpace(context.ReceiptNo) ? " " : context.ReceiptNo)
+                                            @if (string.IsNullOrWhiteSpace(context.ReceiptNo))
+                                            {
+                                                @(" ")
+                                            }
+                                            else
+                                            {
+                                                @* click on Receipt No -> Receipt Details popup (same as View Student Receipt) *@
+                                                <button type="button" class="btn btn-link p-0" title="Receipt Details" @onclick="() => OpenReceiptDetails(context)" @onclick:stopPropagation="true">
+                                                    @context.ReceiptNo
+                                                </button>
+                                            }
                                         </ChildContent>
                                         <ColumnOptions>
                                             <div class="search-box">
@@ -552,6 +566,10 @@
                     OnClose="CloseInvoicePreview" />
 }
 
+@* only its Receipt Details popup is used here, no buttons *@
+<StudentReceiptActions @ref="receiptActions" ShowButtons="false"
+                       GroupCode="@groupcode" BranchCode="@branchcode" UserName="@UserName" Sessions="sessionlist" />
+
 <CustomAlert @ref="customAlert" Title="Alert" />
 
 @code {
@@ -576,10 +594,10 @@
     private bool IsPopup => string.IsNullOrEmpty(classs);
 
     // layout: menu page -> Fees & Invoice side by side (6/6), receipts 6/6, 3 boxes per row
-    //         popup     -> old layout: Fees full width (5 boxes per row), 3 grids of 4 each
+    //         popup     -> old layout: Fees full width (6 boxes per row), 3 grids of 4 each
     private string FeesCardColClass => IsPopup ? "col-12" : "col-12 col-lg-6";
     private string GridCardColClass => IsPopup ? "col-12 col-lg-4" : "col-12 col-lg-6";
-    private string FeesBoxRowClass => IsPopup ? "row-cols-2 row-cols-md-3 row-cols-xl-5" : "row-cols-3";
+    private string FeesBoxRowClass => IsPopup ? "row-cols-2 row-cols-md-3 row-cols-xl-6" : "row-cols-3";
 
     private CustomAlert customAlert = default!;
     private string? groupcode;
@@ -616,6 +634,12 @@
     // invoice preview
     private bool ShowInvoicePreview;
     private SearchStudentBalanceDto PreviewInvoiceStudent = new();
+
+    // receipt details
+    private StudentReceiptActions? receiptActions;
+
+    // advance with the school now (student balance below zero, same rule as Student Fee Account)
+    private decimal TotalAdvance;
 
     private decimal TotalfeeAmount => studentChallanlist.Sum(x => x.TotalAmount);
     private decimal TotalWaiveOff => studentChallanlist.Sum(x => x.TotalWaiveOff);
@@ -827,6 +851,7 @@
         selectedStudent = null;
         studentChallanlist = new();
         studentReceiptllist = new();
+        TotalAdvance = 0;
     }
 
     private async Task SelectStudent(StudentLedgerChallanMiniDetailsResponse item)
@@ -847,9 +872,34 @@
         if (selectedStudent == null) return;
         studentChallanlist = new();
         studentReceiptllist = new();
+        TotalAdvance = 0;
         await GetStudentInvoiceDetails();
         await GetSearchStudentreceipt();
+        await GetStudentAdvance();
         StateHasChanged();
+    }
+
+    private async Task GetStudentAdvance()
+    {
+        if (selectedStudent == null) return;
+        try
+        {
+            var request = new StudentDetailsForFeeRequest
+            {
+                GroupCode = groupcode ?? "",
+                BranchCode = branchcode ?? "",
+                SessionId = CurrentSession,
+                ControlNo = selectedStudent.ControlNo ?? "",
+                StudentName = string.Empty
+            };
+            var response = await httpService.Post<ApiResponse<List<StudentDetailsForFee>>>("StudentFee/GetStudentDetailsForFee", request);
+            var details = response != null && response.Success ? response.Data?.FirstOrDefault(x => x.StudentId == selectedStudent?.StudentId) : null;
+            TotalAdvance = Math.Max(0, -(details?.PreviousBalance ?? 0));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error fetching student advance: {ex.Message}");
+        }
     }
 
     private async Task GetStudentInvoiceDetails()
@@ -966,6 +1016,13 @@
         StateHasChanged();
     }
 
+    // click on Receipt No in the receipt grid opens the Receipt Details popup
+    private async Task OpenReceiptDetails(StudentReceiptsResponse receipt)
+    {
+        if (receiptActions != null)
+            await receiptActions.OpenReceiptDetails(new StudentFeeReceiptListResponse { ReceiptId = receipt.ReceiptId, ReceiptNo = receipt.ReceiptNo });
+    }
+
     private void CloseInvoicePreview()
     {
         ShowInvoicePreview = false;
@@ -997,6 +1054,7 @@
         if (refresh)
         {
             await GetStudentInvoiceDetails();
+            await GetStudentAdvance();
             await OnInvoiceChanged.InvokeAsync();
         }
         StateHasChanged();

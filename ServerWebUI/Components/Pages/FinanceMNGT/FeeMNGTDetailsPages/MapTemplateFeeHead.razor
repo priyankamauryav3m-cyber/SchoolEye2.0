@@ -34,10 +34,10 @@
 <div class="main-container">
     <div class="row m-0 main-row">
         <div class="col-12 p-1" id="main-header">
-            <PageHeading Tittle="Map Template Fee Heads">
+            <PageHeading Tittle="Map Fee Head With Template">
                 <div class="form-box">
                     <InputSelect @bind-Value="@CurrentSession" name="session" class="form-input">
-                        <option value="0">-- Select Session --</option>
+                        <option value="0" hidden>-- Select Session --</option>
                         @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                         {
                             <option value="@data.SessionId">@data.SessionName </option>
@@ -47,7 +47,7 @@
 
                 <div class="form-box">
                     <InputSelect @bind-Value=gridRequest.FeeHeadId" class="form-input">
-                        <option value="0" selected>AllFeeHeadSelected</option>
+                        <option value="0" selected>All Fee Head</option>
                         @foreach (var cs in feeHeadlist.Where(x => x.IsValid == true))
                         {
                             <option Value="@cs.FeeHeadId">@cs.FeeHeadName</option>
@@ -115,7 +115,7 @@
                               
                                 <TemplateColumn Align="Align.Center" Class="text-right" Title="Amount">@(context.Amount == null ? " " : Money(context.Amount.Value))</TemplateColumn>
 
-                                <TemplateColumn Title="Status" Align="Align.Center">
+                                <TemplateColumn Title="Status" Class="text-center" Align="Align.Center">
                                     <ColumnOptions>
                                         <div>
                                             <label>
@@ -170,7 +170,7 @@
                         <div class="col-12 col-sm-6 col-md-4 col-lg-4">
                             <div class="form-box-group static-label">
                                 <InputSelect class="floating-input" placeholder=" " @bind-Value="@classFeeHeads.SessionId" name="session" @bind-Value:after='() => SearchMapSessionFeeHead("WithSession")'>
-                                <option  value="" selected >--Select--</option>
+                                <option value="0" hidden>--Select--</option>
                                 @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                                 {
                                 <option value="@data.SessionId">@data.SessionName </option>
@@ -615,11 +615,13 @@ else
         feeHeadTemplatesLists.Clear();
         StateHasChanged();
     }
-    private void MapTemplateWithFeeHead()
+    private async Task MapTemplateWithFeeHead()
     {
+        classFeeHeads = new() { SessionId = CurrentSession };
         showModal = true;
-        StateHasChanged();
-        classFeeHeads = new();
+        // session is preselected, so its fee heads are loaded straight away
+        if (classFeeHeads.SessionId > 0)
+            await SearchMapSessionFeeHead("WithSession");
     }
     private void OpenSearch()
     {

@@ -39,17 +39,17 @@
         <div class="col-12 p-1" id="main-header">
             <PageHeading Tittle="Map Fee Template With Class">
                 <div class="form-box">
-                    <InputSelect @bind-Value="@sessionvalue" name="session" class="form-input">
-                        <option value="0">-- Select Session --</option>
+                    <InputSelect @bind-Value="@CurrentSession" name="session" class="form-input">
+                        <option value="0" hidden>-- Select Session --</option>
                         @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                         {
-                            <option>@data.SessionName </option>
+                            <option value="@data.SessionId">@data.SessionName </option>
                         }
                     </InputSelect>
                 </div>
                 <div class="form-box">
                     <InputSelect @bind-Value=searchAnyRequest.RequestId" class="form-input">
-                        <option value="0" selected>AllTemplateSelected</option>
+                        <option value="0" selected>All Template</option>
                         @foreach (var cs in feeTemplatelist.Where(x => x.IsValid == true))
                         {
                             <option Value="@cs.FeeTemplateId">@cs.TemplateName</option>
@@ -59,7 +59,7 @@
 
                 <div class="form-box">
                     <InputSelect @bind-Value=searchAnyRequest.RequestName" class="form-input">
-                        <option value="" selected>AllClassSelected</option>
+                        <option value="" selected>All Class</option>
                         @foreach (var cs in classlist.Where(x => x.IsValid == true))
                         {
                             <option Value="@cs.ClassCode">@cs.ClassName</option>
@@ -94,7 +94,7 @@
                         <div class="grid-box">
                             <QuickGrid Items="@moduleQuery" Pagination="@pagination" Class="table">
 
-                                <PropertyColumn Sortable="true" Property="@(x => x.ClassName)" Title="Class">
+                                <PropertyColumn Sortable="true" Property="@(x => x.ClassName)" Title="Class" Class="text-center" Align="Align.Center">
                                     <ColumnOptions>
                                         <div class="search-box">
                                             <input type="search" @bind="nameFilter" @bind:event="oninput" placeholder="ClassName...." />
@@ -156,7 +156,7 @@
                             <div class="col-12 mt-2">
                                 <div class="form-box-group static-label">
                                     <InputSelect class="floating-input" placeholder=" " @bind-Value="@classWiseFeeTemplateModel.SessionId">
-                                    <option  value="" selected >--Select--</option>
+                                    <option value="0" hidden>--Select--</option>
                                     @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                                     {
                                     <option value="@data.SessionId">@data.SessionName </option>
@@ -232,7 +232,6 @@ else
     private List<RegistrationDto> registrationlist = new();
     private bool ShowPopup = false;
     PaginationState pagination = new() { ItemsPerPage = 15 };
-    private string sessionvalue;
     private long CurrentSession;
     private string? branchcode;
     private string? groupcode;
@@ -265,7 +264,6 @@ else
         {
             
 
-            sessionvalue = await _commonmethod.SetCurrentSession();
             CurrentSession = await _commonmethod.SetCurrentSessionData();
             await LoadData();
             StateHasChanged();
@@ -320,8 +318,8 @@ else
     private void MapWithClass()
     {
         ShowPopup=true;
+        classWiseFeeTemplateModel = new() { SessionId = CurrentSession };
         StateHasChanged();
-        classWiseFeeTemplateModel = new();
     }
     private async Task OnSave()
     {
