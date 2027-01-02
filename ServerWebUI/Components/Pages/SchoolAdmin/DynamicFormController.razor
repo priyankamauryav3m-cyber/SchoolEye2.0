@@ -15,7 +15,7 @@
             <PageHeading Tittle="Dynamic Form Controller">
                 <div class="form-box">
                     <InputSelect @bind-Value="@search.SessionId" @bind-Value:after="OnSessionChanged" class="form-input" title="Session">
-                        <option value="0">-- Select Session --</option>
+                        <option value="0" hidden>-- Select Session --</option>
                         @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                         {
                             <option value="@data.SessionId">@data.SessionName</option>
@@ -62,8 +62,8 @@
                             <QuickGrid Items="@fieldlist.AsQueryable()" Class="table" Pagination="@pagination">
                                 <PropertyColumn Property="@(x => x.FieldName)" Title="Field Name" Sortable="true" Align="Align.Left" />
                                 <PropertyColumn Property="@(x => x.DisplayName)" Title="Display Name" Sortable="true" Align="Align.Left" />
-                                <PropertyColumn Property="@(x => x.DisplayOrder)" Title="Display Order" Sortable="true" Align="Align.Center" />
-                                <TemplateColumn Title="Max Length" Align="Align.Center" Sortable="true" SortBy="GridSort<DynamicFormControllerModel>.ByAscending(x => x.MaxLength)">
+                                <PropertyColumn Property="@(x => x.DisplayOrder)" Title="Display Order" Class="text-center" Sortable="true" Align="Align.Center" />
+                                <TemplateColumn Title="Max Length" Class="text-center" Align="Align.Center" Sortable="true" SortBy="GridSort<DynamicFormControllerModel>.ByAscending(x => x.MaxLength)">
                                     @(context.MaxLength?.ToString() ?? "-")
                                 </TemplateColumn>
                                 <PropertyColumn Property="@(x => x.FieldType)" Title="Control Type" Sortable="true" Align="Align.Left" />
@@ -84,7 +84,7 @@
                                 <TemplateColumn Title="Is Mandatory" Align="Align.Center">
                                     @(context.IsMandatory ? "Yes" : "No")
                                 </TemplateColumn>
-                                <TemplateColumn Title="Status" Align="Align.Center">
+                                <TemplateColumn Title="Status" Class="text-center" Align="Align.Center">
                                     <span class="@(context.IsValid ? "activeClr" : "inactiveClr")">
                                         @(context.IsValid ? "Active" : "Deactive")
                                     </span>
@@ -180,19 +180,28 @@
                                                title="@(IsEditMode ? "Field name cannot be changed" : "Letters only")"
                                                oninput="this.value=this.value.replace(/[^A-Za-z]/g,'')"
                                                @onchange="e => SetText(row, nameof(m.FieldName), e.Value?.ToString())" />
-                                        @Err(row, nameof(m.FieldName))
+                                        @if (row.Errors.ContainsKey(nameof(m.FieldName)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.FieldName)]</small>
+                                        }
                                     </td>
                                     <td>
                                         <input class="form-input" maxlength="100" placeholder="e.g. Student Name" value="@m.DisplayName"
                                                readonly="@row.Saved" disabled="@IsSaving"
                                                @onchange="e => SetText(row, nameof(m.DisplayName), e.Value?.ToString())" />
-                                        @Err(row, nameof(m.DisplayName))
+                                        @if (row.Errors.ContainsKey(nameof(m.DisplayName)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.DisplayName)]</small>
+                                        }
                                     </td>
                                     <td>
                                         <input class="form-input" type="number" min="1" max="9999" value="@m.DisplayOrder"
                                                readonly="@row.Saved" disabled="@IsSaving"
                                                @onchange="e => SetNumber(row, nameof(m.DisplayOrder), e.Value?.ToString())" />
-                                        @Err(row, nameof(m.DisplayOrder))
+                                        @if (row.Errors.ContainsKey(nameof(m.DisplayOrder)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.DisplayOrder)]</small>
+                                        }
                                     </td>
                                     <td>
                                         <select class="form-input" value="@m.FieldType" disabled="@(IsSaving || row.Saved)"
@@ -203,7 +212,10 @@
                                                 <option value="@type">@type</option>
                                             }
                                         </select>
-                                        @Err(row, nameof(m.FieldType))
+                                        @if (row.Errors.ContainsKey(nameof(m.FieldType)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.FieldType)]</small>
+                                        }
                                     </td>
                                     <td>
                                         <select class="form-input" value="@m.DataType" disabled="@(IsSaving || row.Saved)"
@@ -214,14 +226,20 @@
                                                 <option value="@type">@type</option>
                                             }
                                         </select>
-                                        @Err(row, nameof(m.DataType))
+                                        @if (row.Errors.ContainsKey(nameof(m.DataType)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.DataType)]</small>
+                                        }
                                     </td>
                                     <td>
                                         <input class="form-input" type="number" min="1" max="4000" value="@m.MaxLength"
                                                placeholder="@(string.Equals(m.DataType, "string", StringComparison.OrdinalIgnoreCase) ? "Required" : "-")"
                                                readonly="@row.Saved" disabled="@IsSaving"
                                                @onchange="e => SetNumber(row, nameof(m.MaxLength), e.Value?.ToString())" />
-                                        @Err(row, nameof(m.MaxLength))
+                                        @if (row.Errors.ContainsKey(nameof(m.MaxLength)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.MaxLength)]</small>
+                                        }
                                     </td>
                                     <td>
                                         <input class="form-input" maxlength="4000" value="@m.OptionValues"
@@ -229,7 +247,10 @@
                                                title="@m.OptionValues"
                                                disabled="@(IsSaving || !m.AllowsOptions)" readonly="@row.Saved"
                                                @onchange="e => SetText(row, nameof(m.OptionValues), e.Value?.ToString())" />
-                                        @Err(row, nameof(m.OptionValues))
+                                        @if (row.Errors.ContainsKey(nameof(m.OptionValues)))
+                                        {
+                                            <small class="dfc-err">@row.Errors[nameof(m.OptionValues)]</small>
+                                        }
                                     </td>
                                     <td class="c-chk">
                                         <label class="dfc-switch" title="Is Mandatory">
@@ -465,9 +486,6 @@
     }
 
     // ---------------- popup rows ----------------
-
-    private RenderFragment? Err(FieldRow row, string name) =>
-        row.Errors.TryGetValue(name, out var message) ? @<small class="dfc-err">@message</small> : null;
 
     // next display order: after the saved fields and the rows already in the popup
     private int NextOrder() =>

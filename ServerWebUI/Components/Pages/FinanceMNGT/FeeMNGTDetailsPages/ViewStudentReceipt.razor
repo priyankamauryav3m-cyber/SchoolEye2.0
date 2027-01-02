@@ -66,7 +66,7 @@
                 </div>
                 <div class="form-box">
                     <InputSelect @bind-Value="request.SessionId" class="form-input">
-                        <option value="0">All</option>
+                        <option value="0" hidden>-- Select Session --</option>
                         @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                         {
                             <option value="@data.SessionId">@data.SessionName</option>
@@ -129,7 +129,7 @@
                                 </TemplateColumn>
                                 <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.StudentNo) ? " " : x.StudentNo)" Title="Student No" Class="text-center" Align="Align.Center" />
                                 <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.StudentName) ? " " : x.StudentName)" Title="Student Name" Align="Align.Left" />
-                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ClassSection) ? (x.ClassName ?? " ") : x.ClassSection)" Title="Class" Align="Align.Left" />
+                                <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ClassSection) ? (x.ClassName ?? " ") : x.ClassSection)" Title="Class" Class="text-center" Align="Align.Center" />
                                 <PropertyColumn Property="@(x => Money(RowTotal(x)))" Title="Total" Class="text-right" Align="Align.Right" />
                                 <PropertyColumn Property="@(x => Money(x.PaidAmount))" Title="Paid" Class="text-right" Align="Align.Right" />
                                 <PropertyColumn Property="@(x => Money(x.Concession))" Title="Concession" Class="text-right" Align="Align.Right" />
@@ -137,7 +137,7 @@
                                 <PropertyColumn Property="@(x => BalanceDisplay.Text(x.Balance, v => Money(v)))" Title="Balance" Class="text-right" Align="Align.Right" />
                                 <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.PaymentMode) ? " " : x.PaymentMode)" Title="Mode" Class="text-center" Align="Align.Center" />
                                
-                                <TemplateColumn Title="Period" Sortable="true" Align="Align.Left">
+                                <TemplateColumn Title="Period" Class="text-center" Sortable="true" Align="Align.Center">
                                     <span class="custom-tooltip" data-tooltip="@context.PeriodName">
                                         @(string.IsNullOrWhiteSpace(context.PeriodName)
                                             ? ""
@@ -146,7 +146,7 @@
                                                 : context.PeriodName))
                                     </span>
                                 </TemplateColumn>
-                                @* <TemplateColumn Title="Period" Align="Align.Left">
+                                @* <TemplateColumn Title="Period" Class="text-center" Align="Align.Center">
                                     @if (IsLongPeriod(context.PeriodName))
                                     {
                                         <span class="vsr-more" title="@context.PeriodName" @onclick='() => OpenFullText(context, context.PeriodName!, "Period")' @onclick:stopPropagation="true">@ShortPeriod(context.PeriodName!)</span>
@@ -238,7 +238,7 @@
                         <div class="col-lg-4 col-md-6 col-12 mb-2">
                             <div class="form-box-group static-label">
                                 <InputSelect class="floating-input" placeholder=" " @bind-Value="request.SessionId">
-                                    <option value="0">All</option>
+                                    <option value="0" hidden>--Select--</option>
                                     @foreach (var data in sessionlist.Where(x => x.IsValid == true))
                                     {
                                         <option value="@data.SessionId">@data.SessionName</option>
@@ -412,7 +412,7 @@
 @code {
     // ---------------------------------------------------------------------
     // Search -> StudentFeeReceipt/GetStudentFeeReceiptListData (V3M_FIN_GetStudentFeeReceiptList)
-    // - Session defaults to All (0), the current session is NOT preselected.
+    // - Session defaults to the current session (there is no "All" option).
     // - Receipt Type (static): All = -1, Admission Fee = 1, Other = 0.
     // - Cancel Type (static) : All = "-1", Cheque Bounce, Other.
     // - Status               : All = -1, Active = 1, Cancelled = 0.
@@ -423,6 +423,7 @@
 
     private bool IsLoading = false;
     private bool ShowSearchPopup = false;
+    private long currentSession;
 
     // ---------------- grid: long Period / Remarks ----------------
     // Period comes as "Apr,May,Jun,..." (V3M_FIN_GetStudentFeeReceiptList): first 3 months + "...".
@@ -479,6 +480,8 @@
             var groupResult = await sessionStorage.GetAsync<string>("GroupCode");
             groupcode = groupResult.Value;
 
+            currentSession = await _commonmethod.SetCurrentSessionData();
+            request.SessionId = currentSession;
             await LoadData();
             StateHasChanged();
 
@@ -487,8 +490,8 @@
             {
                 request.StudentNo = QueryStudentNo?.Trim() ?? string.Empty;
                 request.ReceiptNo = QueryReceiptNo?.Trim() ?? string.Empty;
-                if (QuerySessionId > 0)
-                    request.SessionId = QuerySessionId;
+                // link without a session: 0 = search every session, the receipt can be from an earlier year
+                request.SessionId = QuerySessionId;
                 // receipt can be from an earlier year -> wide date range, the student / receipt no. narrows it
                 request.FromDate = DateTime.Today.AddYears(-5);
                 request.ToDate = DateTime.Today;
@@ -563,6 +566,7 @@
     private void ResetFilters()
     {
         request = NewRequest();
+        request.SessionId = currentSession;
     }
 
     private async Task SearchReceipt(bool fromPopup = false)

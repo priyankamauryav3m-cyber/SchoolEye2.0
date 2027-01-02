@@ -33,6 +33,7 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
        // private List<MstDistance> distancelist = new();
         private List<DistanceModel> distancelist = new();
         private List<SessionModel> sessionlist = new();
+        private long currentSession;
         PaginationState pagination = new() { ItemsPerPage = 15 };
         private string statusFilter = "1";
         private bool IsLoading = true;
@@ -51,7 +52,7 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
         }
         private void AddTransportFee()
         {
-            transportFee = new();
+            transportFee = new() { SessionId = currentSession };
             ShowPopup = true;
         }
         private void ClosePopup()
@@ -85,6 +86,7 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
             transportFeelist = await httpService.Get<List<TransportFeeConfig>>(ApiUri) ?? new();
             string ApiUri2 = "Session/GetSession";
             sessionlist = await httpService.Get<List<SessionModel>>(ApiUri2) ?? new();
+            currentSession = await _commonmethod.SetCurrentSessionData();
             IsLoading = false;
         }
 

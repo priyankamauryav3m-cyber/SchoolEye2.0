@@ -30,6 +30,7 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
         private List<ClassFeeHeadMappedModel> classFeeHeadMappedlist = new();
         private List<BranchClassModel> classlist = new();
         private List<SessionModel> sessionlist = new();
+        private string currentSessionName = string.Empty;
         private List<MonthModel> monthlist = new();
         private List<FeeHeadModel> feeHeadlist = new();
         private string nameFilter = string.Empty;
@@ -51,7 +52,7 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
         }
         private void AddFeeMapped()
         {
-            classFeeHeadMapped = new();
+            classFeeHeadMapped = new() { SessionName = currentSessionName };
             ShowPopup = true;
         }
         private void ClosePopup()
@@ -85,6 +86,7 @@ namespace ServerWebUI.Components.Pages.FinanceMNGT.FeeMNGTMasters
             monthlist = await httpService.Get<List<MonthModel>>(ApiUri1) ?? new();
             string ApiUri2 = "Session/GetSession";
             sessionlist = await httpService.Get<List<SessionModel>>(ApiUri2) ?? new();
+            currentSessionName = await _commonmethod.SetCurrentSession();
             string ApiUri3 = "FeeHead/GetFeeHeadList";
             feeHeadlist = await httpService.Get<List<FeeHeadModel>>(ApiUri3) ?? new();
             IsLoading = false;

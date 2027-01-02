@@ -33,7 +33,7 @@
                     </div>
                     <div class="form-box">
                         <select class="form-input" aria-label="Session" title="Session" disabled="@IsSearching" @bind="SearchSessionId" @bind:after="SearchStudents">
-                            <option value="0">-- Select Session --</option>
+                            <option value="0" hidden>-- Select Session --</option>
                             @foreach (var s in Sessions.Where(x => x.IsValid == true))
                             {
                                 <option value="@s.SessionId">@s.SessionName</option>
@@ -150,7 +150,11 @@
                 </PageHeading>
             </div>
             <div class="col-12 p-1">
-                @ListContent
+                <div class="fee-module-content">
+                    <StudentAdvanceList Students="@FilteredStudents" SearchedType="@SearchedType" IsSearching="@IsSearching" HasSearched="@HasSearched"
+                                        EmptyText="@EmptyText" OpeningStudentId="@OpeningStudentId" LastAdjustedStudentId="@LastAdjustedStudentId"
+                                        Pagination="@pagination" @bind-QuickFilter="QuickFilter" @bind-QuickFilter:after="ResetPage" OnAdjust="OpenAdjustment" />
+                </div>
             </div>
         </div>
     </div>
@@ -179,11 +183,85 @@ else if (IsVisible)
         <div class="col-12 p-0">
             <div class="modal-content clearfix main-popup adv-full">
                 <div class="head-btn">
-                    <h5 class="modal-title">Student advance / adjustment</h5>
+                    <h5 class="modal-title">Student Advance / Adjustment</h5>
                     <button data-access="Close" type="button" @onclick="Close" class="close"><span aria-hidden="true">&times;</span></button>
                 </div>
                 <div class="modal-body">
-                    @ListContent
+                    <div class="fee-module-content">
+                        <div class="module-toolbar adv-toolbar">
+                            <div class="field">
+                                <label>Transaction type</label>
+                                <select @bind="TransactionType" @bind:after="OnTransactionTypeChanged">
+                                    @foreach (var type in TransactionTypes)
+                                    {
+                                        <option value="@type">@TypeLabel(type)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Session</label>
+                                <select @bind="SearchSessionId" @bind:after="ClearList">
+                                    @foreach (var s in Sessions.Where(x => x.IsValid == true))
+                                    {
+                                        <option value="@s.SessionId">@s.SessionName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Class</label>
+                                <select @bind="SearchClassCode" @bind:after="OnClassChanged">
+                                    <option value="">All</option>
+                                    @foreach (var c in Classes)
+                                    {
+                                        <option value="@c.ClassCode">@c.ClassName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Section</label>
+                                <select @bind="SearchSectionId" disabled="@string.IsNullOrEmpty(SearchClassCode)">
+                                    <option value="">All</option>
+                                    @foreach (var sec in sectionlist)
+                                    {
+                                        <option value="@sec.SectionId">@sec.SectionName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Gender</label>
+                                <select @bind="SearchGender">
+                                    <option value="">All</option>
+                                    @foreach (var g in genderlist.Where(x => x.IsValid == true))
+                                    {
+                                        <option value="@g.GenderName">@g.GenderName</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Student no.</label>
+                                <input @bind="SearchStudentNo" @bind:event="oninput" @onkeydown="OnSearchKeyDown" placeholder="e.g. 0225" maxlength="50" />
+                            </div>
+                            <div class="field">
+                                <label>Student name</label>
+                                <input @bind="SearchStudentName" @bind:event="oninput" @onkeydown="OnSearchKeyDown" placeholder="Name" maxlength="100" />
+                            </div>
+                            <button type="button" class="btn-preview adv-search-btn" disabled="@IsSearching" @onclick="SearchStudents">
+                                @if (IsSearching)
+                                {
+                                    <span class="inline-spinner light"></span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-search"></i>
+                                }
+                                <span>Search</span>
+                            </button>
+                        </div>
+
+                        <StudentAdvanceList Students="@FilteredStudents" SearchedType="@SearchedType" IsSearching="@IsSearching" HasSearched="@HasSearched"
+                                            EmptyText="@EmptyText" OpeningStudentId="@OpeningStudentId" LastAdjustedStudentId="@LastAdjustedStudentId"
+                                            Pagination="@pagination" @bind-QuickFilter="QuickFilter" @bind-QuickFilter:after="ResetPage" OnAdjust="OpenAdjustment" />
+                    </div>
                 </div>
                 <div class="modal-footer adv-footer">
                     <div class="adv-footer-info">
@@ -205,7 +283,7 @@ else if (IsVisible)
         <div class="col-12">
             <div class="modal-content clearfix main-popup">
                 <div class="head-btn">
-                    <h5 class="modal-title">Student advance amount adjustment</h5>
+                    <h5 class="modal-title">Student Advance Amount Adjustment</h5>
                     <button data-access="Close" type="button" @onclick="CloseAdjustment" class="close" disabled="@IsSaving"><span aria-hidden="true">&times;</span></button>
                 </div>
                 <div class="modal-body">
@@ -259,10 +337,10 @@ else if (IsVisible)
                                                 </ChildContent>
                                             </TemplateColumn>
                                             <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.MonthDisplay) ? "One-time" : x.MonthDisplay)" Title="Month" Align="Align.Center" Class="text-center" />
-                                            <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.FeeHeadName) ? " " : x.FeeHeadName)" Title="Fee head" Align="Align.Left" />
+                                            <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.FeeHeadName) ? " " : x.FeeHeadName)" Title="Fee Head" Align="Align.Left" />
                                             <TemplateColumn Title="Amount" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.Amount)</ChildContent></TemplateColumn>
                                             <TemplateColumn Title="Concession" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.Concession)</ChildContent></TemplateColumn>
-                                            <TemplateColumn Title="Waive off" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.WaiveOff)</ChildContent></TemplateColumn>
+                                            <TemplateColumn Title="Waive Off" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.WaiveOff)</ChildContent></TemplateColumn>
                                             <TemplateColumn Title="Received" Align="Align.Right" Class="text-right"><ChildContent>@Money(context.ReceivedAmt)</ChildContent></TemplateColumn>
                                             <TemplateColumn Title="Balance" Align="Align.Right" Class="text-right"><ChildContent><span class="fw-semibold">@Money(context.Payable)</span></ChildContent></TemplateColumn>
                                             <TemplateColumn Title="Adjusting" Align="Align.Right" Class="text-right">
@@ -310,169 +388,6 @@ else if (IsVisible)
 </div>
 
 @code {
-    // search filters + totals + student grid: same on the page and in the Fee Collection popup
-    private RenderFragment ListContent =>
-    @<div class="fee-module-content">
-
-        @* on the page these filters are in the page heading *@
-        @if (!IsPage)
-        {
-        <div class="module-toolbar adv-toolbar">
-            <div class="field">
-                <label>Transaction type</label>
-                <select @bind="TransactionType" @bind:after="OnTransactionTypeChanged">
-                    @foreach (var type in TransactionTypes)
-                    {
-                        <option value="@type">@TypeLabel(type)</option>
-                    }
-                </select>
-            </div>
-            <div class="field">
-                <label>Session</label>
-                <select @bind="SearchSessionId" @bind:after="ClearList">
-                    @foreach (var s in Sessions.Where(x => x.IsValid == true))
-                    {
-                        <option value="@s.SessionId">@s.SessionName</option>
-                    }
-                </select>
-            </div>
-            <div class="field">
-                <label>Class</label>
-                <select @bind="SearchClassCode" @bind:after="OnClassChanged">
-                    <option value="">All</option>
-                    @foreach (var c in Classes)
-                    {
-                        <option value="@c.ClassCode">@c.ClassName</option>
-                    }
-                </select>
-            </div>
-            <div class="field">
-                <label>Section</label>
-                <select @bind="SearchSectionId" disabled="@string.IsNullOrEmpty(SearchClassCode)">
-                    <option value="">All</option>
-                    @foreach (var sec in sectionlist)
-                    {
-                        <option value="@sec.SectionId">@sec.SectionName</option>
-                    }
-                </select>
-            </div>
-            <div class="field">
-                <label>Gender</label>
-                <select @bind="SearchGender">
-                    <option value="">All</option>
-                    @foreach (var g in genderlist.Where(x => x.IsValid == true))
-                    {
-                        <option value="@g.GenderName">@g.GenderName</option>
-                    }
-                </select>
-            </div>
-            <div class="field">
-                <label>Student no.</label>
-                <input @bind="SearchStudentNo" @bind:event="oninput" @onkeydown="OnSearchKeyDown" placeholder="e.g. 0225" maxlength="50" />
-            </div>
-            <div class="field">
-                <label>Student name</label>
-                <input @bind="SearchStudentName" @bind:event="oninput" @onkeydown="OnSearchKeyDown" placeholder="Name" maxlength="100" />
-            </div>
-            <button type="button" class="btn-preview adv-search-btn" disabled="@IsSearching" @onclick="SearchStudents">
-                @if (IsSearching)
-                {
-                    <span class="inline-spinner light"></span>
-                }
-                else
-                {
-                    <i class="bi bi-search"></i>
-                }
-                <span>Search</span>
-            </button>
-        </div>
-        }
-
-        <div class="module-summary">
-            <div class="adv-card adv-card-slate"><span>Students</span><strong>@FilteredStudents.Count</strong></div>
-            <div class="adv-card adv-card-red"><span>Total dues</span><strong>@Money(FilteredStudents.Sum(DuesOf))</strong></div>
-            <div class="adv-card adv-card-blue"><span>Total @TypeLabel(SearchedType).ToLower()</span><strong>@ListMoney(FilteredStudents.Sum(BalanceOf))</strong></div>
-            <div class="adv-card adv-card-green"><span>Can be adjusted</span><strong>@Money(FilteredStudents.Sum(CanAdjustOf))</strong></div>
-        </div>
-
-        <div class="card">
-            <div class="card-body table-card p-0">
-                <div class="quick-main">
-                    <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-3">
-                        <div>
-                            <div class="fee-head-title" style="font-size:15px;">Student list - @TypeLabel(SearchedType)</div>
-                            <div class="fee-head-sub">Click Adjust to clear a student's dues from the advance.</div>
-                        </div>
-                        <div class="adv-quick-filter">
-                            <i class="bi bi-search"></i>
-                            <input @bind="QuickFilter" @bind:event="oninput" @bind:after="ResetPage" placeholder="Filter by student no., name, class or father" />
-                        </div>
-                    </div>
-            @if (IsSearching)
-            {
-                <div class="inline-loader"><span>Loading students</span><span class="inline-spinner"></span></div>
-            }
-            else if (!HasSearched)
-            {
-                <div class="adv-empty"><i class="bi bi-search"></i> Click Search to list the students.</div>
-            }
-            else if (FilteredStudents.Count == 0)
-            {
-                <div class="adv-empty"><i class="bi bi-inbox"></i> @(IsPage && SearchStudentNo.Length > 0 ? $"No {TypeLabel(SearchedType).ToLower()} found for {SearchTerm} ({SearchStudentNo})." : "No student found.")</div>
-            }
-            else
-            {
-                    <div class="grid-box">
-                        <QuickGrid Items="@FilteredStudents.AsQueryable()" Pagination="@pagination" Class="table" RowClass="@StudentRowClass">
-                            <TemplateColumn Title="#" Align="Align.Right" Class="text-right">
-                                <ChildContent>@(FilteredStudents.IndexOf(context) + 1)</ChildContent>
-                            </TemplateColumn>
-                            <TemplateColumn Title="Student no." Align="Align.Left" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.ControlNo))">
-                                <ChildContent><strong>@context.ControlNo</strong></ChildContent>
-                            </TemplateColumn>
-                            <TemplateColumn Title="Student name" Align="Align.Left" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.StudentName))">
-                                <ChildContent><strong>@context.StudentName</strong></ChildContent>
-                            </TemplateColumn>
-                            <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.ClassSection) ? " " : x.ClassSection)" Title="Class section" Align="Align.Center" Class="text-center" Sortable="true" />
-                            <PropertyColumn Property="@(x => string.IsNullOrWhiteSpace(x.FatherName) ? " " : x.FatherName)" Title="Father name" Align="Align.Left" Sortable="true" />
-                            <TemplateColumn Title="Total dues" Align="Align.Right" Class="text-right" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.TotalDues))">
-                                <ChildContent><span class="@(DuesOf(context) > 0 ? "text-danger fw-semibold" : "")">@Money(DuesOf(context))</span></ChildContent>
-                            </TemplateColumn>
-                            <TemplateColumn Title="@BalanceTitle" Align="Align.Right" Class="text-right" Sortable="true" SortBy="@(GridSort<StudentListForBalanceAdjustmentResponse>.ByAscending(x => x.Balance))">
-                                <ChildContent><span class="text-primary fw-semibold">@ListMoney(BalanceOf(context))</span></ChildContent>
-                            </TemplateColumn>
-                            <TemplateColumn Title="Adjustment" Align="Align.Center" Class="text-center">
-                                <ChildContent>
-                                    <button type="button" class="adv-adjust-btn" disabled="@(CanAdjustOf(context) <= 0 || OpeningStudentId != 0)"
-                                            title="@(BalanceOf(context) >= 0 ? "No advance to adjust" : DuesOf(context) <= 0 ? "No dues to adjust" : "Adjust advance against dues")"
-                                            @onclick="() => OpenAdjustment(context)">
-                                        @if (OpeningStudentId == context.StudentId)
-                                        {
-                                            <span class="inline-spinner"></span>
-                                        }
-                                        else
-                                        {
-                                            <i class="bi bi-arrow-left-right"></i>
-                                        }
-                                        Adjust
-                                    </button>
-                                </ChildContent>
-                            </TemplateColumn>
-                        </QuickGrid>
-                    </div>
-                    <div class="footer-pagination mt-3">
-                        <div class="d-flex align-items-center">
-                            <div class="welcome-text w-100">
-                                <Paginator State="@pagination" />
-                            </div>
-                        </div>
-                    </div>
-            }
-                </div>
-            </div>
-        </div>
-    </div>;
-
     [Parameter] public bool IsVisible { get; set; }
     [Parameter] public long SessionId { get; set; }
     [Parameter] public List<SessionModel> Sessions { get; set; } = new();
@@ -516,8 +431,9 @@ else if (IsVisible)
     private List<StudentListForBalanceAdjustmentResponse> students = new();
     private PaginationState pagination = new() { ItemsPerPage = 50 };
 
-    private string BalanceTitle => $"{TypeLabel(SearchedType)} amount";
-    private string? StudentRowClass(StudentListForBalanceAdjustmentResponse row) => row.StudentId == LastAdjustedStudentId ? "adv-row-done" : null;
+    private string EmptyText => IsPage && SearchStudentNo.Length > 0
+        ? $"No {TypeLabel(SearchedType).ToLower()} found for {SearchTerm} ({SearchStudentNo})."
+        : "No student found.";
     private string? DueRowClass(FeeCollectionDuesNew row) => selectedDues.Contains(row) ? "adv-row-selected" : null;
 
     // adjustment popup
@@ -592,7 +508,7 @@ else if (IsVisible)
 
     // ---------------- student list ----------------
 
-    private static string TypeLabel(string type) => type switch
+    internal static string TypeLabel(string type) => type switch
     {
         "ADJUSTMENT" => "Adjustment",
         "WAIVE OFF" => "Waive off",
@@ -600,11 +516,11 @@ else if (IsVisible)
     };
 
     // API sends Balance / TotalDues as nullable: null = 0
-    private static decimal BalanceOf(StudentListForBalanceAdjustmentResponse s) => s.Balance ?? 0;
-    private static decimal DuesOf(StudentListForBalanceAdjustmentResponse s) => s.TotalDues ?? 0;
+    internal static decimal BalanceOf(StudentListForBalanceAdjustmentResponse s) => s.Balance ?? 0;
+    internal static decimal DuesOf(StudentListForBalanceAdjustmentResponse s) => s.TotalDues ?? 0;
 
     // Balance negative = advance with the school; it can clear dues up to the smaller of the two
-    private static decimal CanAdjustOf(StudentListForBalanceAdjustmentResponse s) =>
+    internal static decimal CanAdjustOf(StudentListForBalanceAdjustmentResponse s) =>
         BalanceOf(s) < 0 && DuesOf(s) > 0 ? Math.Min(DuesOf(s), -BalanceOf(s)) : 0;
 
     private List<StudentListForBalanceAdjustmentResponse> FilteredStudents
@@ -1160,8 +1076,9 @@ else if (IsVisible)
     private string SessionNameOf(long id) => Sessions.FirstOrDefault(x => x.SessionId == id)?.SessionName ?? "";
 
     // advance list: the column already says "Advance", so the amount has no minus sign; other lists keep their sign
-    private string ListMoney(decimal amount) =>
-        Money(TypeLabel(SearchedType) == "Advance" ? BalanceDisplay.Amount(amount) : amount);
+    private string ListMoney(decimal amount) => ListMoney(amount, SearchedType);
+    internal static string ListMoney(decimal amount, string type) =>
+        Money(TypeLabel(type) == "Advance" ? BalanceDisplay.Amount(amount) : amount);
 
     private static readonly System.Globalization.NumberFormatInfo RupeeFormat = new()
     {
@@ -1171,6 +1088,6 @@ else if (IsVisible)
         NumberDecimalDigits = 2
     };
 
-    private static string Money(decimal value) =>
+    internal static string Money(decimal value) =>
         (value < 0 ? "-₹" : "₹") + Math.Abs(value).ToString("N2", RupeeFormat);
 }
